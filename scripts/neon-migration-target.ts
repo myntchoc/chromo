@@ -24,10 +24,18 @@ export async function verifyMigrationTarget(
     throw new Error("Set NEON_PROJECT_ID, NEON_API_KEY, and DATABASE_URL for the direct Neon branch.");
   }
   const { DATABASE_URL, NEON_API_KEY, NEON_PROJECT_ID } = config.data;
-  const host = new URL(DATABASE_URL).hostname;
+  const url = new URL(DATABASE_URL);
+  const host = url.hostname;
   const endpointId = host.split(".")[0];
   if (!endpointId || endpointId.endsWith("-pooler")) {
     throw new Error("Use a direct Neon hostname for migrations.");
+  }
+  const verifiedOptions = new URLSearchParams();
+  for (const [name, value] of url.searchParams) {
+    if ((name !== "sslmode" && name !== "channel_binding") || value !== "require" || verifiedOptions.has(name)) {
+      throw new Error("Unsupported or repeated Neon migration URL option. Use sslmode=require and optionally channel_binding=require.");
+    }
+    verifiedOptions.set(name, value);
   }
   async function metadata(path: string): Promise<unknown> {
     const response = await transport(`https://console.neon.tech/api/v2/projects/${NEON_PROJECT_ID}/${path}`, {
@@ -47,5 +55,6 @@ export async function verifyMigrationTarget(
   if (!branch.success || branch.data.branch.name !== target) {
     throw new Error(`Only the non-default, unprotected ${target} branch can be migrated by this command.`);
   }
-  return DATABASE_URL;
+  url.search = verifiedOptions.toString();
+  return url.href;
 }

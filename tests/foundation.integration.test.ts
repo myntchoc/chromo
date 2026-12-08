@@ -239,6 +239,21 @@ describe("migration branch guard with mocked Neon management metadata", () => {
     expect(metadata).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ["a routing override", "host=blocked.invalid"],
+    ["a duplicate SSL mode", "sslmode=require"],
+    ["a duplicate channel binding", "channel_binding=require&channel_binding=require"],
+    ["an unsupported TLS option", "channel_binding=disable"],
+  ])("rejects %s before requesting Neon metadata", async (_description, options) => {
+    const metadata = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ endpoint: { host, branch_id: "br-dev", type: "read_write" } }))
+      .mockResolvedValueOnce(Response.json({ branch: { name: "development", default: false, protected: false } }));
+    const url = `${databaseUrl}&${options}`;
+    await expect(verifyMigrationTarget("development", { ...migrationEnv, DATABASE_URL: url }, metadata))
+      .rejects.toThrow("Unsupported or repeated Neon migration URL option");
+    expect(metadata).not.toHaveBeenCalled();
+  });
+
   it("rejects a connection whose compute is absent from the separately configured project", async () => {
     const metadata = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({}, { status: 404 }));
     await expect(verifyMigrationTarget("development", migrationEnv, metadata)).rejects.toThrow("Could not verify Neon branch metadata");
@@ -247,7 +262,7 @@ describe("migration branch guard with mocked Neon management metadata", () => {
 
   it("permits the independently verified preview branch through its own command", async () => {
     const previewHost = "ep-preview.us-east-2.aws.neon.tech";
-    const previewUrl = databaseUrl.replace(host, previewHost);
+    const previewUrl = `${databaseUrl.replace(host, previewHost)}&channel_binding=require`;
     const metadata = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json({ endpoint: { host: previewHost, branch_id: "br-preview", type: "read_write" } }))
       .mockResolvedValueOnce(Response.json({ branch: { name: "preview", default: false, protected: false } }));

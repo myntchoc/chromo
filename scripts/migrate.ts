@@ -15,7 +15,7 @@ try {
 } catch (error) {
   const message = error instanceof Error && [
     "Set NEON_PROJECT_ID", "Use a direct Neon hostname", "Could not verify Neon",
-    "Connection hostname is not", "Only the non-default",
+    "Unsupported or repeated Neon migration URL option", "Connection hostname is not", "Only the non-default",
   ].some((prefix) => error.message.startsWith(prefix)) ? error.message : "Could not verify Neon branch metadata.";
   console.error(message);
   process.exit(1);

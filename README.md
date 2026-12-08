@@ -27,3 +27,7 @@ npm run test:pages
 The integration suite uses in-memory PostgreSQL and locally signed Clerk fixtures, with Resend and Neon management HTTP mocked. The Pages smoke runs a separate credential-free build and Wrangler runtime.
 
 See the [implementation status](docs/IMPLEMENTATION_STATUS.md), [architecture](docs/architecture/ARCHITECTURE.md), and [decisions](docs/adr).
+
+## Contributing and license
+
+See the [contributing guide](CONTRIBUTING.md). Chromo is licensed under the [MIT License](LICENSE).

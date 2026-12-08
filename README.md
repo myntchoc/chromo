@@ -30,4 +30,4 @@ See the [implementation status](docs/IMPLEMENTATION_STATUS.md), [architecture](d
 
 ## Contributing and license
 
-See the [contributing guide](CONTRIBUTING.md). Chromo is licensed under the [MIT License](LICENSE).
+See the [contributing guide](CONTRIBUTING.md). Chromo is licensed under the [MIT License](LICENSE). See the [security policy](SECURITY.md) for private reporting and [asset policy](docs/ASSETS.md) for release scope.

@@ -3,7 +3,7 @@ name: Verify Chromo
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'ci/first-push']
 
 permissions:
   contents: read

@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { cp, mkdtemp, readFile, readdir, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import packageInfo from "../package.json" with { type: "json" };
+
+const project = await mkdtemp(join(tmpdir(), "chromo-pages-"));
+const assets = join(project, "dist");
+const canaries = {
+  DATABASE_URL: `postgresql://smoke:chromo-canary-${randomUUID()}@example.invalid/db`,
+  CLERK_SECRET_KEY: `sk_test_chromo_canary_${randomUUID()}`,
+  RESEND_API_KEY: `re_chromo_canary_${randomUUID()}`,
+};
+let pages;
+let logs = "";
+
+try {
+  execFileSync(process.execPath, ["node_modules/vite/bin/vite.js", "build", "--outDir", assets, "--emptyOutDir"], {
+    env: { ...process.env, ...canaries, VITE_CLERK_PUBLISHABLE_KEY: "", CF_PAGES: "0" },
+    stdio: "inherit",
+  });
+  for (const asset of await readdir(assets, { recursive: true, withFileTypes: true })) {
+    if (!asset.isFile()) continue;
+    const source = await readFile(join(asset.parentPath, asset.name), "utf8");
+    for (const secret of Object.values(canaries)) assert.ok(!source.includes(secret), "Server binding in browser bundle");
+  }
+
+  await Promise.all([
+    ...["functions", "server", "shared", "package.json", "tsconfig.json", "wrangler.jsonc"].map((path) =>
+      cp(path, join(project, path), { recursive: true })),
+    symlink(resolve("node_modules"), join(project, "node_modules"), "junction"),
+  ]);
+  pages = spawn(process.execPath, [
+    resolve("node_modules/wrangler/bin/wrangler.js"), "pages", "dev",
+    "--ip", "127.0.0.1", "--port", "0", "--show-interactive-dev-session=false",
+  ], { cwd: project, env: { ...process.env, WRANGLER_SEND_METRICS: "false" }, stdio: ["ignore", "pipe", "pipe"] });
+  for (const stream of [pages.stdout, pages.stderr]) stream.on("data", (chunk) => { logs += String(chunk); });
+  let baseUrl;
+  for (let attempt = 0; attempt < 120 && pages.exitCode === null; attempt++) {
+    baseUrl = logs.match(/Ready on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
+    if (baseUrl) break;
+    await delay(250);
+  }
+  assert.ok(baseUrl, "Pages runtime did not become ready");
+
+  const health = await fetch(`${baseUrl}/api/health`);
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { status: "ok", version: packageInfo.version });
+  for (const path of ["/api", "/api/unknown", "/api/webhooks/clerk"]) {
+    const response = await fetch(baseUrl + path);
+    assert.equal(response.status, 404, path);
+    assert.equal((await response.json()).error.code, "not_found");
+  }
+  const account = await fetch(`${baseUrl}/api/me`);
+  assert.equal(account.status, 401);
+  assert.equal((await account.json()).error.code, "authentication_required");
+  assert.equal((await fetch(`${baseUrl}/api/me`, { headers: { authorization: "Bearer test" } })).status, 503);
+  assert.equal((await fetch(`${baseUrl}/api/preferences`, { method: "PATCH" })).status, 401);
+  assert.equal((await fetch(`${baseUrl}/api/email/test`, { method: "POST" })).status, 404);
+  const wrongMethod = await fetch(`${baseUrl}/api/health`, { method: "POST" });
+  assert.equal(wrongMethod.status, 405);
+  assert.equal(wrongMethod.headers.get("allow"), "GET");
+
+  const home = await fetch(baseUrl);
+  assert.equal(home.status, 200);
+  const index = await home.text();
+  assert.match(index, /<title>Chromo<\/title>/);
+  for (const path of ["/account", "/account/"]) {
+    const deepLink = await fetch(baseUrl + path, { headers: { Accept: "text/html", "Sec-Fetch-Mode": "navigate" } });
+    assert.equal(deepLink.status, 200, path);
+    assert.equal(await deepLink.text(), index);
+  }
+  const script = index.match(/src="([^"]+\.js)"/)?.[1];
+  assert.ok(script);
+  assert.equal((await fetch(baseUrl + script)).status, 200);
+  console.log("Pages smoke passed: health, JSON API routing, authorization gates, hidden mail, SPA deep links, JS asset, and bundle canaries.");
+} catch (error) {
+  console.error(logs);
+  throw error;
+} finally {
+  if (pages && pages.exitCode === null && !pages.signalCode) {
+    const exited = once(pages, "exit");
+    pages.kill();
+    await exited;
+  }
+  await rm(project, { recursive: true, force: true });
+}

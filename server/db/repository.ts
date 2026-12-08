@@ -20,7 +20,7 @@ const { clerkUserId: _ownerColumn, ...preferenceColumns } = getTableColumns(pref
 const { clerkUserId: _profileOwnerColumn, createdAt } = getTableColumns(profiles);
 
 export function neonRepository(url: string) {
-  return createRepository(drizzle(neon(url)));
+  return createRepository(drizzle(neon(url, { fetchOptions: { redirect: "error" } })));
 }
 
 export function createRepository(db: PgDatabase<PgQueryResultHKT>): Repository {

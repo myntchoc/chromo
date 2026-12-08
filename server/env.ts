@@ -54,11 +54,25 @@ const authBindings = z.object({
 export type AuthEnv = z.infer<typeof authBindings>;
 
 const neonHost = z.string().regex(/^ep-[a-z0-9-]+(?:\.[a-z0-9-]+)*\.neon\.tech$/);
-export const neonDatabaseUrl = z.string().refine((value) => {
+export const neonDatabaseUrl = z.string().transform((value, ctx) => {
   const url = URL.parse(value);
-  return url !== null && ["postgres:", "postgresql:"].includes(url.protocol) &&
-    neonHost.safeParse(url.hostname).success && url.searchParams.get("sslmode") === "require" &&
-    Boolean(url.username && url.password && url.pathname.length > 1) && !url.port && !url.hash;
+  if (!url || !["postgres:", "postgresql:"].includes(url.protocol) ||
+    !neonHost.safeParse(url.hostname).success || !url.username || !url.password ||
+    url.pathname.length <= 1 || url.port || url.hash || url.searchParams.get("sslmode") !== "require") {
+    ctx.addIssue({ code: "custom", message: "Invalid Neon database URL" });
+    return z.NEVER;
+  }
+
+  const options = new URLSearchParams();
+  for (const [name, setting] of url.searchParams) {
+    if ((name !== "sslmode" && name !== "channel_binding") || setting !== "require" || options.has(name)) {
+      ctx.addIssue({ code: "custom", message: "Unsupported or repeated Neon URL option" });
+      return z.NEVER;
+    }
+    options.set(name, setting);
+  }
+  url.search = options.toString();
+  return url.href;
 });
 
 const databaseBindings = z.object({

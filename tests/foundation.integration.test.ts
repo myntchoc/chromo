@@ -158,6 +158,39 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
     }
   });
 
+  it("passes only the validated Neon connection URL to the runtime repository", async () => {
+    const connect = vi.fn(() => repository);
+    const get = () => request("/api/preferences", token("user_alice"));
+    for (const options of ["sslmode=require", "application_name=fixture"]) {
+      const response = await handleApi(get(), { ...env, DATABASE_URL: `${databaseUrl}&${options}` },
+        { ...services, repository: connect });
+      expect(response.status).toBe(503);
+    }
+    expect(connect).not.toHaveBeenCalled();
+
+    const response = await handleApi(get(), { ...env, DATABASE_URL: `${databaseUrl}&channel_binding=%72equire` },
+      { ...services, repository: connect });
+    expect(response.status).toBe(200);
+    expect(connect).toHaveBeenCalledExactlyOnceWith(`${databaseUrl}&channel_binding=require`);
+  });
+
+  it("uses the configured Neon HTTP region and rejects redirects", async () => {
+    const transport = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ fields: [], rows: [] }));
+    vi.stubGlobal("fetch", transport);
+    try {
+      const response = await handleApi(request("/api/preferences", token("user_alice")), env);
+      expect(response.status).toBe(200);
+      expect(transport).toHaveBeenCalledTimes(1);
+      const [endpoint, options] = transport.mock.calls[0] ?? [];
+      expect(String(endpoint)).toBe("https://api.us-east-2.aws.neon.tech/sql");
+      expect(options?.redirect).toBe("error");
+      const connection = new URL(new Headers(options?.headers).get("Neon-Connection-String") ?? "");
+      expect(connection.hostname).toBe(host);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("fails closed for invalid bindings and mismatched provider environments", async () => {
     expect(parseAuthEnv({ ...env, APP_URL: "invalid", ALLOWED_ORIGINS: "invalid" }).success).toBe(false);
     expect(parseAuthEnv({ ...env, ALLOWED_ORIGINS: `${origin},https://hosted.example.test` }).success).toBe(false);
@@ -250,7 +283,7 @@ describe("migration branch guard with mocked Neon management metadata", () => {
       .mockResolvedValueOnce(Response.json({ branch: { name: "development", default: false, protected: false } }));
     const url = `${databaseUrl}&${options}`;
     await expect(verifyMigrationTarget("development", { ...migrationEnv, DATABASE_URL: url }, metadata))
-      .rejects.toThrow("Unsupported or repeated Neon migration URL option");
+      .rejects.toThrow("Use sslmode=require and optionally channel_binding=require");
     expect(metadata).not.toHaveBeenCalled();
   });
 

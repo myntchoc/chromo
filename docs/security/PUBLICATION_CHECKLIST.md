@@ -16,11 +16,17 @@ The repository stays private until the owner approves changing visibility. The [
 - [ ] Confirm owner 2FA or passkey, recovery method and active token inventory without sharing any values.
 - [ ] Verify the preview Access policy, allowlisted accounts or signup restrictions, Neon development/preview branch separation and least-privileged role, and the absence of production keys in preview.
 
+## Review installed GitHub Apps
+
+1. In repository **Settings → Integrations → GitHub Apps**, open **Configure** for each app. Verify the installation includes only the repositories the owner intends and review its granted access to administration, contents, workflows, deployments, and PRs.
+2. For apps that deploy, sync databases, or post reviews, inspect each provider’s Chromo project and check whether `ci/first-push`, the hardening branch, or an owner PR can trigger activity. Record the connected target, branch filters, and outcome privately. Keep account IDs and credentials out of audit artifacts.
+3. Keep any app the owner approves. Before a branch push, confirm it can safely receive the event without an unauthorized release or processing private data. Changes to a production integration require separate approval.
+
 ## Before publication
 
 - [ ] Push the public-safe candidate to `ci/first-push` in the private repository and inspect its actual GitHub Actions run.
 - [ ] Open a draft PR from `chore/repo-public-hardening` to `main`. Inspect the hosted results, logs and any app comments or new artifacts.
-- [ ] Add the observed `verify` and `repo-security` checks from GitHub Actions to `chromo-main-protection`. Verify them in the active rules for `main`.
+- [ ] Add `verify` and `repo-security` to `chromo-main-protection` after they succeed on the PR. Use the check runs’ exact context names and select GitHub Actions as the source. Verify both names and their source in the effective rule for `main`.
 - [ ] Verify the owner PR is eligible to squash after required checks, with zero required approvals and Git builds paused. Move it out of draft only when ready to merge.
 - [ ] Verify provider isolation for any environment that remains available and ensure production stays separately controlled.
 - [ ] Confirm the owner accepts the scope of the existing MIT license and that no restricted assets or discussions have been added.

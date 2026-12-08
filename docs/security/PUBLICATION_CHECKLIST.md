@@ -24,9 +24,9 @@ The repository stays private until the owner approves changing visibility. The [
 
 ## Before publication
 
-- [ ] Push the public-safe candidate to `ci/first-push` in the private repository and inspect its actual GitHub Actions run.
-- [ ] Open a draft PR from `chore/repo-public-hardening` to `main`. Inspect the hosted results, logs and any app comments or new artifacts.
-- [ ] Add `verify` and `repo-security` to `chromo-main-protection` after they succeed on the PR. Use the check runs’ exact context names and select GitHub Actions as the source. Verify both names and their source in the effective rule for `main`.
+- [x] Push the public-safe candidate to `ci/first-push` in the private repository and inspect its actual GitHub Actions run.
+- [x] Open a draft PR from `chore/repo-public-hardening` to `main`. Inspect the hosted results, logs and any app comments or new artifacts.
+- [x] Add `verify` and `repo-security` to `chromo-main-protection` after they succeed on the PR. Use the check runs’ exact context names and select GitHub Actions as the source. Verify both names and their source in the effective rule for `main`.
 - [ ] Verify the owner PR is eligible to squash after required checks, with zero required approvals and Git builds paused. Move it out of draft only when ready to merge.
 - [ ] Verify provider isolation for any environment that remains available and ensure production stays separately controlled.
 - [ ] Confirm the owner accepts the scope of the existing MIT license and that no restricted assets or discussions have been added.

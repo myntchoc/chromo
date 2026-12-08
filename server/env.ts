@@ -4,6 +4,7 @@ import { userId } from "../shared/contracts";
 export interface Env {
   APP_ENV?: string;
   APP_URL?: string;
+  PREVIEW_ACCESS_DIGEST?: string;
   ALLOWED_ORIGINS?: string;
   DATABASE_URL?: string;
   NEON_DATABASE_HOST?: string;

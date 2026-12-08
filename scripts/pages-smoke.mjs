@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { cp, mkdtemp, readFile, readdir, rm, symlink } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -42,6 +42,8 @@ try {
       cp(path, join(project, path), { recursive: true })),
     symlink(resolve("node_modules"), join(project, "node_modules"), "junction"),
   ]);
+  const previewPasscode = `Basic ${Buffer.from(`preview:${randomUUID()}`).toString("base64")}`;
+  const previewDigest = createHash("sha256").update(previewPasscode).digest("hex");
   let port = 0;
   if (preview) {
     const listener = createServer().listen(0, "127.0.0.1");
@@ -52,7 +54,11 @@ try {
   pages = spawn(process.execPath, [
     resolve("node_modules/wrangler/bin/wrangler.js"), "pages", "dev",
     "--ip", "127.0.0.1", "--port", String(port), "--show-interactive-dev-session=false",
-    ...(preview ? ["--binding", "APP_ENV=preview", "--binding", `APP_URL=http://127.0.0.1:${port}`] : []),
+    ...(preview ? [
+      "--binding", "APP_ENV=preview",
+      "--binding", `APP_URL=http://127.0.0.1:${port}`,
+      "--binding", `PREVIEW_ACCESS_DIGEST=${previewDigest}`,
+    ] : []),
   ], { cwd: project, env: { ...process.env, WRANGLER_SEND_METRICS: "false" }, stdio: ["ignore", "pipe", "pipe"] });
   for (const stream of [pages.stdout, pages.stderr]) stream.on("data", (chunk) => { logs += String(chunk); });
   let baseUrl;
@@ -69,21 +75,36 @@ try {
     const script = index.match(/src="([^"]+\.js)"/)?.[1];
     assert.ok(script);
     for (const path of ["/", "/account", "/api/health", script]) {
-      const response = await fetch(`http://localhost:${port}${path}`);
-      assert.equal(response.status, 403, path);
-      assert.equal(response.headers.get("cache-control"), "no-store");
-    }
-  }
+      const elsewhere = await fetch(`http://localhost:${port}${path}`, { headers: { authorization: previewPasscode } });
+      assert.equal(elsewhere.status, 403, path);
 
-  const health = await fetch(`${baseUrl}/api/health`);
-  assert.equal(health.status, 200);
-  assert.deepEqual(await health.json(), { status: "ok", version: packageInfo.version });
-  if (preview) {
-    const page = await fetch(`${baseUrl}/account`, { headers: { Accept: "text/html", "Sec-Fetch-Mode": "navigate" } });
+      const anonymous = await fetch(baseUrl + path);
+      assert.equal(anonymous.status, 401, path);
+      assert.match(anonymous.headers.get("www-authenticate") ?? "", /^Basic /);
+      assert.equal(anonymous.headers.get("cache-control"), "no-store");
+    }
+    const rejected = await fetch(`${baseUrl}/account`, { headers: { authorization: "Basic aW52YWxpZA==" } });
+    assert.equal(rejected.status, 401);
+    const page = await fetch(`${baseUrl}/account`, {
+      headers: { authorization: previewPasscode, Accept: "text/html", "Sec-Fetch-Mode": "navigate" },
+    });
     assert.equal(page.status, 200);
     assert.match(await page.text(), /<title>Chromo<\/title>/);
-    console.log("Pages preview smoke passed: the canonical origin serves the app and other origins receive a denial.");
+    const setCookie = page.headers.get("set-cookie");
+    assert.match(setCookie ?? "", /^__Host-ChromoPreview=[a-f0-9]{64}; Path=\/; Secure; HttpOnly; SameSite=Lax$/);
+    assert.equal(page.headers.get("cache-control"), "private, no-store");
+    const cookie = setCookie.split(";")[0];
+    const health = await fetch(`${baseUrl}/api/health`, { headers: { cookie } });
+    assert.equal(health.status, 200);
+    assert.deepEqual(await health.json(), { status: "ok", version: packageInfo.version });
+    const identity = await fetch(`${baseUrl}/api/me`, { headers: { cookie, authorization: "Bearer test" } });
+    assert.equal(identity.status, 503);
+    assert.equal((await identity.json()).error.code, "authentication_unavailable");
+    console.log("Pages preview smoke passed: canonical host, credential challenge, secure session, and Clerk bearer forwarding.");
   } else {
+    const health = await fetch(`${baseUrl}/api/health`);
+    assert.equal(health.status, 200);
+    assert.deepEqual(await health.json(), { status: "ok", version: packageInfo.version });
     for (const path of ["/api", "/api/unknown", "/api/webhooks/clerk"]) {
       const response = await fetch(baseUrl + path);
       assert.equal(response.status, 404, path);

@@ -15,7 +15,7 @@ The repository stays private until the owner approves changing visibility. The [
 - [x] Review the six installed GitHub Apps and their grants. The owner asked to retain the installations. Check the deployment targets before writing refs and review broad permissions again at publication.
 - [x] Verify owner 2FA, the recovery options, and the classic and fine-grained PAT inventories without opening credential values.
 - [x] Verify the preview-only Access policy gates the branch alias. Check the schema-only Neon preview setup, Clerk test configuration and disabled email from deployment records.
-- [ ] Verify the immutable preview URL also requires Access, or replace and retire the exposed preview with owner approval.
+- [x] Replace the exposed preview with owner approval and retire the old and intermediate deployments. Verify signed-out denial on the final branch and immutable URLs.
 
 ## Review installed GitHub Apps
 
@@ -28,9 +28,9 @@ The repository stays private until the owner approves changing visibility. The [
 - [x] Push the public-safe candidate to `ci/first-push` in the private repository and inspect its actual GitHub Actions run.
 - [x] Open a draft PR from `chore/repo-public-hardening` to `main`. Inspect the hosted results, logs and any app comments or new artifacts.
 - [x] Add `verify` and `repo-security` to `chromo-main-protection` after they succeed on the PR. Use the check runs’ exact context names and select GitHub Actions as the source. Verify both names and their source in the effective rule for `main`.
-- [ ] Verify the ready PR is eligible to squash after its required checks with zero approving reviews and Git builds paused. Leave execution of the squash and visibility switch to the owner.
-- [ ] Verify provider isolation for any environment that remains available and ensure production stays separately controlled.
-- [ ] Confirm the owner accepts the scope of the existing MIT license and that no restricted assets or discussions have been added.
+- [ ] Squash the verified PR to `main` after the owner authorizes the merge. Do not change visibility until the owner gives separate approval.
+- [x] Verify preview-only encrypted bindings and production isolation. Resend is disabled in preview, and Pages lists no production deployment.
+- [x] Verify the owner-approved MIT license scopes the tracked code and documentation. Keep restricted media, designs, and private provider coordinates out of the release.
 - [ ] Recheck refs, Issues, PR comments, CI logs, Actions artifacts and releases for public-safe content after the last change.
 - [ ] Record the owner’s publication decision.
 

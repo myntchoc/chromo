@@ -22,6 +22,7 @@ npm test
 npm run db:check
 npm run build
 npm run test:pages
+npm run test:pages -- --preview
 ```
 
 The integration suite uses in-memory PostgreSQL and locally signed Clerk fixtures, with Resend and Neon management HTTP mocked. The Pages smoke runs a separate credential-free build and Wrangler runtime.

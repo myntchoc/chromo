@@ -18,7 +18,20 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
-    plugins: [react()],
+    plugins: [
+      react(),
+      appEnvironment === "preview" && {
+        name: "chromo-preview-routes",
+        apply: "build",
+        generateBundle() {
+          this.emitFile({
+            type: "asset",
+            fileName: "_routes.json",
+            source: JSON.stringify({ version: 1, include: ["/*"], exclude: [] }),
+          });
+        },
+      },
+    ],
     envPrefix: "VITE_CLERK_PUBLISHABLE_KEY",
     server: { host: "localhost", strictPort: true },
   };

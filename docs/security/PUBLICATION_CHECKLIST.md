@@ -1,0 +1,38 @@
+# Publication checklist
+
+The repository stays private until the owner approves changing visibility. The [decision record](PUBLICATION_GO_NO_GO.md) tracks current evidence.
+
+## Before creating the release PR
+
+- [x] Confirm the existing repository, default branch and initial reachable remote refs.
+- [x] Scan local reachable history and the candidate tree with a maintained scanner in redacted mode.
+- [x] Review tracked docs, author metadata, environment examples, assets and licensing scope.
+- [x] Inventory existing Issues, PRs, comments, Actions runs and artifacts, deployments, releases, tags and caches.
+- [x] Keep the existing issue tracker enabled and verify collaborator-only issue and PR creation.
+- [x] Verify read-only Actions tokens, no Actions PR approval, no private-fork execution or secret forwarding, and full-SHA action pins.
+- [x] Verify active branch and tag rules, no human review minimum, and an owner-only merge path.
+- [x] Verify the legacy Worker Git build triggers are paused for both production and preview.
+- [ ] Review each installed GitHub App's exact permissions and repository scope. Remove or retain each integration with the owner's direction.
+- [ ] Confirm owner 2FA or passkey, recovery method and active token inventory without sharing any values.
+- [ ] Verify the preview Access policy, allowlisted accounts or signup restrictions, Neon development/preview branch separation and least-privileged role, and the absence of production keys in preview.
+
+## Before publication
+
+- [ ] Push the public-safe candidate to `ci/first-push` in the private repository and inspect its actual GitHub Actions run.
+- [ ] Open a draft PR from `chore/repo-public-hardening` to `main`. Inspect the hosted results, logs and any app comments or new artifacts.
+- [ ] Add the observed `verify` and `repo-security` checks from GitHub Actions to `chromo-main-protection`. Verify them in the active rules for `main`.
+- [ ] Verify the owner PR is eligible to squash after required checks, with zero required approvals and Git builds paused. Move it out of draft only when ready to merge.
+- [ ] Verify provider isolation for any environment that remains available and ensure production stays separately controlled.
+- [ ] Confirm the owner accepts the scope of the existing MIT license and that no restricted assets or discussions have been added.
+- [ ] Recheck refs, Issues, PR comments, CI logs, Actions artifacts and releases for public-safe content after the last change.
+- [ ] Record the owner’s publication decision.
+
+## Owner-operated visibility switch
+
+1. Confirm the [decision record](PUBLICATION_GO_NO_GO.md) is ready and that the owner authorizes publication. Review the public repository as a snapshot of the entire reachable history and its historical discussions.
+2. In repository **Settings → General → Danger Zone → Change repository visibility**, make the approved visibility change. A return to private cannot recall third-party copies or forks.
+3. In **Settings → Rules → Rulesets**, verify active main, owner-merge and tag rules. Check that required CI comes from GitHub Actions and the PR rule still requires zero approvals.
+4. In **Settings → General → Features**, verify Issues and Pull requests are enabled and both creation controls say **Collaborators only**. Confirm squash-only and automatic branch deletion.
+5. In **Settings → Actions → General**, verify the Actions allowlist, SHA pinning and read-only token. Confirm the deployment dashboards still show the intended build triggers and preview access.
+6. In **Settings → Advanced Security**, enable secret scanning and push protection where available, enable private vulnerability reporting, and configure CodeQL default setup for JavaScript/TypeScript once application code is on `main`. Confirm an actual CodeQL result. Verify Dependabot alerts and updates remain enabled. [GitHub CodeQL setup](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configure-code-scanning)
+7. Check the public view signed out. Verify the intended readable surfaces and the owner's PR flow. Review any unexpected exposure immediately. Revoke or rotate an affected credential before separately authorizing history cleanup.

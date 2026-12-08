@@ -1,6 +1,6 @@
 # Chromo
 
-Chromo's infrastructure foundation runs a React/Vite account shell and a same-origin API on Cloudflare Pages Functions.
+Chromo is an early-stage music visualizer. The current code runs an account and preferences shell with React, Vite, and a same-origin Cloudflare Pages API. Playback and lyrics features are still in design.
 
 ## Local development
 
@@ -30,4 +30,4 @@ See the [implementation status](docs/IMPLEMENTATION_STATUS.md), [architecture](d
 
 ## Contributing and license
 
-See the [contributing guide](CONTRIBUTING.md). Chromo is licensed under the [MIT License](LICENSE). See the [security policy](SECURITY.md) for private reporting and [asset policy](docs/ASSETS.md) for release scope.
+External contributions are closed for now. Approved contributors use the [maintainer workflow](CONTRIBUTING.md). The checked-in code and docs are under the [MIT License](LICENSE). See the [security policy](SECURITY.md) and [asset policy](docs/ASSETS.md).

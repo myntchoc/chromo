@@ -10,3 +10,11 @@ wrangler.preview.jsonc
 .dev.vars*
 !.dev.vars.example
 *.tsbuildinfo
+.DS_Store
+coverage/
+*.log
+*.pem
+*.key
+*.p12
+*.pfx
+gitleaks-report.*

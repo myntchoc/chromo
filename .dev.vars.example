@@ -1,0 +1,20 @@
+# APP_ENV is set by wrangler.jsonc.
+APP_URL=http://localhost:8788
+ALLOWED_ORIGINS=http://localhost:8788
+# CLERK_PUBLISHABLE_KEY=pk_test_...
+# CLERK_ISSUER=https://your-development-instance.clerk.accounts.dev
+# CLERK_JWT_KEY="-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"
+# CLERK_SECRET_KEY=sk_test_...
+# CLERK_JWT_AUDIENCE=your-configured-session-audience
+
+# Copy and check these independently against the development branch in Neon.
+# NEON_DATABASE_HOST=ep-example.us-east-2.aws.neon.tech
+# DATABASE_URL=postgresql://user:password@ep-example.us-east-2.aws.neon.tech/dbname?sslmode=require
+
+ENABLE_EMAIL_SENDING=false
+# Local authorized mail test only. RESEND_FROM_EMAIL is a bare verified address.
+# EMAIL_TEST_USER_ID=user_...
+# EMAIL_TEST_RECIPIENT=test@example.com
+# EMAIL_TEST_RUN_ID=
+# RESEND_API_KEY=re_...
+# RESEND_FROM_EMAIL=chromo@mail.example.com

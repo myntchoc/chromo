@@ -1,0 +1,74 @@
+import { neon } from "@neondatabase/serverless";
+import { eq, getTableColumns, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/neon-http";
+import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import { defaultPreferences, type Preferences, type PreferencesPatch, type UserId } from "../../shared/contracts";
+import { emailEvents, preferences, profiles } from "./schema";
+
+export type SavedPreferences = Preferences & { preferencesVersion: number; updatedAt: Date | null };
+export type EmailStatus = typeof emailEvents.$inferSelect.status;
+
+export interface Repository {
+  ensureProfile(owner: UserId): Promise<Date>;
+  getPreferences(owner: UserId): Promise<SavedPreferences>;
+  updatePreferences(owner: UserId, patch: PreferencesPatch): Promise<SavedPreferences>;
+  reserveTestEmail(owner: UserId, key: string): Promise<{ created: boolean; status: EmailStatus }>;
+  recordTestEmail(key: string, outcome: { status: "accepted"; messageId: string } | { status: "failed" }): Promise<void>;
+}
+
+const { clerkUserId: _ownerColumn, ...preferenceColumns } = getTableColumns(preferences);
+const { clerkUserId: _profileOwnerColumn, createdAt } = getTableColumns(profiles);
+
+export function neonRepository(url: string) {
+  return createRepository(drizzle(neon(url, { fetchOptions: { redirect: "error" } })));
+}
+
+export function createRepository(db: PgDatabase<PgQueryResultHKT>): Repository {
+  async function ensureProfile(owner: UserId) {
+    const [created] = await db.insert(profiles).values({ clerkUserId: owner }).onConflictDoNothing()
+      .returning({ createdAt });
+    if (created) return created.createdAt;
+    const [existing] = await db.select({ createdAt }).from(profiles).where(eq(profiles.clerkUserId, owner));
+    if (!existing) throw new Error("Profile disappeared before it could be read");
+    return existing.createdAt;
+  }
+  return {
+    ensureProfile,
+    async getPreferences(owner) {
+      const [saved] = await db.select(preferenceColumns).from(preferences)
+        .where(eq(preferences.clerkUserId, owner));
+      return saved ?? { ...defaultPreferences, preferencesVersion: 0, updatedAt: null };
+    },
+    async updatePreferences(owner, patch) {
+      await ensureProfile(owner);
+      const [saved] = await db.insert(preferences).values({ ...patch, clerkUserId: owner })
+        .onConflictDoUpdate({
+          target: preferences.clerkUserId,
+          set: { ...patch, preferencesVersion: sql`${preferences.preferencesVersion} + 1`, updatedAt: sql`now()` },
+        }).returning(preferenceColumns);
+      if (!saved) throw new Error("Preference update returned no record");
+      return saved;
+    },
+    async reserveTestEmail(owner, key) {
+      await ensureProfile(owner);
+      const [claimed] = await db.insert(emailEvents).values({
+        clerkUserId: owner,
+        idempotencyKey: key,
+        templateKey: "integration-test",
+        status: "pending",
+      }).onConflictDoNothing({ target: emailEvents.idempotencyKey }).returning({ status: emailEvents.status });
+      if (claimed) return { created: true, status: claimed.status };
+      const [existing] = await db.select({ status: emailEvents.status }).from(emailEvents)
+        .where(eq(emailEvents.idempotencyKey, key));
+      if (!existing) throw new Error("Email reservation disappeared before it could be read");
+      return { created: false, status: existing.status };
+    },
+    async recordTestEmail(key, outcome) {
+      await db.update(emailEvents).set({
+        status: outcome.status,
+        providerMessageId: outcome.status === "accepted" ? outcome.messageId : null,
+        updatedAt: sql`now()`,
+      }).where(eq(emailEvents.idempotencyKey, key));
+    },
+  };
+}

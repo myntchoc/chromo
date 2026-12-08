@@ -12,7 +12,7 @@ The repository stays private until the owner approves changing visibility. The [
 - [x] Verify read-only Actions tokens, no Actions PR approval, no private-fork execution or secret forwarding, and full-SHA action pins.
 - [x] Verify active branch and tag rules, no human review minimum, and an owner-only merge path.
 - [x] Verify the legacy Worker Git build triggers are paused for both production and preview.
-- [ ] Review each installed GitHub App's exact permissions and repository scope. Remove or retain each integration with the owner's direction.
+- [x] Review the six installed GitHub Apps and their grants. The owner asked to retain the installations. Check the deployment targets before writing refs and review broad permissions again at publication.
 - [ ] Confirm owner 2FA or passkey, recovery method and active token inventory without sharing any values.
 - [ ] Verify the preview Access policy, allowlisted accounts or signup restrictions, Neon development/preview branch separation and least-privileged role, and the absence of production keys in preview.
 

@@ -13,8 +13,9 @@ The repository stays private until the owner approves changing visibility. The [
 - [x] Verify active branch and tag rules, no human review minimum, and an owner-only merge path.
 - [x] Verify the legacy Worker Git build triggers are paused for both production and preview.
 - [x] Review the six installed GitHub Apps and their grants. The owner asked to retain the installations. Check the deployment targets before writing refs and review broad permissions again at publication.
-- [ ] Confirm owner 2FA or passkey, recovery method and active token inventory without sharing any values.
-- [ ] Verify the preview Access policy, allowlisted accounts or signup restrictions, Neon development/preview branch separation and least-privileged role, and the absence of production keys in preview.
+- [x] Verify owner 2FA, the recovery options, and the classic and fine-grained PAT inventories without opening credential values.
+- [x] Verify the preview-only Access policy gates the branch alias. Check the schema-only Neon preview setup, Clerk test configuration and disabled email from deployment records.
+- [ ] Verify the immutable preview URL also requires Access, or replace and retire the exposed preview with owner approval.
 
 ## Review installed GitHub Apps
 
@@ -27,7 +28,7 @@ The repository stays private until the owner approves changing visibility. The [
 - [x] Push the public-safe candidate to `ci/first-push` in the private repository and inspect its actual GitHub Actions run.
 - [x] Open a draft PR from `chore/repo-public-hardening` to `main`. Inspect the hosted results, logs and any app comments or new artifacts.
 - [x] Add `verify` and `repo-security` to `chromo-main-protection` after they succeed on the PR. Use the check runs’ exact context names and select GitHub Actions as the source. Verify both names and their source in the effective rule for `main`.
-- [ ] Verify the owner PR is eligible to squash after required checks, with zero required approvals and Git builds paused. Move it out of draft only when ready to merge.
+- [ ] Verify the ready PR is eligible to squash after its required checks with zero approving reviews and Git builds paused. Leave execution of the squash and visibility switch to the owner.
 - [ ] Verify provider isolation for any environment that remains available and ensure production stays separately controlled.
 - [ ] Confirm the owner accepts the scope of the existing MIT license and that no restricted assets or discussions have been added.
 - [ ] Recheck refs, Issues, PR comments, CI logs, Actions artifacts and releases for public-safe content after the last change.

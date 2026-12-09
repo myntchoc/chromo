@@ -111,8 +111,8 @@ A tracked-files export of `5a6febc` passed all 360 credential-free browser cases
 | --- | --- |
 | Local builder milestone | The guest demo, authorized local media, settings, timing, playlist fixtures, and the private mascot have automated coverage. The [Figma comparison](FIGMA_IMPLEMENTATION.md) records which exact frames and viewport sizes were checked. |
 | Protected preview | Real Clerk sign-in and Neon preference and override persistence were verified on the isolated preview. Live Spotify, YouTube, and Apple Music playlist access still needs configured development credentials and consent from an approved test account. |
-| Public feature branch | GitHub requires `verify` and `repo-security` for a squash PR with zero mandatory approvals. The feature branch is local pending authorization to publish its source and open a draft PR. GitHub-hosted checks for this branch remain pending. |
-| Deployment | This feature uses local verification. Confirm the legacy Worker's Git build triggers separately before a push or merge that could activate them. Current Worker read access is blocked. [Publication status](security/PUBLICATION_GO_NO_GO.md) |
+| Public feature branch | GitHub requires `verify` and `repo-security` for a squash PR with zero mandatory approvals. The approved feature branch is published as [draft PR #4](https://github.com/myntchoc/chromo/pull/4). At `039ded5`, both required checks and CodeQL passed. [GitHub-hosted verification](https://github.com/myntchoc/chromo/actions/runs/48253147192) |
+| Deployment | The Cloudflare dashboard showed both production and preview Git builds disabled for the legacy Worker before the feature push. The same production version served 100% of traffic after the push and draft PR creation. Recheck the triggers before merge. [Publication status](security/PUBLICATION_GO_NO_GO.md) |
 
 ## Accessibility verification
 

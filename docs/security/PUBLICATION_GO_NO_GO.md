@@ -10,9 +10,9 @@ GitHub reports `myntchoc/chromo` as public. The owner approved publication, and 
 | Actions permissions | Workflow tokens default to read-only and cannot approve PRs. The allowlist accepts GitHub-owned actions and requires full-length commit SHAs. [Actions settings](https://github.com/myntchoc/chromo/settings/actions) |
 | Security features | GitHub reports secret scanning, push protection, private vulnerability reporting, and Dependabot security updates enabled. CodeQL default setup is configured and there were zero open CodeQL alerts. Alert #1 was dismissed as used in tests and points to `scripts/pages-smoke.mjs`. [Security settings](https://github.com/myntchoc/chromo/settings/security_analysis) |
 | Issue tracker | GitHub reports Issues enabled. The collaborator-only Issues and PR creation settings were verified during publication. This follow-up did not have fresh evidence for those dashboard-only controls. [Repository settings](https://github.com/myntchoc/chromo/settings) |
-| Cloudflare | The matching Pages project listed zero production deployments. On the account identified in the historical dashboard, the legacy Worker deployment and build-trigger API requests returned HTTP 403. The current Worker state requires a session with Workers and Workers Builds read access. |
+| Cloudflare | The matching Pages project listed zero production deployments. On the account that owns the legacy Worker, the signed-in dashboard showed main builds disabled and preview branch builds off before the feature push. Production version `6fd16a03` served 100% of traffic both before and after the push and draft PR creation. |
 
-**Living Sleeve feature branch** remains local. Publishing the branch and opening a draft PR require approval for this feature source. GitHub-hosted verification for the branch is pending. Refresh the deployment safeguards before the push.
+**Living Sleeve feature branch** was published with owner approval in [draft PR #4](https://github.com/myntchoc/chromo/pull/4). The required checks and CodeQL passed at `039ded5`. Hosted verification ran 194 unit and integration tests and 440 browser tests, with 16 private-artwork cases intentionally skipped. [GitHub Actions run](https://github.com/myntchoc/chromo/actions/runs/48253147192)
 
 ## Original publication review, 2026-12-08
 

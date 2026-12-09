@@ -585,11 +585,22 @@ export function SpotifyReturn({ navigate, sessionId, getToken, onImport, onResto
   onRestore: (result: ImportedLibrary) => void;
 }) {
   const [callback] = useState(() => new URLSearchParams(window.location.search));
-  const [previous] = useState(() => sessionId ? spotifyRefreshSnapshot(callback, sessionId, window.sessionStorage) : undefined);
+  const [{ storage, previous }] = useState(() => {
+    if (!sessionId) return {};
+    try {
+      const storage = window.sessionStorage;
+      return { storage, previous: spotifyRefreshSnapshot(callback, sessionId, storage) };
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+      return {};
+    }
+  });
   const [message, setMessage] = useState("");
   const [reading, setReading] = useState(false);
   const [readingCount, setReadingCount] = useState(0);
   const pending = useRef<AbortController | null>(null);
+  const feedback = message || (sessionId && getToken && !storage
+    ? "Browser storage is blocked. Allow site storage and start the Spotify import again." : "");
   useEffect(() => {
     if (window.location.search) window.history.replaceState(null, "", "/import/spotify");
     return () => pending.current?.abort();
@@ -599,12 +610,12 @@ export function SpotifyReturn({ navigate, sessionId, getToken, onImport, onResto
   }, [onRestore, previous]);
 
   async function finish() {
-    if (!sessionId || !getToken || pending.current) return;
+    if (!sessionId || !getToken || !storage || pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
     setReading(true);
     try {
-      const { url, spotifyGrant } = consumeSpotifyImport(callback, sessionId, window.sessionStorage);
+      const { url, spotifyGrant } = consumeSpotifyImport(callback, sessionId, storage);
       const result = await importPlaylistUrl(url, getToken, controller.signal, parsePlaylistLink(url), { spotifyGrant }, setReadingCount);
       if (previous) checkRefreshedPlaylist(result);
       if (!controller.signal.aborted) onImport(result, Boolean(previous));
@@ -621,13 +632,13 @@ export function SpotifyReturn({ navigate, sessionId, getToken, onImport, onResto
   return <main className="studio-page">
     <h1>{previous ? "Refresh Spotify playlist" : "Spotify playlist import"}</h1>
     <p>Spotify playlist access is required for the selected playlist.</p>
-    {getToken && sessionId ? <button type="button" className="demo-primary" disabled={reading || Boolean(message)}
+    {getToken && sessionId ? storage && <button type="button" className="demo-primary" disabled={reading || Boolean(message)}
       onClick={() => { void finish(); }}>{reading ? "Reading playlist…" : previous ? "Finish playlist refresh" : "Finish playlist import"}</button>
       : <p>Finishing an import requires the Chromo session that started it.</p>}
-    <ImportFeedback message={reading ? `Reading playlist…${entriesRead(readingCount)}` : message}
-      reading={reading} error={Boolean(message)} />
-    <p>{previous ? <button type="button" onClick={() => {
-      discardSpotifyImport(window.sessionStorage);
+    <ImportFeedback message={reading ? `Reading playlist…${entriesRead(readingCount)}` : feedback}
+      reading={reading} error={Boolean(feedback)} />
+    <p>{previous && storage ? <button type="button" onClick={() => {
+      discardSpotifyImport(storage);
       navigate("/library");
     }}>Back to library</button> : <StudioLink to="/import" navigate={navigate} className="studio-button">Back to import</StudioLink>}</p>
   </main>;

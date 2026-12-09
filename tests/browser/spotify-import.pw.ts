@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 
+const origin = "http://127.0.0.1:4188";
+
 test("Spotify refresh returns to Library and preserves the import when browser storage is full", async ({ page }) => {
-  const origin = "http://127.0.0.1:4188";
   const playlistId = "a".repeat(22);
   const state = "s".repeat(43);
   const verifier = "v".repeat(43);
@@ -60,4 +61,23 @@ test("Spotify refresh returns to Library and preserves the import when browser s
   await expect(page.getByRole("heading", { name: playlist.title })).toBeVisible();
   await expect(page).toHaveURL(`${origin}/library`);
   expect(await page.evaluate(() => sessionStorage.getItem("chromo-spotify-import"))).toBeNull();
+});
+
+test("Spotify return recovers when browser storage is blocked", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "sessionStorage", {
+      get() { throw new DOMException("Storage access blocked", "SecurityError"); },
+    });
+  });
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST") requests.push(request.url());
+  });
+  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html?code=fixture-code&state=${"s".repeat(43)}`);
+  await expect(page.getByText("Browser storage is blocked. Allow site storage and start the Spotify import again.")).toBeVisible();
+  await expect(page).toHaveURL(`${origin}/import/spotify`);
+  await expect(page.getByRole("button", { name: "Finish playlist import" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Back to import" }).click();
+  await expect(page).toHaveURL(`${origin}/import`);
+  expect(requests).toEqual([]);
 });

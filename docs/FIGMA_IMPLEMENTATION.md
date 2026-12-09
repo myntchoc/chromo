@@ -52,7 +52,7 @@ On 2026-12-09, the live Figma desktop and mobile Now Playing frames were inspect
 
 The private-asset screenshots were inspected in the local preview. The checked-in browser suite exercises the credential-free build at all four widths in Chromium and WebKit. Use the [verification commands](../README.md#verification) to reproduce the behavioral checks.
 
-The local mascot playback check uses the private compact and docked SVG exports. Chromium and WebKit rendered the compact mascot at desktop width and the docked mascot at 768, 390, and 320 px. Desktop playback changes the stripe heights and reduced motion restores their resting heights. The docked stripes stay at rest during playback.
+The local mascot playback check uses the private compact and docked SVG exports. Chromium and WebKit rendered the compact mascot at desktop width and the docked mascot at 768, 390, and 320 px. Desktop playback changes the stripe heights and reduced motion restores their resting heights. The docked stripes stay at rest during playback. Chromium and WebKit also checked the compact and docked placements at 1440 and 390 px across all three demo themes. Both variants fit in the viewport and stayed outside the lyric text area. Body fill against the stage ranged from 3.64:1 to 4.51:1, and eye fill against the dark pupil or outline ranged from 11.96:1 to 16.20:1.
 
 The second opt-in test verifies the seven illustrated statuses. A simulated playlist request shows importing and error, an in-progress local cover decode shows adapting, and a simulated lyric lookup shows searching and missing. Importing timed lyric files shows word found and line found. Both tests passed in Chromium and WebKit at all four widths.
 

@@ -140,6 +140,7 @@
 .studio-import-links { margin-block-start: .875rem; }
 .studio-import .studio-actions { gap: .5rem; }
 .studio-import button:where([aria-disabled="true"]),
+.studio-settings-footer button:where([aria-disabled="true"]),
 .studio-library-actions button:where([aria-disabled="true"]) { opacity: .65; cursor: default; }
 .studio-import .studio-actions :is(button, .studio-button) { min-block-size: 3rem; font-size: .875rem; }
 

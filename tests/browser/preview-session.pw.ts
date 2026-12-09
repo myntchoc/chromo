@@ -161,6 +161,52 @@ test("Settings waits for session restoration before accepting edits", async ({ p
   await expect(page.getByText("Save changes in this browser or sign in to sync settings.")).toHaveCount(0);
 });
 
+test("Settings keeps keyboard focus while a save fails and after retry succeeds", async ({ page }) => {
+  const origin = "http://127.0.0.1:4188";
+  const changes: unknown[] = [];
+  let failSave = () => {};
+  const pendingFailure = new Promise<void>((resolve) => { failSave = resolve; });
+  await page.route(`${origin}/api/**`, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/song-overrides") return route.fulfill({ json: { initialized: true, overrides: {} } });
+    if (path !== "/api/preferences") return route.fulfill({ status: 404 });
+    if (request.method() === "GET") return route.fulfill({ json: { ...defaultPreferences, preferencesVersion: 0, updatedAt: null } });
+
+    changes.push(request.postDataJSON());
+    if (changes.length === 1) {
+      await pendingFailure;
+      return route.fulfill({ status: 503 });
+    }
+    return route.fulfill({ json: { ...defaultPreferences, highContrast: true, preferencesVersion: 1, updatedAt: null } });
+  });
+  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  const contrast = page.getByRole("checkbox", { name: /High contrast/ });
+  await contrast.check();
+  const save = page.getByRole("button", { name: /^(Save settings|Saving…)$/ });
+  await save.focus();
+  await page.keyboard.press("Enter");
+  try {
+    await expect.poll(() => changes.length).toBe(1);
+    await expect(save).toBeDisabled();
+    await expect(save).toBeFocused();
+    await page.keyboard.press("Enter");
+  } finally {
+    failSave();
+  }
+  await expect(page.getByText("Account settings are temporarily unavailable.")).toBeVisible();
+  await expect(save).toBeFocused();
+  await expect(save).toBeEnabled();
+  await expect(contrast).toBeChecked();
+
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Saved to your Chromo account.")).toBeVisible();
+  await expect(save).toBeFocused();
+  await expect(save).toBeDisabled();
+  expect(changes).toEqual([{ highContrast: true }, { highContrast: true }]);
+});
+
 test("Settings can retry after its session token times out", async ({ page }) => {
   const origin = "http://127.0.0.1:4188";
   let reads = 0;

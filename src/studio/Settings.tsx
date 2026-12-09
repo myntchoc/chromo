@@ -152,7 +152,8 @@ export function Settings({ controls, signedIn, sessionLoading, hasOverrides, res
       </div>
       <div className="studio-settings-footer">
         {!sessionLoading && <p>{signedIn ? "Save changes to your Chromo account." : "Save changes in this browser or sign in to sync settings."}</p>}
-        <button type="submit" className="demo-primary" disabled={!changed || !ready || saving}>{saving ? "Saving…" : "Save settings"}</button>
+        <button type="submit" className="demo-primary" disabled={!ready}
+          aria-disabled={!changed || saving}>{saving ? "Saving…" : "Save settings"}</button>
         {!ready && message && <button type="button" onClick={retry}>Retry</button>}
         {songSyncFailed && <>
           <p role="status">Song overrides couldn’t sync to your Chromo account.</p>

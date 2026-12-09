@@ -61,7 +61,11 @@
   gap: clamp(1.5rem, 4vw, 4rem);
 }
 @media (width > 50rem) {
-  .studio-home:has(.studio-record) { grid-template-columns: minmax(0, 1fr) minmax(0, 47%); }
+  .studio-home:has(.studio-record) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 47%);
+    padding-block-start: 2rem;
+    row-gap: 2.75rem;
+  }
 }
 .studio-intro h1 {
   font-family: "Instrument Serif", Georgia, serif;
@@ -219,6 +223,11 @@
 }
 
 @media (max-width: 33rem) {
+  .studio-record {
+    aspect-ratio: 5 / 4;
+    min-height: 0;
+    margin-block-start: 1.25rem;
+  }
   .studio-header :where(nav) a { padding-inline: .4rem; }
   .studio-header :where(nav) a:first-child { display: none; }
   .studio-guide { display: none; }

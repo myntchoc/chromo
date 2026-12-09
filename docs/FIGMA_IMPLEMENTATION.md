@@ -33,9 +33,9 @@ Local cover analysis supplies colors through the same album roles. There is a se
 
 ## Studio home comparison
 
-Studio uses the desktop (`5:585`) and phone (`6:527`) home frames. Against the archived desktop capture, the local preview preserves the two-column composition and three album links. Its 80 px header matches the capture at 1440 px. The 617 px hero panel starts at y 145, about 34 px below the archived panel. The local preview uses the updated chameleon export and the actual demo recording titles.
+The live desktop (`5:585`) and phone (`6:527`) home frames were inspected in Chrome on 2026-12-09. The 80 px desktop header and two-column composition match. At 1440 px, the local 617 px hero panel starts at y 112 compared with about y 111 in Figma. At 390 px, the local 350 × 280 px hero starts at y 291 compared with about y 293 in Figma. The local preview uses the updated chameleon export and shows all three playable demo albums at every width.
 
-Chromium and WebKit checked the private-asset layout at 1440, 768, 390, and 320 px and opened all three demos with the keyboard. The credential-free build omits the empty hero panel so the demo links remain visible at 320 × 640. A fresh Studio home comparison remains pending.
+Chromium and WebKit checked the private-asset layout at 1440, 768, 390, and 320 px. The full hero fits within each viewport without horizontal overflow. Earlier keyboard checks opened all three demos. The credential-free build omits the hero panel so the demo links remain visible at 320 × 640.
 
 ## Now Playing comparison
 
@@ -64,11 +64,15 @@ The desktop Library frame (`5:1325`) supplies the cover and title header, timing
 
 Once a standalone audio file has been opened, Library adds a Local recordings section using the existing row and button styles. The section shows each file's timing and pin status. The desktop and 320 px local previews were checked with a long recording name.
 
+The live Library frames were rechecked in Chrome against the clean Pages build on 2026-12-09. At 390 × 844, the two primary actions sit together above the list, and all seven demo rows fit through y 828 without horizontal overflow.
+
 ## Import comparison
 
 The entry card in the desktop frame (`5:728`) starts at x 64, y 217. The local build places it at x 64, y 218. At 390 px, the entry card starts at x 20, y 183 in both the mobile frame (`6:635`) and the local build. Both demo and export actions fit on one row there and wrap within the card at 320 px. The local design preview uses the original link and navigation icons. The credential-free build uses the text labels.
 
 The reading frames (`5:926`, `6:755`) use a progress card. Chromo shows an indeterminate progress bar and reports the number of entries read as pages arrive. It opens the summary when the service finishes or when Chromo can report a partial result. The access (`5:1129`, `6:882`) and invalid-link (`5:1227`, `6:942`) states show the applicable access or link error. Focus returns to the invalid URL for keyboard correction.
+
+The live entry frames were rechecked in Chrome against the clean Pages build on 2026-12-09. At 390 × 844, the provider labels fit on one row. The live and clean-build margins and entry-card positions agree within 5 px at both widths.
 
 ## Import summary comparison
 

@@ -82,6 +82,8 @@ test("private YouTube playlists use a fresh consent code and preserve metadata w
   const next = { provider: "youtube", cursor: "a".repeat(43) };
   let calls = 0;
   let scriptLoads = 0;
+  let finishRefresh: (() => void) | undefined;
+  const pendingRefresh = new Promise<void>((resolve) => { finishRefresh = resolve; });
   await context.route(/^https?:/, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -119,7 +121,10 @@ test("private YouTube playlists use a fresh consent code and preserve metadata w
       expect(request.postDataJSON()).toEqual(calls === 2 ? { url: playlistUrl, continuation: next }
         : { url: playlistUrl, youtubeGrant: { code } });
       if (calls === 1) return route.fulfill({ json: { playlist: { ...saved, entries: [entry] }, completion: "partial", continuation: next } });
-      if (calls === 3) return route.fulfill({ status: 403, json: { error: { code: "playlist_forbidden" } } });
+      if (calls === 3) {
+        await pendingRefresh;
+        return route.fulfill({ status: 403, json: { error: { code: "playlist_forbidden" } } });
+      }
       return route.fulfill({ json: { playlist: { ...saved, entries: [entry] }, completion: "complete" } });
     }
     return route.continue();
@@ -144,8 +149,16 @@ test("private YouTube playlists use a fresh consent code and preserve metadata w
   await expect(page.getByText(entry.title, { exact: true })).toHaveCount(2);
   expect(calls).toBe(2);
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
-  await authorize.click();
+  try {
+    await authorize.press("Enter");
+    await expect(page.getByText("Refreshing playlist…", { exact: true })).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(authorize).toBeDisabled();
+  } finally {
+    finishRefresh?.();
+  }
   await expect(page.getByText(/Your previous import is still in Library/)).toBeVisible();
+  await expect(authorize).toBeFocused();
   await expect(page.getByText(entry.title, { exact: true })).toHaveCount(2);
   expect(calls).toBe(3);
   expect(scriptLoads).toBe(1);

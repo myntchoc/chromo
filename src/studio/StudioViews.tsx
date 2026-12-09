@@ -818,7 +818,7 @@ export function PlaylistLibrary({
     <div className="studio-actions studio-library-actions" data-demo={!playlist || undefined}>
       {firstLocal && <StudioLink to={playerPath(firstLocal.id)} navigate={navigate} className="studio-button demo-primary">Play available</StudioLink>}
       <StudioLink to="/player" navigate={navigate} className={firstLocal ? "studio-button" : "studio-button demo-primary"}>{playlist ? "Try demo" : "Open player"}</StudioLink>
-      {refreshOrigin && getToken && onRefresh && <button type="button" disabled={refreshing}
+      {refreshOrigin && getToken && onRefresh && <button type="button" aria-disabled={refreshing || undefined}
         onClick={() => { void refresh(); }}>
         {isSpotify ? "Reauthorize Spotify" : isAppleLibrary && appleMusic ? "Authorize Apple Music"
           : isYoutubeAuthorized && requestYoutubeCode ? "Authorize YouTube" : "Refresh"}

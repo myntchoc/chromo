@@ -107,7 +107,9 @@ On macOS, Chromium and WebKit passed 288 checks from a separate clean export wit
 
 At `516b42a`, axe-core 4.14.1 reported zero automated violations in 144 checks of the credential-free Pages build. Chromium and WebKit each checked 18 route and dialog states at 1440, 768, 390, and 320 px. Coverage included all five lyric states, fullscreen, the lyrics and timing dialogs, the album inspector and override dialog, Studio, Local audio, Import, Library, Settings, and account and privacy fallback routes. The scan used the WCAG `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, and `wcag22aa` tags.
 
-In Chromium at 1440, 390, and 320 px, keyboard focus stayed visible while tabbing through the lyrics and timing dialogs. Escape returned focus to the Lyrics source button. Sampled source-dialog text and the fullscreen icon measured at least 8.43:1 against their backgrounds. The scanner deferred some icon-name and contrast checks to manual review. Native screen-reader behavior, authenticated provider dialogs, and the private-asset build still need separate accessibility verification.
+In Chromium at 1440, 390, and 320 px, keyboard focus stayed visible while tabbing through the lyrics and timing dialogs. Escape returned focus to the Lyrics source button. Sampled source-dialog text and the fullscreen icon measured at least 8.43:1 against their backgrounds. The scanner deferred some icon-name and contrast checks to manual review. Native screen-reader behavior, live provider dialogs, and the private-asset build still need separate accessibility verification.
+
+The signed-in development fixture passed 96 automated checks in Chromium and WebKit at the same four widths. Coverage included the Spotify callback, Apple Music and YouTube consent entry and cancellation, import summaries, Library, and the embedded YouTube dialog. Canceling Apple Music or YouTube consent kept keyboard focus on its retry button in all 16 checks. Browser regression tests also verified that pressing Enter during a pending consent request starts no duplicate request.
 
 ## Reproduce the local checks
 

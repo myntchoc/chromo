@@ -124,6 +124,7 @@
 .studio-import-feedback progress { display: block; inline-size: min(100%, 18.5rem); accent-color: var(--green); margin-block-start: .25rem; }
 .studio-import-links { margin-block-start: .875rem; }
 .studio-import .studio-actions { gap: .5rem; }
+.studio-import button:where([aria-disabled="true"]) { opacity: .65; cursor: default; }
 .studio-import .studio-actions :is(button, .studio-button) { min-block-size: 3rem; font-size: .875rem; }
 
 .studio-library { padding-block-start: clamp(1.875rem, 3.125vw, 2.85rem); }

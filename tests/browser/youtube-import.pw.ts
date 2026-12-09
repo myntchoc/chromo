@@ -97,7 +97,8 @@ test("private YouTube playlists use a fresh consent code and preserve metadata w
             return { requestCode() {
               if (navigator.userActivation && !navigator.userActivation.isActive) throw new Error("No user gesture");
               attempts += 1;
-              if (attempts === 1) error_callback({ type: "popup_closed" });
+              if (attempts === 1) window.addEventListener("cancel-fixture-consent",
+                () => error_callback({ type: "popup_closed" }), { once: true });
               else callback({ code: ${JSON.stringify(code)} });
             } };
           }
@@ -130,8 +131,12 @@ test("private YouTube playlists use a fresh consent code and preserve metadata w
   await expect(page.getByRole("button", { name: "Import playlist", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Import a private YouTube playlist" }).click();
   const authorize = page.getByRole("button", { name: "Authorize YouTube", exact: true });
-  await authorize.click();
+  await authorize.press("Enter");
+  await expect(page.getByText("Waiting for YouTube authorization…")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => window.dispatchEvent(new Event("cancel-fixture-consent")));
   await expect(page.getByText("YouTube authorization was canceled.")).toBeVisible();
+  await expect(authorize).toBeFocused();
   expect(calls).toBe(0);
   await authorize.click();
   await page.getByRole("link", { name: "Open library" }).click();

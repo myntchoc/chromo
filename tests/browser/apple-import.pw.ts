@@ -141,7 +141,10 @@ test("personal Apple Music import and refresh require consent and preserve prior
           return { async authorize() {
             if (navigator.userActivation && !navigator.userActivation.isActive) throw new Error("No user gesture");
             attempts += 1;
-            return attempts === 1 ? undefined : ${JSON.stringify(userToken)};
+            if (attempts === 1) return new Promise(resolve => {
+              window.addEventListener("cancel-fixture-consent", () => resolve(undefined), { once: true });
+            });
+            return ${JSON.stringify(userToken)};
           } };
         } };
         document.dispatchEvent(new Event("musickitloaded"));
@@ -192,8 +195,12 @@ test("personal Apple Music import and refresh require consent and preserve prior
   const authorize = page.getByRole("button", { name: "Authorize Apple Music", exact: true });
   await expect(authorize).toBeEnabled();
   expect(batches).toEqual([]);
-  await authorize.click();
+  await authorize.press("Enter");
+  await expect(page.getByText("Waiting for Apple Music authorization…")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => window.dispatchEvent(new Event("cancel-fixture-consent")));
   await expect(page.getByText("Apple Music authorization was canceled.")).toBeVisible();
+  await expect(authorize).toBeFocused();
   expect(batches).toEqual([]);
   await authorize.click();
   await page.getByRole("link", { name: "Open library" }).click();

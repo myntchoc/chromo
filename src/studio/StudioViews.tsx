@@ -338,6 +338,7 @@ export function ImportPlaylist({ navigate, onImport, getToken, signInAvailable, 
   }
 
   async function checkLink(authorizeYoutube = false) {
+    if (reading) return;
     let parsed: PlaylistLink;
     try {
       parsed = parsePlaylistLink(link);
@@ -450,7 +451,7 @@ export function ImportPlaylist({ navigate, onImport, getToken, signInAvailable, 
               {linkIcon && <img src={linkIcon} height={20} width={20} alt="" />}
               <input ref={linkInput} type="url" id="playlist-link" value={link} autoComplete="off" placeholder="https://…"
                 aria-invalid={invalid} aria-describedby={invalid || availabilityMessage ? "playlist-import-feedback" : undefined}
-                maxLength={2048} disabled={reading} required onInvalid={(event) => {
+                maxLength={2048} readOnly={reading} required onInvalid={(event) => {
                   event.preventDefault();
                   invalidLink("Enter a valid HTTPS playlist URL.");
                 }} onChange={(event) => {
@@ -463,10 +464,12 @@ export function ImportPlaylist({ navigate, onImport, getToken, signInAvailable, 
             <ImportFeedback id="playlist-import-feedback" message={message} reading={phase === "reading"}
               error={invalid || feedback?.kind === "error"} />
             <div className="studio-actions">
-              <button type="submit" className="demo-primary" disabled={reading || checkingAccess || importUnavailable} hidden={!showLinkAction || needsSignIn}>
+              <button type="submit" className="demo-primary" aria-disabled={reading || undefined}
+                disabled={checkingAccess || importUnavailable} hidden={!showLinkAction || needsSignIn}>
                 {getToken ? (isSpotify ? "Authorize Spotify" : appleMusic ? "Authorize Apple Music" : "Import playlist") : "Check playlist link"}
               </button>
-              {isYoutube && getToken && <button type="button" disabled={reading || checkingAccess || privateYoutubeUnavailable} onClick={() => { void checkLink(true); }}>
+              {isYoutube && getToken && <button type="button" aria-disabled={reading || undefined}
+                disabled={checkingAccess || privateYoutubeUnavailable} onClick={() => { void checkLink(true); }}>
                 {requestYoutubeCode ? "Authorize YouTube" : "Import a private YouTube playlist"}
               </button>}
               {!showLinkAction && <StudioLink to="/library?list=demo" navigate={navigate}

@@ -131,7 +131,7 @@ export function parseTtml(source: string, durationMs: number): Lyrics {
     const timing = skip ? parent?.timing ?? clock : interval(tag, parent?.timing ?? clock, apple);
     const bounded = { start: timing.start, end: Number.isFinite(timing.end) ? timing.end : undefined };
     const newNote = !skip && current && tag.local === "span" && role && kind !== parent?.kind ? {
-      timing: tag.attributes.begin || current.timing ? bounded : undefined,
+      timing: tag.attributes.begin || tag.attributes.end || tag.attributes.dur || current.timing ? bounded : undefined,
       parts: [], lane: cueLane(kind, agent, language), language,
       startsWithWord: kind === "background" && !tag.attributes.begin,
     } satisfies Caption : undefined;

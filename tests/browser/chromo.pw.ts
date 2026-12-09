@@ -19,6 +19,7 @@ test("imported TTML preserves word and line timing with implicit paragraph start
     name: "word-spans.ttml", mimeType: "application/ttml+xml",
     buffer: Buffer.from(`<tt xmlns="http://www.w3.org/ns/ttml" xmlns:m="http://www.w3.org/ns/ttml#metadata">
       <body><div begin="2s"><p>“<span begin="1s" end="2s">Quiet</span>, <span begin="2s" end="3s">bay</span>!”
+      <span m:role="x-bg" dur="2s">Soft echo</span>
       <span m:role="x-translation" xml:lang="ar">خليج هادئ</span></p></div>
       <div begin="6s"><p dur="1s">Across the water</p></div>
       <div><p m:role="x-translation" xml:lang="ja">静かな湾</p>
@@ -35,8 +36,10 @@ test("imported TTML preserves word and line timing with implicit paragraph start
   const word = page.locator('.lyric-active [data-active="true"]');
   await seek(4.2);
   await expect(word).toHaveText("bay!”");
+  await expect(page.locator(".lyric-parallel")).toHaveCount(0);
   await seek(3.2);
   await expect(word).toHaveText("“Quiet,");
+  await expect(page.locator(".lyric-parallel")).toHaveText("Soft echo");
   await seek(5.2);
   await expect(page.locator(".lyric-active")).toHaveText("Porch Light");
   await seek(6.4);

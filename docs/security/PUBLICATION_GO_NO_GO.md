@@ -10,7 +10,7 @@ GitHub reports `myntchoc/chromo` as public. The owner approved publication, and 
 | Actions permissions | Workflow tokens default to read-only and cannot approve PRs. The allowlist accepts GitHub-owned actions and requires full-length commit SHAs. [Actions settings](https://github.com/myntchoc/chromo/settings/actions) |
 | Security features | GitHub reports secret scanning, push protection, private vulnerability reporting, and Dependabot security updates enabled. CodeQL default setup is configured and there were zero open CodeQL alerts. Alert #1 was dismissed as used in tests and points to `scripts/pages-smoke.mjs`. [Security settings](https://github.com/myntchoc/chromo/settings/security_analysis) |
 | Issue tracker | GitHub reports Issues enabled. The collaborator-only Issues and PR creation settings were verified during publication. This follow-up did not have fresh evidence for those dashboard-only controls. [Repository settings](https://github.com/myntchoc/chromo/settings) |
-| Cloudflare | The matching Pages project listed zero production deployments. That check covers Pages only. Current legacy Worker deployments and Git triggers could not be verified with the available Cloudflare access. |
+| Cloudflare | The matching Pages project listed zero production deployments. On the account identified in the historical dashboard, the legacy Worker deployment and build-trigger API requests returned HTTP 403. The current Worker state requires a session with Workers and Workers Builds read access. |
 
 **Living Sleeve feature branch** remains local. Publishing the branch and opening a draft PR require approval for this feature source. GitHub-hosted verification for the branch is pending. Refresh the deployment safeguards before the push.
 

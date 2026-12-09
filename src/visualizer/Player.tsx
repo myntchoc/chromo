@@ -24,9 +24,9 @@ import { formatTime } from "./media-time";
 import type { PlaybackTrack } from "./playback";
 import { resolvePlaybackSources } from "./playback-sources";
 import { type LyricAccess, useRemoteLyrics } from "./remote-lyrics";
-import { atLyricBoundary, type LyricCandidate } from "./sources";
+import { atLyricBoundary, type LyricCandidate, playbackLyrics } from "./sources";
 import type { UnisonCache } from "./unison-cache";
-import { type LyricLine, lineText, lyricLaneKey, type Lyrics, lyricsTier, lyricsWithDisplayEnds, type TextLyricLine, vocalLinesByLane } from "../../shared/lyric-timeline";
+import { type LyricLine, lineText, lyricLaneKey, type Lyrics, lyricsTier, type TextLyricLine, vocalLinesByLane } from "../../shared/lyric-timeline";
 import "./player.css";
 import "./fullscreen.css";
 
@@ -131,19 +131,26 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
     }
   }, [lyrics, track.title]);
   const lyricFormat = selected?.format;
-  const displayLyrics = useMemo(() => lyricFormat === "lyricsfile" || (lyrics.kind === "timed" && lyrics.untimedTranscript)
-    ? lyricsWithDisplayEnds(lyrics, Math.round(duration * 1000)) : lyrics,
-    [lyricFormat, lyrics, duration]);
-  const positionMs = position * 1000 + (sourceOffset(options, selected?.id) ?? preferences.manualLyricOffsetMs);
-  const timing = useRef({ positionMs, seekCount, sourceId: selected?.id });
+  const durationMs = Math.round(duration * 1000);
+  const displayLyrics = useMemo(() => playbackLyrics(lyrics, lyricFormat, durationMs), [lyrics, lyricFormat, durationMs]);
+  const incomingLyrics = useMemo(() => playbackLyrics(preferred?.lyrics ?? noLyrics, preferred?.format, durationMs), [preferred, durationMs]);
+  const selectedOffset = sourceOffset(options, selected?.id) ?? preferences.manualLyricOffsetMs;
+  const incomingOffset = sourceOffset(options, preferred?.id) ?? preferences.manualLyricOffsetMs;
+  const mediaMs = position * 1000;
+  const positionMs = mediaMs + selectedOffset;
+  const timing = useRef({ mediaMs, seekCount, sourceId: selected?.id });
 
   useEffect(() => {
     const before = timing.current;
-    timing.current = { positionMs, seekCount, sourceId: selected?.id };
+    timing.current = { mediaMs, seekCount, sourceId: selected?.id };
     if (samePin && selection.source === preferred) return;
-    if (!held || !preferred || !playing || before.seekCount !== seekCount || before.sourceId !== selected?.id ||
-      atLyricBoundary(displayLyrics, before.positionMs, positionMs)) setSelection({ source: preferred, pin: options.pin });
-  }, [displayLyrics, held, options.pin, playing, positionMs, preferred, samePin, seekCount, selected?.id, selection.source]);
+    const immediate = !held || !preferred || !playing || before.seekCount !== seekCount || before.sourceId !== selected?.id;
+    if (immediate || (mediaMs >= before.mediaMs && atLyricBoundary(displayLyrics, before.mediaMs + selectedOffset, positionMs) &&
+      atLyricBoundary(incomingLyrics, before.mediaMs + incomingOffset, mediaMs + incomingOffset))) {
+      setSelection({ source: preferred, pin: options.pin });
+    }
+  }, [displayLyrics, held, incomingLyrics, incomingOffset, mediaMs, options.pin, playing, positionMs, preferred, samePin,
+    seekCount, selected?.id, selectedOffset, selection.source]);
 
   const automatic = pinned && selected?.id === pinned.id ? bestAuto : selected;
   const scriptFallback = useMemo(() => needsReadingFont(lyrics, track.title), [lyrics, track.title]);

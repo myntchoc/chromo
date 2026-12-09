@@ -530,6 +530,95 @@ test("the player reports no match only after all available lyric lookups miss", 
   await expect(stageStatus).toHaveText("No matching lyrics found. Search again or import lyrics for this recording.");
 });
 
+for (const action of ["boundary", "pause", "seek"] as const) {
+  test(`a better lyric source honors both offsets and upgrades at ${action}`, async ({ page }) => {
+    const origin = "http://127.0.0.1:4188";
+    await page.route(`${origin}/api/**`, (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/api/preferences") return route.fulfill({ json: {
+        ...defaultPreferences, manualLyricOffsetMs: -200, preferencesVersion: 0, updatedAt: null,
+      } });
+      if (pathname === "/api/song-overrides") return route.fulfill({ json: { initialized: true, overrides: {} } });
+      if (pathname === "/api/lyrics/capabilities") return route.fulfill({ json: { lrclib: true, unison: true } });
+      if (pathname === "/api/lyrics/lookup") return route.fulfill({ json: { kind: "match", id: 21, format: "lrc", lyrics: {
+        kind: "timed", lines: [
+          { kind: "line", id: "begin", text: "Leave the light on", startMs: 1000, endMs: 4000 },
+          { kind: "line", id: "finish", text: "Morning returns", startMs: 4000, endMs: 5600 },
+        ],
+      } } });
+      if (pathname === "/api/lyrics/unison") return route.fulfill({ json: {
+        kind: "match", id: 22, format: "ttml", credit: { videoId: "abcdefghijk", displayName: "Fixture contributor", keyId: "fixture" },
+        lyrics: { kind: "timed", lines: [{ kind: "words", id: "begin", startMs: 2000, endMs: 5000, words: [
+          { text: "Leave ", startMs: 2000 }, { text: "the ", startMs: 2500 },
+          { text: "light ", startMs: 3400, endMs: 4980 }, { text: "on", startMs: 4980 },
+        ] }, { kind: "words", id: "finish", startMs: 5100, endMs: 9000, words: [
+          { text: "Morning ", startMs: 5100 }, { text: "returns", startMs: 6000 },
+        ] }] },
+      } });
+      return route.fulfill({ status: 404 });
+    });
+    await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+    await openFixtureRecording(page);
+    const sources = page.getByRole("button", { name: "Lyrics source", exact: true });
+    await sources.click();
+    await page.getByRole("button", { name: "Look up lyrics on LRCLIB" }).click();
+    await expect(page.getByRole("radio", { name: "LRCLIB", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Timing offset", exact: true }).click();
+    const offset = page.getByRole("slider", { name: "Timing offset" });
+    await expect(offset).toHaveValue("-200");
+    await offset.fill("300");
+    await expect(offset).toHaveValue("300");
+    await page.getByRole("button", { name: "Back to lyrics" }).click();
+
+    const audio = page.locator("audio");
+    const play = page.getByRole("button", { name: "Play", exact: true });
+    await expect(play).toBeEnabled();
+    await audio.evaluate((element) => {
+      if (!(element instanceof HTMLAudioElement)) throw new Error("Expected an audio element");
+      let time = 3.55;
+      let paused = true;
+      Object.defineProperties(element, {
+        currentTime: { get: () => time, set: (seconds: number) => { time = seconds; } },
+        paused: { get: () => paused },
+      });
+      element.play = async () => {
+        paused = false;
+        element.dispatchEvent(new Event("playing"));
+      };
+      element.pause = () => {
+        paused = true;
+        element.dispatchEvent(new Event("pause"));
+      };
+    });
+    const advance = (seconds: number, seeking = false) => audio.evaluate((element, { time, seeking }) => {
+      if (!(element instanceof HTMLAudioElement)) throw new Error("Expected an audio element");
+      element.currentTime = time;
+      element.dispatchEvent(new Event(seeking ? "seeking" : "timeupdate"));
+    }, { time: seconds, seeking });
+    await play.click();
+    const active = page.locator(".lyric-active");
+    const stage = page.locator(".demo-lyric-column");
+    await expect(active).toHaveText("Leave the light on");
+    await sources.click();
+    await page.getByRole("button", { name: "Look up lyrics on Unison" }).click();
+    await expect(page.getByRole("radio", { name: "Unison", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Back to lyrics" }).click();
+
+    await advance(3.75);
+    await expect(active).toHaveText("Morning returns");
+    await expect(stage).toHaveAttribute("data-lyrics", "line");
+    await advance(5.15);
+    await expect(stage).toHaveAttribute("data-lyrics", "line");
+    if (action === "boundary") await advance(5.32);
+    else if (action === "pause") await page.getByRole("button", { name: "Pause", exact: true }).click();
+    else await advance(5.15, true);
+    await expect(stage).toHaveAttribute("data-lyrics", "word");
+    await expect(active.locator('[data-active="true"]')).toHaveText(action === "boundary" ? "Morning" : "light");
+    await expect(page.getByRole("button", { name: action === "pause" ? "Play" : "Pause", exact: true })).toBeVisible();
+    expect(await audio.evaluate((element) => element instanceof HTMLAudioElement && element.currentTime)).toBe(action === "boundary" ? 5.32 : 5.15);
+  });
+}
+
 test("partial LRCLIB timing plays the supplied cues and keeps the complete transcript readable", async ({ page }) => {
   const origin = "http://127.0.0.1:4188";
   const verse = "A missing verse that still belongs in the full transcript.";

@@ -1,6 +1,6 @@
 import type { LyricSourceFormat, RecordingEvidence, UnisonCredit } from "../../shared/lyric-lookup";
 import type { LyricProviderId, Preferences } from "../../shared/contracts";
-import { isVocalLine, type LyricLine, type Lyrics, lineStart, lineText, lyricTierRank, lyricsTier, soundingLineIndex, vocalLinesByLane, wordTimedLines } from "../../shared/lyric-timeline";
+import { activeWordIndex, isVocalLine, type LyricLine, type Lyrics, lineStart, lineText, lyricTierRank, lyricsTier, lyricsWithDisplayEnds, soundingLineIndex, vocalLinesByLane, wordTimedLines } from "../../shared/lyric-timeline";
 
 export type LyricCandidate = {
   id: string;
@@ -15,6 +15,7 @@ export type LyricCandidate = {
 };
 
 const timingRank = { none: 0, plain: 1, partial: 2, line: 3, mixed: 3, word: 3 };
+const phraseEntryWindowMs = 150;
 const evidenceRank: Record<LyricCandidate["evidence"], number> = {
   demo: 3, "isrc-duration": 3, "metadata-duration": 2, isrc: 1, "user-file": 1, "embedded-file": 1,
 };
@@ -72,7 +73,18 @@ export function atLyricBoundary(lyrics: Lyrics, beforeMs: number, positionMs: nu
   if (lyrics.kind !== "timed") return true;
   if (positionMs < beforeMs) return true;
   return vocalLinesByLane(lyrics.lines).every((lane) => {
-    const before = soundingLineIndex(lane, beforeMs);
-    return before < 0 || soundingLineIndex(lane, positionMs) !== before;
+    const after = soundingLineIndex(lane, positionMs);
+    const cue = lane[after];
+    if (!cue) return true;
+    if (cue.kind === "line") return after !== soundingLineIndex(lane, beforeMs) && positionMs - cue.startMs <= phraseEntryWindowMs;
+    const firstWord = cue.words[0].startMs;
+    // A long gap between clock samples can land inside the first word instead of at its start.
+    return beforeMs < firstWord && positionMs - firstWord <= phraseEntryWindowMs &&
+      (positionMs < firstWord || activeWordIndex(cue, positionMs) === 0);
   });
+}
+
+export function playbackLyrics(lyrics: Lyrics, format: LyricCandidate["format"], durationMs: number): Lyrics {
+  return format === "lyricsfile" || (lyrics.kind === "timed" && lyrics.untimedTranscript)
+    ? lyricsWithDisplayEnds(lyrics, durationMs) : lyrics;
 }

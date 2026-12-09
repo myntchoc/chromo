@@ -202,4 +202,11 @@ lines:
     expect(atLyricBoundary(lyrics, 3050, 3300)).toBe(true);
     expect(atLyricBoundary(lyrics, 4600, 1250)).toBe(true);
   });
+
+  it("accepts the start of a new phrase but blocks a clock sample well into its first word", () => {
+    const lyrics = normalizeLyricsfile(wordLyrics, 16_000);
+    if (!lyrics) throw new Error("Expected lyrics");
+    expect(atLyricBoundary(lyrics, 990, 1020)).toBe(true);
+    expect(atLyricBoundary(lyrics, 990, 1400)).toBe(false);
+  });
 });

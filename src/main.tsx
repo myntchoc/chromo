@@ -20,6 +20,7 @@ if (!container) throw new Error("Missing application root");
 const root = createRoot(container);
 const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 const accountPage = ["/account", "/account/"].includes(window.location.pathname);
+if (accountPage) document.title = "Account | Chromo";
 
 function render(content: ReactNode) {
   root.render(accountPage ? <AccountPage>{content}</AccountPage> : content);

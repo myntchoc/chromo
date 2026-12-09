@@ -21,6 +21,15 @@ const initialOptions: SongOptions = {};
 const currentPath = () => window.location.pathname + window.location.search;
 const instantTheme = "(prefers-reduced-motion: reduce), (prefers-contrast: more), (forced-colors: active)";
 const playerRoute = (assetId: string) => `/player?track=${encodeURIComponent(assetId)}`;
+const pageTitles: Record<string, string> = {
+  "/import": "Import playlist",
+  "/import/spotify": "Spotify playlist authorization",
+  "/import/summary": "Playlist import summary",
+  "/library": "Library",
+  "/local-audio": "Local audio",
+  "/settings": "Settings",
+  "/spotify-privacy": "Spotify data and privacy",
+};
 type ActiveLibrary = ImportedLibrary & { key: string; files: Record<number, LocalTrack> };
 
 function adjacentDemo(track: DemoTrack, amount: number) {
@@ -48,7 +57,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const page = useRef<HTMLDivElement>(null);
   const routeFocus = useRef<"page" | "track" | null>(null);
   const albumTransition = useRef<{ transition: ViewTransition; target: DemoTrack } | null>(null);
-  const [pathname, query] = route.split("?", 2);
+  const [pathname = "/", query] = route.split("?", 2);
   const parameters = new URLSearchParams(query);
   const trackId = parameters.get("track");
   const demo = trackId ? demoTracks.find((sample) => sample.id === trackId) : demoTracks[0];
@@ -67,7 +76,11 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const attachment = fileLibrary && attachmentKey === fileLibrary.key ? fileLibrary.playlist.entries[row] : undefined;
   const selectedEntry = attachment?.availability === "listed" ? attachment : undefined;
   const choosingLocalAudio = pathname === "/local-audio" && (!isAttachmentRoute || Boolean(selectedEntry));
+  const pageTitle = pathname === "/player"
+    ? track ? (inspecting ? "Album theme" : "Now playing") : "Recording unavailable"
+    : pageTitles[pathname] ?? "Studio";
 
+  useEffect(() => { document.title = `${pageTitle} | Chromo`; }, [pageTitle]);
   useEffect(() => embeddedMediaReader.close, [embeddedMediaReader]);
   useEffect(() => {
     if (choosingLocalAudio) embeddedMediaReader.prepare();

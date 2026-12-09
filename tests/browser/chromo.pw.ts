@@ -8,6 +8,25 @@ test.beforeEach(async ({ context, baseURL }) => {
     ? route.continue() : route.abort());
 });
 
+test("page titles identify Studio routes and follow browser history", async ({ page }) => {
+  await page.goto("/");
+  await expect(page).toHaveTitle("Studio | Chromo");
+  await page.getByRole("link", { name: "Try demo" }).click();
+  await expect(page).toHaveTitle("Now playing | Chromo");
+  await page.getByRole("button", { name: "Album theme", exact: true }).click();
+  await expect(page).toHaveTitle("Album theme | Chromo");
+  await page.goBack();
+  await expect(page).toHaveTitle("Now playing | Chromo");
+
+  for (const [path, title] of [
+    ["/library", "Library"], ["/settings", "Settings"], ["/local-audio", "Local audio"],
+    ["/import", "Import playlist"], ["/import/summary", "Playlist import summary"], ["/account", "Account"],
+  ] as const) {
+    await page.goto(path);
+    await expect(page).toHaveTitle(`${title} | Chromo`);
+  }
+});
+
 test("keyboard users can bypass the shared navigation on Studio routes", async ({ page, browserName }) => {
   // macOS WebKit uses Option-Tab to include links in the default keyboard order.
   const nextItem = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";

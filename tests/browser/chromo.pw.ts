@@ -26,6 +26,37 @@ test("keyboard users can bypass the shared navigation on Studio routes", async (
   }
 });
 
+test("keyboard focus survives a change from a long lyric to a short lyric", async ({ page }) => {
+  await page.goto("/player");
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  await page.getByRole("button", { name: "Import lyrics", exact: true }).click();
+  const longLine = "All through the storm the small lamp lights the way. ".repeat(5).trim();
+  await page.getByLabel("Import lyrics for this recording").setInputFiles({
+    name: "reading-window.lrc", mimeType: "text/plain",
+    buffer: Buffer.from(`[00:01.00]${longLine}\n[00:06.00]Morning comes`),
+  });
+  await expect(page.getByText("Imported and selected for this track.")).toBeVisible();
+  await page.getByRole("button", { name: "Back to lyrics" }).click();
+
+  const audio = page.locator("audio");
+  const seek = (seconds: number) => audio.evaluate((media, time) => {
+    if (media instanceof HTMLAudioElement) media.currentTime = time;
+  }, seconds);
+  await expect(page.getByRole("slider", { name: "Playback position" })).toBeEnabled();
+  await seek(2);
+  const reader = page.getByRole("region", { name: "Current lyric" });
+  await expect(reader).toHaveText(longLine);
+  await reader.focus();
+  await expect(reader).toBeFocused();
+
+  await seek(7);
+  await expect(page.locator(".lyric-active")).toHaveText("Morning comes");
+  await expect(reader).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(reader).toHaveCount(0);
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
+});
+
 test("imported TTML preserves word and line timing with implicit paragraph starts", async ({ page }) => {
   await page.goto("/player");
   expect(await page.evaluate(() => [...document.fonts].some((font) => font.family.includes("Noto Sans JP")))).toBe(false);

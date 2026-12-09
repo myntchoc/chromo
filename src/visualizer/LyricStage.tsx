@@ -1,4 +1,4 @@
-import { type CSSProperties, type RefObject, useEffect, useMemo, useRef } from "react";
+import { type CSSProperties, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { activeLineIndex, activeWordIndex, type LyricLine, type Lyrics, lineText, soundingLineIndex, vocalLinesByLane } from "../../shared/lyric-timeline";
 import type { AlbumFont } from "./album-fonts";
 import { type LyricDensity, lyricCueIndent, lyricDensity, lyricLanguage, lyricLift, lyricUnderline } from "./lyric-layout";
@@ -91,6 +91,8 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, recipe, fon
   const line = useRef<HTMLParagraphElement>(null);
   const reader = useRef<HTMLElement>(null);
   const isReading = density === "reading";
+  const [readerFocused, setReaderFocused] = useState(false);
+  const readerAccessible = isReading || readerFocused;
   const decorativeMotion = !reducedMotion && !readingFont && density === "display" && simultaneous.length < 2;
   const cueId = active?.id;
   const indent = useMemo(() => decorativeMotion && cueId ? lyricCueIndent(recipe, recordingId, cueId, index) : 0,
@@ -143,17 +145,17 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, recipe, fon
   const timed = lyrics.kind === "timed";
 
   return <div className="lyric-stage" data-lyric-font={readingFont ? "reading" : undefined}
-    data-parallel={simultaneous.length > 1 ? true : undefined}
-    aria-hidden={timed && !isReading ? true : undefined}>
+    data-parallel={simultaneous.length > 1 ? true : undefined}>
     {timed && simultaneous.length < 2 && <p className="lyric-nearby" dir="auto" lang={lyricLanguage(previousText, previous?.language)} aria-hidden="true">
       {previousText}
     </p>}
-    {isReading ? (
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: This named, scrollable region must be reachable by keyboard.
-      <section className="lyric-reading-window" ref={reader} tabIndex={0} aria-label={active ? "Current lyric" : "Recording title"}>
-        {phrase}
-      </section>
-    ) : phrase}
+    <section className={isReading ? "lyric-reading-window" : undefined} ref={reader}
+      tabIndex={isReading ? 0 : readerFocused ? -1 : undefined}
+      aria-label={readerAccessible ? (active ? "Current lyric" : "Recording title") : undefined}
+      aria-hidden={timed && !readerAccessible ? true : undefined}
+      onFocus={() => setReaderFocused(true)} onBlur={() => setReaderFocused(false)}>
+      {phrase}
+    </section>
     {!timed && empty && <div className="lyric-unavailable-details">
       {empty.artist && <p className="lyric-unavailable-artist" dir="auto">{empty.artist}</p>}
       {empty.message && <p className="lyric-unavailable-help" role="status">{empty.message}</p>}

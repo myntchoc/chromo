@@ -59,6 +59,23 @@ describe("LRCLIB recording and transcript normalization", () => {
     expect(unorderedLyrics && lyricsTier(unorderedLyrics)).toBe("plain");
   });
 
+  it("keeps LRCLIB attribution and line timing for a whole phrase with one cue", async () => {
+    const lyricsfile = `version: "1.0"
+lines:
+  - text: One timestamp for several words
+    start_ms: 1000
+    end_ms: 3000
+    words:
+      - text: One timestamp for several words
+        start_ms: 1000
+`;
+    const transport = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ...record, lyricsfile, syncedLyrics: null }));
+    const result = await createLrclibLookup(transport)(request, AbortSignal.timeout(2000));
+    expect(result).toMatchObject({ kind: "match", id: record.id, format: "lyricsfile", evidence: "metadata-duration", lyrics: {
+      kind: "timed", lines: [{ kind: "line", text: "One timestamp for several words", startMs: 1000, endMs: 3000 }],
+    } });
+  });
+
   it("keeps simultaneous Lyricsfile lines and their supplied timing", async () => {
     const lyricsfile = wordLyrics.replace("start_ms: 3200", "start_ms: 1000");
     const transport = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ...record, lyricsfile }));

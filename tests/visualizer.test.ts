@@ -215,6 +215,15 @@ describe("local lyric file normalization", () => {
     expect(lineText(lyrics.lines[1] ?? lyrics.lines[0])).toBe("Some text");
   });
 
+  it("uses line timing for enhanced LRC phrases that share one word cue", () => {
+    const lyrics = parseLocalLyrics("[00:01]<00:01>Every word shares one cue<00:03>\n[00:05]<00:05>‘mañana’ …\n[00:08]<00:08>静かな<00:09>湾", 16_000);
+    expect(lyrics).toMatchObject({ kind: "timed", lines: [
+      { kind: "line", text: "Every word shares one cue", startMs: 1000, endMs: 3000 },
+      { kind: "words", words: [{ text: "‘mañana’ …", startMs: 5000 }] },
+      { kind: "words", words: [{ text: "静かな", startMs: 8000 }, { text: "湾", startMs: 9000 }] },
+    ] });
+  });
+
   it("keeps untimed section labels and rejects invalid or different-length timelines", () => {
     expect(lyricsTier(parseLocalLyrics("[Verse]\nOther words", 16_000))).toBe("plain");
     expect(() => parseLocalLyrics("[00:25]Too late", 16_000)).toThrow(/outside/);
@@ -248,6 +257,16 @@ describe("normalized JSON lyric import", () => {
       kind: "words", id: "one", startMs: 3_610_000, words: [{ text: "Later", startMs: 3_610_000 }],
     }] };
     expect(parseLyricJson(JSON.stringify(track), 3_620_000)).toEqual(track);
+  });
+
+  it("keeps the text and authored bounds when an imported JSON cue groups several words", () => {
+    const lane = { id: "harmony", kind: "background" };
+    const bounds = { id: "echo", lane, language: "ar", startMs: 2000, endMs: 4000 };
+    const lead = { id: "lead", kind: "words", startMs: 1000, words: [{ text: "Light ", startMs: 1000 }, { text: "returns", startMs: 3000 }] };
+    const track = { kind: "timed", lines: [lead, { ...bounds, kind: "words", words: [{ text: "نور في الليل", startMs: 2200 }] }] };
+    expect(parseLyricJson(JSON.stringify(track), 16_000)).toMatchObject({
+      kind: "timed", lines: [lead, { ...bounds, kind: "line", text: "نور في الليل" }],
+    });
   });
 
   const line = { id: "one", kind: "line", text: "Open the window", startMs: 1000 };

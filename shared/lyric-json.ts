@@ -1,5 +1,5 @@
 import { maxLyricFileBytes } from "./lrc";
-import { isVocalLine, lyricLaneKey, type Lyrics } from "./lyric-timeline";
+import { isSinglePhraseCue, isVocalLine, type LyricLine, lyricLaneKey, type Lyrics } from "./lyric-timeline";
 import { normalizedLyricsSchema } from "./normalized-lyrics";
 
 const jsonLyrics = normalizedLyricsSchema(Number.MAX_SAFE_INTEGER);
@@ -62,5 +62,11 @@ export function parseLyricJson(source: string, durationMs: number): Lyrics {
       priorWord = word.startMs;
     }
   }
-  return lyrics;
+  const normalizeWordTiming = (line: LyricLine): LyricLine => {
+    if (line.kind !== "words" || !isSinglePhraseCue(line.words)) return line;
+    const { words, ...bounds } = line;
+    return { ...bounds, kind: "line", text: words[0].text };
+  };
+  const [first, ...rest] = lyrics.lines;
+  return { ...lyrics, lines: [normalizeWordTiming(first), ...rest.map(normalizeWordTiming)] };
 }

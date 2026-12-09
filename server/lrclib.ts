@@ -2,7 +2,7 @@ import { parseDocument } from "yaml";
 import { z } from "zod";
 import packageInfo from "../package.json" with { type: "json" };
 import { type LrclibLookupResult, type LyricLookupRequest, type LyricSourceFormat, lrclibLookupResponse } from "../shared/lyric-lookup";
-import { lineText, type LyricLine, lyricDisplayEnd, type Lyrics, lyricTierRank, lyricsTier, separateOverlaps, type WordCue } from "../shared/lyric-timeline";
+import { isSinglePhraseCue, lineText, type LyricLine, lyricDisplayEnd, type Lyrics, lyricTierRank, lyricsTier, separateOverlaps, type WordCue } from "../shared/lyric-timeline";
 import { maxLyricFileBytes, parseLocalLyrics } from "../shared/lrc";
 import { readBoundedJson } from "./read-json";
 import { retryAfterSeconds } from "./retry-after";
@@ -31,7 +31,7 @@ function normalize(value: string) {
 
 function wordTimeline(line: z.infer<typeof lyricLine>, startMs: number, recordingEnd: number): [WordCue, ...WordCue[]] | undefined {
   const words = line.words;
-  if (!words?.length || normalize(words.map(({ text }) => text).join("")) !== normalize(line.text)) return;
+  if (!words?.length || isSinglePhraseCue(words) || normalize(words.map(({ text }) => text).join("")) !== normalize(line.text)) return;
   const cues: WordCue[] = [];
   for (const [index, word] of words.entries()) {
     const next = words[index + 1]?.start_ms;

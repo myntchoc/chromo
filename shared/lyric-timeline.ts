@@ -31,6 +31,13 @@ export function lineText(line: LyricLine): string {
   return line.kind === "line" ? line.text : line.words.map((word) => word.text).join("");
 }
 
+export function isSinglePhraseCue(cues: readonly { text: string }[]): boolean {
+  const [cue] = cues;
+  if (cues.length !== 1 || !cue) return false;
+  const tokens = cue.text.split(/[ \t\r\n]+/u).filter((token) => /[\p{L}\p{N}]/u.test(token));
+  return tokens.length > 1 && tokens.some((token) => /\p{L}/u.test(token));
+}
+
 export function lyricsTier(lyrics: Lyrics) {
   if (lyrics.kind !== "timed") return lyrics.kind;
   if (lyrics.untimedTranscript) return "partial";

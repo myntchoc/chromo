@@ -149,6 +149,15 @@ describe("Unison recording lookup", () => {
     expect(lyricsTier(reply.lyrics)).toBe("mixed");
   });
 
+  it("retains Unison credit when one TTML span times a whole phrase", async () => {
+    const lyrics = `${open}<p><span begin="2s" end="3s">Light through the window</span></p>${close}`;
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ success: true, data: { ...result, lyrics } }));
+    const reply = await createUnisonLookup(fetcher)(query, new AbortController().signal);
+    expect(reply).toMatchObject({ kind: "match", format: "ttml", credit: { ...result.submitter, videoId: result.videoId }, lyrics: {
+      kind: "timed", lines: [{ kind: "line", text: "Light through the window", startMs: 2000, endMs: 3000 }],
+    } });
+  });
+
   it("returns a timed match with untimed translations and romanization in the transcript", async () => {
     const lyrics = `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:m="http://www.w3.org/ns/ttml#metadata"><body>
       <p begin="1s" end="3s"><span begin="0s">静かな</span><span begin="1s">湾</span></p>

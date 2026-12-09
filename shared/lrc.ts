@@ -1,4 +1,4 @@
-import type { LyricLine, Lyrics, WordCue } from "./lyric-timeline";
+import { isSinglePhraseCue, type LyricLine, type Lyrics, type WordCue } from "./lyric-timeline";
 
 const lineTag = /\[(\d{1,3}):([0-5]\d)(?:\.(\d{1,3}))?\]/gy;
 const wordTag = /<(\d{1,3}):([0-5]\d)(?:\.(\d{1,3}))?>/g;
@@ -66,7 +66,9 @@ export function parseLocalLyrics(source: string, durationMs: number): Lyrics {
       const startMs = stamp - offset;
       if (startMs < 0 || startMs >= durationMs) throw new Error("A lyric timestamp falls outside this recording.");
       const words = stamps.length === 1 ? wordCues(raw, startMs, -offset, durationMs) : undefined;
-      timed.push(words ? { kind: "words", id, startMs, words } : { kind: "line", id, startMs, text });
+      timed.push(words && !isSinglePhraseCue(words)
+        ? { kind: "words", id, startMs, words }
+        : { kind: "line", id, startMs, text, ...(words && { endMs: words[0].endMs }) });
     }
   }
   if (timed.length && plain.length) throw new Error("The lyric file mixes lines with and without timestamps.");

@@ -1,6 +1,6 @@
 import { SaxesParser, type SaxesTagNS } from "saxes";
 import { maxLyricFileBytes } from "./lrc";
-import { isVocalLine, type LyricLane, type LyricLine, type Lyrics, separateOverlaps, type TextLyricLine, type UntimedLyricAnnotation, type WordCue } from "./lyric-timeline";
+import { isSinglePhraseCue, isVocalLine, type LyricLane, type LyricLine, type Lyrics, separateOverlaps, type TextLyricLine, type UntimedLyricAnnotation, type WordCue } from "./lyric-timeline";
 
 const ttml = "http://www.w3.org/ns/ttml";
 const metadata = `${ttml}#metadata`;
@@ -188,7 +188,7 @@ export function parseTtml(source: string, durationMs: number): Lyrics {
     }
     const words = wordCues(parts, { start: timing.start, end: timing.end ?? durationMs });
     const startMs = startsWithWord && words ? words[0].startMs : timing.start;
-    timed.push(words ? { kind: "words", ...cue, startMs, endMs: timing.end, words }
+    timed.push(words && !isSinglePhraseCue(words) ? { kind: "words", ...cue, startMs, endMs: timing.end, words }
       : { kind: "line", ...cue, startMs, endMs: timing.end, text });
   }
   const separated = timed.length + untimedAnnotations.length === plain.length && timed.some(isVocalLine)

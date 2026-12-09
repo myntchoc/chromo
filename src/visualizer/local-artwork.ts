@@ -23,9 +23,10 @@ async function sampleArtwork(file: File, size = previewSize) {
     painter.drawImage(bitmap, x, y, side, side, 0, 0, sampleSize, sampleSize);
     const profile = artworkProfile(painter.getImageData(0, 0, sampleSize, sampleSize).data);
     if (!profile) return;
-    canvas.width = size;
-    canvas.height = size;
-    painter.drawImage(bitmap, x, y, side, side, 0, 0, size, size);
+    const scale = size / Math.max(bitmap.width, bitmap.height);
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    painter.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     return { profile, canvas, painter };
   } finally {
     bitmap.close();
@@ -56,7 +57,7 @@ export function useLocalArtwork(track: LocalTrack | undefined, embeddedCover: Fi
 
         const typeface = await import("./cover-lettering")
           .then(({ matchCoverLettering }) => signal.aborted ? undefined
-            : matchCoverLettering(painter.getImageData(0, 0, previewSize, previewSize), track.album || track.title))
+            : matchCoverLettering(painter.getImageData(0, 0, canvas.width, canvas.height), track.album || track.title))
           .catch(() => undefined);
         if (typeface && !signal.aborted) setArtwork({ ...cover, typeface });
       } catch {

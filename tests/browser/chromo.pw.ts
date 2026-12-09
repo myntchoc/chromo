@@ -836,26 +836,30 @@ test("local artwork changes the album theme and keeps the title readable", async
 
 test("the cover reader uses a confident lettering style and retains the palette for uncertain lettering", async ({ page }) => {
   const examples = [
-    { face: "bold 66px Georgia, serif", lettering: "FIELD NOTES", result: "The cover lettering suggests a serif style. Using Instrument Serif.", style: "normal" },
-    { face: "66px Arial, sans-serif", lettering: "STILL WATER", result: "The cover lettering suggests a sans serif style. Using DM Sans.", style: "normal" },
-    { face: "66px Courier New, monospace", lettering: "FIELD NOTES", result: "No close font match. Using Instrument Serif Italic based on the artwork.", style: "italic" },
+    { face: "bold 66px Georgia, serif", lettering: "FIELD NOTES", height: 1024, baseline: 160,
+      result: "The cover lettering suggests a serif style. Using Instrument Serif.", style: "normal" },
+    { face: "66px Arial, sans-serif", lettering: "STILL WATER", height: 512, baseline: 292,
+      result: "The cover lettering suggests a sans serif style. Using DM Sans.", style: "normal" },
+    { face: "66px Courier New, monospace", lettering: "FIELD NOTES", height: 512, baseline: 292,
+      result: "No close font match. Using Instrument Serif Italic based on the artwork.", style: "italic" },
   ];
   const audio = Buffer.from(await demoAudio(50).arrayBuffer());
-  for (const { face, lettering, result, style } of examples) {
+  for (const { face, lettering, height, baseline, result, style } of examples) {
     await page.goto("/local-audio");
-    const cover = await page.evaluate(({ face, lettering }) => {
+    const cover = await page.evaluate(({ face, lettering, height, baseline }) => {
       const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = 512;
+      canvas.width = 512;
+      canvas.height = height;
       const ink = canvas.getContext("2d");
       if (!ink) throw new Error("Canvas is unavailable");
       ink.fillStyle = "#1b2b50";
-      ink.fillRect(0, 0, 512, 512);
+      ink.fillRect(0, 0, canvas.width, canvas.height);
       ink.fillStyle = "#fff";
       ink.font = face;
       ink.textAlign = "center";
-      ink.fillText(lettering, 256, 292);
+      ink.fillText(lettering, canvas.width / 2, baseline);
       return canvas.toDataURL().slice("data:image/png;base64,".length);
-    }, { face, lettering });
+    }, { face, lettering, height, baseline });
     await page.getByLabel("Audio file", { exact: true }).setInputFiles({ name: "original-demo.wav", mimeType: "audio/wav", buffer: audio });
     await page.getByLabel("Recording title", { exact: true }).fill("A different title");
     await page.getByLabel("Album artwork (optional)", { exact: true }).setInputFiles({

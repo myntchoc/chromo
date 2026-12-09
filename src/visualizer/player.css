@@ -351,7 +351,7 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
   flex: none;
   overflow: hidden;
 }
-.demo-cover img { display: block; width: 100%; height: auto; }
+.demo-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .demo-cover[data-cover="blue-hour"] {
   background: radial-gradient(circle at 60% 35%, #acc5fa 0 24%, transparent 25%),
     repeating-radial-gradient(circle at 60% 35%, #263856 0 14%, #50709b 14.5%, #253451 15% 22%);

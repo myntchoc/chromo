@@ -182,6 +182,12 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
 
   return <div className="chromo-demo" data-motion={preferences.reducedMotion ? "reduced" : "system"} data-intensity={preferences.themeIntensity}>
     <header className="demo-header studio-header" data-compact-nav={compactNavigation || undefined}>
+      {/* biome-ignore lint/a11y/useValidAnchor: This skip link moves to its fragment without adding a history entry to the Studio router. */}
+      <a className="studio-skip-link" href="#studio-content" onClick={(event) => {
+        if (!page.current || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        event.preventDefault();
+        page.current.focus();
+      }}>Skip to main content</a>
       <StudioLink to="/" navigate={navigate} className="demo-wordmark"><Mascot />chromo</StudioLink>
       <nav aria-label="Main">
         <StudioLink to="/" navigate={navigate} aria-current={pathname === "/" ? "page" : undefined}>Studio</StudioLink>
@@ -194,7 +200,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
       </nav>
       <StudioLink to="/import" navigate={navigate} className="studio-button studio-header-import">Import playlist</StudioLink>
     </header>
-    <div ref={page}>
+    <div ref={page} id="studio-content" tabIndex={-1}>
       {pathname === "/player" ? track ? <Player track={track} options={songs.options[track.id] ?? initialOptions}
         changeOptions={(update) => songs.change(track.id, update)}
         preferences={preferences} getToken={getToken} lyricAccess={lyricAccess} sourceSettingsReady={settings.ready} cache={lyricCache}

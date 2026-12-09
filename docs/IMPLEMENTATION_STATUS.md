@@ -111,6 +111,8 @@ In Chromium at 1440, 390, and 320 px, keyboard focus stayed visible while tabbin
 
 The signed-in development fixture passed 96 automated checks in Chromium and WebKit at the same four widths. Coverage included the Spotify callback, Apple Music and YouTube consent entry and cancellation, import summaries, Library, and the embedded YouTube dialog. Canceling Apple Music or YouTube consent kept keyboard focus on its retry button in all 16 checks. Browser regression tests also verified that pressing Enter during a pending consent request starts no duplicate request. When a YouTube refresh is denied, keyboard focus remains on the Library retry button and the previous playlist stays available. The pending refresh accepts only one request.
 
+Chromium and WebKit verified that the Skip to main content link moves keyboard focus past the shared header on five routes, keeps the current URL, and stays out of fullscreen navigation. The two tests passed at all four viewport sizes.
+
 ## Reproduce the local checks
 
 ```sh

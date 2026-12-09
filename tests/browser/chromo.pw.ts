@@ -8,6 +8,24 @@ test.beforeEach(async ({ context, baseURL }) => {
     ? route.continue() : route.abort());
 });
 
+test("keyboard users can bypass the shared navigation on Studio routes", async ({ page, browserName }) => {
+  // macOS WebKit uses Option-Tab to include links in the default keyboard order.
+  const nextItem = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+  for (const path of ["/", "/player?track=window-open", "/import", "/library", "/settings"]) {
+    await page.goto(path);
+    const originalUrl = page.url();
+    const skip = page.getByRole("link", { name: "Skip to main content" });
+    await page.keyboard.press(nextItem);
+    await expect(skip).toBeFocused();
+    await expect(skip).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#studio-content")).toBeFocused();
+    await expect(page).toHaveURL(originalUrl);
+    await page.keyboard.press(nextItem);
+    expect(await page.getByRole("main").evaluate((main) => main.contains(document.activeElement))).toBe(true);
+  }
+});
+
 test("imported TTML preserves word and line timing with implicit paragraph starts", async ({ page }) => {
   await page.goto("/player");
   expect(await page.evaluate(() => [...document.fonts].some((font) => font.family.includes("Noto Sans JP")))).toBe(false);
@@ -326,6 +344,7 @@ test("a media stall keeps pause available and clears on resume or track change",
   await page.getByRole("button", { name: "Enter fullscreen" }).click();
   const exit = page.getByRole("button", { name: "Exit fullscreen" });
   await expect(exit).toBeVisible();
+  await expect(page.getByRole("link", { name: "Skip to main content" })).toHaveCount(0);
   await expect(waiting).toBeVisible();
   await expect(activeWord).toHaveText("Leave");
   await exit.click();

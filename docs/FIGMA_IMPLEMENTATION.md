@@ -35,7 +35,7 @@ Local cover analysis supplies colors through the same album roles. There is a se
 
 Studio uses the desktop (`5:585`) and phone (`6:527`) home frames. Against the archived desktop capture, the local preview preserves the two-column composition and three album links. Its 80 px header matches the capture at 1440 px. The 617 px hero panel starts at y 145, about 34 px below the archived panel. The local preview uses the updated chameleon export and the actual demo recording titles.
 
-Chromium and WebKit checked the private-asset layout at 1440, 768, 390, and 320 px and opened all three demos with the keyboard. The credential-free build omits the empty hero panel so the demo links remain visible at 320 × 640. A fresh comparison to the editable Figma frames requires Figma access.
+Chromium and WebKit checked the private-asset layout at 1440, 768, 390, and 320 px and opened all three demos with the keyboard. The credential-free build omits the empty hero panel so the demo links remain visible at 320 × 640. A fresh Studio home comparison remains pending.
 
 ## Now Playing comparison
 
@@ -47,6 +47,8 @@ The local design preview was captured on the Blue Hour demo at 6.25 seconds with
 | 768 × 1024 | `tablet · Now Playing / Tablet` (`5:4202`) | The track row moves above the lyrics, followed by the album and source actions and the transport. The album background ended at y 685 compared with y 699 in Figma. The toolbar also includes speed and fullscreen. |
 | 390 × 844 | `now · Now Playing` (`5:3387`) | The header is 76 px and the stage spans the viewport. Album color ended at y 634 compared with y 644 in Figma. The artist, title, and lyrics reflow to the available width. The transport group starts at the left to leave room for speed and fullscreen. |
 | 320 × 640 | Narrow-screen check | The main transport remains visible above the viewport edge while the stage can scroll. The play button spans y 584–632. The browser check asserts visibility before the first playback click. |
+
+On 2026-12-09, the live Figma desktop and mobile Now Playing frames were inspected again in Chrome and compared with the clean Pages demo at 6.4 seconds. The desktop run measured the lyric box at x 48, y 108 with a height of 613 px. The mobile lyric box ended at y 634 and the play control stayed within the 844 px viewport. The clean demo used generated artwork and text navigation. The fresh comparison covers these two frames.
 
 The private-asset screenshots were inspected in the local preview. The checked-in browser suite exercises the credential-free build at all four widths in Chromium and WebKit. Use the [verification commands](../README.md#verification) to reproduce the behavioral checks.
 

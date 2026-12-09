@@ -20,7 +20,7 @@ export default defineConfig({
     name: `${browserName}-${size}`, use: { browserName, viewport },
   }))),
   webServer: [{
-    command: "npm run build -- --outDir dist/browser-test && vite preview --outDir dist/browser-test --host 127.0.0.1 --port 4187 --strictPort",
+    command: "npm run build -- --outDir output/playwright-build && vite preview --outDir output/playwright-build --host 127.0.0.1 --port 4187 --strictPort",
     url: baseURL,
     env: { CF_PAGES: "0", VITE_CLERK_PUBLISHABLE_KEY: "" },
     reuseExistingServer: false,

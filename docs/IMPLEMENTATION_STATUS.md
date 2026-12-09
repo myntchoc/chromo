@@ -103,6 +103,12 @@ A clean export of `f7a1243` passed dependency installation, type checking, lint,
 
 On macOS, Chromium and WebKit passed 288 checks from a separate clean export without private assets or environment files. The eight opt-in mascot checks passed separately with the private exports. The clean localhost Pages build played audio and opened all five lyric states. GitHub-hosted verification is still pending for the feature branch.
 
+## Accessibility verification
+
+At `516b42a`, axe-core 4.14.1 reported zero automated violations in 144 checks of the credential-free Pages build. Chromium and WebKit each checked 18 route and dialog states at 1440, 768, 390, and 320 px. Coverage included all five lyric states, fullscreen, the lyrics and timing dialogs, the album inspector and override dialog, Studio, Local audio, Import, Library, Settings, and account and privacy fallback routes. The scan used the WCAG `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, and `wcag22aa` tags.
+
+In Chromium at 1440, 390, and 320 px, keyboard focus stayed visible while tabbing through the lyrics and timing dialogs. Escape returned focus to the Lyrics source button. Sampled source-dialog text and the fullscreen icon measured at least 8.43:1 against their backgrounds. The scanner deferred some icon-name and contrast checks to manual review. Native screen-reader behavior, authenticated provider dialogs, and the private-asset build still need separate accessibility verification.
+
 ## Reproduce the local checks
 
 ```sh

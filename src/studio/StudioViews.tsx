@@ -520,6 +520,15 @@ function ImportGuide() {
 const summaryCheck = localAsset("chromo-import-check.svg");
 const summaryUnavailable = localAsset("chromo-import-unavailable.svg");
 
+function SpotifyAttribution({ origin, navigate }: { origin: ImportedLibrary["playlist"]["origin"]; navigate: Navigate }) {
+  if (origin?.provider !== "spotify") return null;
+  return <aside className="studio-spotify-attribution" aria-label="Source attribution">
+    <img src="/marks/spotify-white.png" alt="Spotify" />
+    <a href={playlistOriginUrl(origin)}>Open Spotify</a>
+    <StudioLink to="/spotify-privacy" navigate={navigate}>Spotify data and privacy</StudioLink>
+  </aside>;
+}
+
 export function ImportSummary({ navigate, imported }: { navigate: Navigate; imported: ImportedLibrary | null }) {
   if (!imported) return <main className="studio-page">
     <h1>Import summary unavailable</h1>
@@ -554,6 +563,7 @@ export function ImportSummary({ navigate, imported }: { navigate: Navigate; impo
       <article className="studio-card studio-import-summary" aria-labelledby="imported-playlist-title">
         <h2 id="imported-playlist-title">{playlist.title}</h2>
         <p>{total} {total === 1 ? "entry" : "entries"}{service}</p>
+        {imported.via === "service" && <SpotifyAttribution origin={playlist.origin} navigate={navigate} />}
         <div className="studio-summary-results">
           <div className="studio-summary-result">
             {summaryCheck && <img src={summaryCheck} width={20} height={20} alt="" />}
@@ -810,11 +820,7 @@ export function PlaylistLibrary({
         </p>}
       </div>
     </header>
-    {playlist?.origin?.provider === "spotify" && <aside className="studio-spotify-attribution" aria-label="Source attribution">
-      <img src="/marks/spotify-white.png" alt="Spotify" />
-      <a href={playlistOriginUrl(playlist.origin)}>Open Spotify</a>
-      <StudioLink to="/spotify-privacy" navigate={navigate}>Spotify data and privacy</StudioLink>
-    </aside>}
+    <SpotifyAttribution origin={playlist?.origin} navigate={navigate} />
     <div className="studio-actions studio-library-actions" data-demo={!playlist || undefined}>
       {firstLocal && <StudioLink to={playerPath(firstLocal.id)} navigate={navigate} className="studio-button demo-primary">Play available</StudioLink>}
       <StudioLink to="/player" navigate={navigate} className={firstLocal ? "studio-button" : "studio-button demo-primary"}>{playlist ? "Try demo" : "Open player"}</StudioLink>

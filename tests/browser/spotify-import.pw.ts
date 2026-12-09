@@ -4,6 +4,7 @@ const origin = "http://127.0.0.1:4188";
 
 test("Spotify refresh returns to Library and preserves the import when browser storage is full", async ({ page }) => {
   const playlistId = "a".repeat(22);
+  const playlistUrl = `https://open.spotify.com/playlist/${playlistId}`;
   const state = "s".repeat(43);
   const verifier = "v".repeat(43);
   const callback = `${origin}/tests/browser/fixtures/playlist-import.html?code=fixture-code&state=${state}`;
@@ -21,7 +22,7 @@ test("Spotify refresh returns to Library and preserves the import when browser s
   }, { playlistId, state, verifier, playlist });
   await page.route(`${origin}/api/playlists/import`, async (route) => {
     expect(route.request().postDataJSON()).toEqual({
-      url: `https://open.spotify.com/playlist/${playlistId}`, spotifyGrant: { code: "fixture-code", verifier },
+      url: playlistUrl, spotifyGrant: { code: "fixture-code", verifier },
     });
     return route.fulfill({ json: { playlist, completion: "complete" } });
   });
@@ -30,8 +31,13 @@ test("Spotify refresh returns to Library and preserves the import when browser s
   await page.getByRole("button", { name: "Finish playlist import" }).click();
   await expect(page.getByRole("heading", { name: "Import complete" })).toBeFocused();
   await expect(page.getByText("1 entry from Spotify")).toBeVisible();
+  const attribution = page.getByRole("complementary", { name: "Source attribution" });
+  await expect(attribution.getByRole("img", { name: "Spotify" })).toBeVisible();
+  await expect(attribution.getByRole("link", { name: "Open Spotify" })).toHaveAttribute("href", playlistUrl);
   await page.getByRole("link", { name: "Open library" }).click();
   await expect(page.getByRole("heading", { name: playlist.title })).toBeFocused();
+  await expect(attribution.getByRole("img", { name: "Spotify" })).toBeVisible();
+  await expect(attribution.getByRole("link", { name: "Open Spotify" })).toHaveAttribute("href", playlistUrl);
 
   await page.goto(`${callback}&refresh=1`);
   await page.getByRole("button", { name: "Finish playlist refresh" }).click();

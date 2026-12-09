@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { defaultPreferences, type Preferences } from "../../shared/contracts";
+import type { SongOverrideValues } from "../../shared/song-overrides";
 
 export const profiles = pgTable("user_profiles", {
   clerkUserId: text("clerk_user_id").primaryKey(),
@@ -15,12 +16,28 @@ export const preferences = pgTable("user_preferences", {
   manualLyricOffsetMs: integer("manual_lyric_offset_ms").notNull().default(defaultPreferences.manualLyricOffsetMs),
   reducedMotion: boolean("reduced_motion").notNull().default(defaultPreferences.reducedMotion),
   themeIntensity: text("theme_intensity").$type<Preferences["themeIntensity"]>().notNull().default(defaultPreferences.themeIntensity),
+  highContrast: boolean("high_contrast").notNull().default(defaultPreferences.highContrast),
+  preferReadingFont: boolean("prefer_reading_font").notNull().default(defaultPreferences.preferReadingFont),
+  disabledLyricProviders: jsonb("disabled_lyric_providers").$type<Preferences["disabledLyricProviders"]>()
+    .notNull().default(defaultPreferences.disabledLyricProviders),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   check("preference_offset_range", sql`${table.manualLyricOffsetMs} between -30000 and 30000`),
   check("preference_theme_intensity", sql`${table.themeIntensity} in ('auto', 'low', 'high')`),
   check("preference_provider_priority_type", sql`jsonb_typeof(${table.providerPriority}) = 'array'`),
+  check("preference_disabled_lyric_providers_type", sql`jsonb_typeof(${table.disabledLyricProviders}) = 'array'`),
 ]);
+
+export const songOverrides = pgTable("user_song_overrides", {
+  clerkUserId: text("clerk_user_id").primaryKey().references(() => profiles.clerkUserId, { onDelete: "cascade" }),
+  overrides: jsonb().$type<SongOverrideValues>().notNull().default({}),
+}, (table) => [check("song_overrides_object", sql`jsonb_typeof(${table.overrides}) = 'object'`)]);
+
+export const spotifyImportCursors = pgTable("spotify_import_cursors", {
+  keyHash: text("key_hash").primaryKey(),
+  encryptedState: text("encrypted_state").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+}, (table) => [index("spotify_import_cursors_expiry").on(table.expiresAt)]);
 
 export const webhookEvents = pgTable("webhook_events", {
   id: uuid().primaryKey().defaultRandom(),

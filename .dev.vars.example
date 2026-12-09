@@ -18,3 +18,27 @@ ENABLE_EMAIL_SENDING=false
 # EMAIL_TEST_RUN_ID=
 # RESEND_API_KEY=re_...
 # RESEND_FROM_EMAIL=chromo@mail.example.com
+
+# Optional local playlist metadata imports for one approved Clerk test user.
+# PLAYLIST_IMPORT_USER_ID=user_...
+# YOUTUBE_DATA_API_KEY=
+# Optional private YouTube playlist imports for the same approved Clerk test user.
+# ENABLE_PRIVATE_YOUTUBE_IMPORT=false
+# YOUTUBE_OAUTH_CLIENT_ID=
+# YOUTUBE_OAUTH_CLIENT_SECRET=
+# APPLE_MUSIC_DEVELOPER_TOKEN=
+# Personal-library imports remain off unless separately enabled.
+# ENABLE_APPLE_MUSIC_LIBRARY_IMPORT=false
+# Separate Apple-signed ES256 web token with an origin claim containing only APP_URL.
+# APPLE_MUSIC_WEB_DEVELOPER_TOKEN=
+# SPOTIFY_CLIENT_ID=
+# For local Spotify authorization, use APP_URL and ALLOWED_ORIGINS=http://127.0.0.1:8788.
+# Register exactly http://127.0.0.1:8788/import/spotify in the Spotify app.
+
+# Optional LRCLIB lookup on authorized local recordings for one approved Clerk test user.
+# ENABLE_LRCLIB_LOOKUP=true
+# LYRIC_LOOKUP_USER_ID=user_...
+
+# Optional Unison lookup for the same approved Clerk test user in local or protected preview.
+# Enable only when this use meets the Unison data license and you have permission to display the lyrics.
+# ENABLE_UNISON_LOOKUP=true

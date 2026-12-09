@@ -1,0 +1,20 @@
+{
+  "kind": "timed",
+  "lines": [
+    {
+      "id": "porch-1",
+      "kind": "words",
+      "startMs": 1000,
+      "endMs": 4700,
+      "words": [
+        { "text": "Leave ", "startMs": 1000, "endMs": 1600 },
+        { "text": "the ", "startMs": 1600, "endMs": 2000 },
+        { "text": "porch ", "startMs": 2000, "endMs": 2700 },
+        { "text": "light ", "startMs": 2700, "endMs": 3500 },
+        { "text": "on", "startMs": 3500, "endMs": 4700 }
+      ]
+    },
+    { "id": "porch-2", "kind": "line", "startMs": 5000, "text": "Blue drifts across the lawn" },
+    { "id": "porch-3", "kind": "line", "startMs": 9000, "text": "I can find my way back" }
+  ]
+}

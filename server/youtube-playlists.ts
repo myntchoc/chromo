@@ -1,0 +1,168 @@
+import { z } from "zod";
+import type { ExportedPlaylist, PlaylistEntry } from "../shared/playlists";
+import { maxPlaylistPagesPerRequest, playlistBatchBudgetMs, type PlaylistImport, type PlaylistImportError } from "./playlist-import";
+
+const youtubeEndpoint = "https://www.googleapis.com/youtube/v3/";
+const entryFields = z.object({
+  id: z.string().min(1).max(300),
+  snippet: z.object({
+    title: z.string().min(1).max(300),
+    playlistId: z.string().min(1).max(80).optional(),
+    videoOwnerChannelTitle: z.string().min(1).max(300).optional(),
+    resourceId: z.object({ videoId: z.string().min(1).max(300).optional() }).optional(),
+  }).optional(),
+  status: z.object({ privacyStatus: z.string() }).optional(),
+});
+const itemPage = z.object({
+  items: z.array(entryFields).max(50),
+  nextPageToken: z.string().min(1).max(1024).optional(),
+});
+const playlistPage = z.object({
+  items: z.array(z.object({ snippet: z.object({ title: z.string().min(1).max(300) }) })).max(1),
+});
+const videoId = z.string().regex(/^[A-Za-z0-9_-]{11}$/);
+const videoDetails = z.object({
+  id: videoId,
+  contentDetails: z.object({ duration: z.string().max(64).optional() }).optional(),
+  status: z.object({ embeddable: z.boolean().optional(), privacyStatus: z.string().optional() }).optional(),
+  snippet: z.object({ liveBroadcastContent: z.string().optional() }).optional(),
+});
+const videosPage = z.object({ items: z.array(videoDetails).max(50) });
+const youtubeError = z.object({ error: z.object({ errors: z.array(z.object({ reason: z.string() })) }) });
+
+type YoutubeResponse = { kind: "ok"; payload: unknown } | { kind: "error"; code: PlaylistImportError };
+type VideoDetails = z.infer<typeof videoDetails>;
+type YoutubeCredential = string | { accessToken: string };
+
+async function youtubeRequest(
+  resource: "playlists" | "playlistItems" | "videos", params: Record<string, string>,
+  credential: YoutubeCredential, fetcher: typeof fetch, signal: AbortSignal,
+): Promise<YoutubeResponse> {
+  const target = new URL(resource, youtubeEndpoint);
+  target.search = new URLSearchParams(params).toString();
+  const auth: Record<string, string> = { accept: "application/json" };
+  if (typeof credential === "string") auth["x-goog-api-key"] = credential;
+  else auth.authorization = `Bearer ${credential.accessToken}`;
+  try {
+    const response = await fetcher(target, {
+      headers: auth,
+      redirect: "error",
+      signal,
+    });
+    if (response.ok) return { kind: "ok", payload: await response.json() };
+    if (response.status === 401 && typeof credential !== "string") return { kind: "error", code: "youtube_reauthorize" };
+    if (response.status === 429) return { kind: "error", code: "provider_rate_limited" };
+    if (response.status === 404) return { kind: "error", code: "playlist_not_found" };
+    if (response.status === 403) {
+      const detail = youtubeError.safeParse(await response.json().catch(() => undefined));
+      const reasons = detail.success ? detail.data.error.errors.map(({ reason }) => reason) : [];
+      if (reasons.some((reason) => ["quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded"].includes(reason))) {
+        return { kind: "error", code: "provider_rate_limited" };
+      }
+      if (reasons.some((reason) => ["accessNotConfigured", "keyInvalid", "ipRefererBlocked"].includes(reason))) {
+        return { kind: "error", code: "provider_unavailable" };
+      }
+      return { kind: "error", code: "playlist_forbidden" };
+    }
+  } catch {
+    return { kind: "error", code: "provider_unavailable" };
+  }
+  return { kind: "error", code: "provider_unavailable" };
+}
+
+function durationMs(value: string | undefined) {
+  const match = value?.match(/^P(?:(\d{1,9})D)?(?:T(?=\d)(?:(\d{1,9})H)?(?:(\d{1,9})M)?(?:(\d{1,9})S)?)?$/);
+  if (!match) return undefined;
+  const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = match;
+  const ms = (Number(days) * 86400 + Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) * 1000;
+  return ms > 0 && Number.isSafeInteger(ms) ? ms : undefined;
+}
+
+function withVideoDetails(entry: PlaylistEntry, video: VideoDetails | null | undefined): PlaylistEntry {
+  if (entry.availability !== "listed") return entry;
+  if (video === null || video?.status?.privacyStatus === "private") return { ...entry, availability: "unavailable" };
+  const live = video?.snippet?.liveBroadcastContent;
+  const broadcast = live === "live" || live === "upcoming" ? live : undefined;
+  return {
+    ...entry,
+    youtubeVideo: { embedAllowed: video?.status?.embeddable, broadcast },
+    durationMs: broadcast ? undefined : durationMs(video?.contentDetails?.duration),
+  };
+}
+
+export async function importYoutubePlaylist(
+  id: string, credential: YoutubeCredential, fetcher = fetch, signal = AbortSignal.timeout(8000), pageToken?: string,
+): Promise<PlaylistImport> {
+  const yieldAt = Date.now() + playlistBatchBudgetMs;
+  const meta = await youtubeRequest("playlists", { part: "snippet", id, fields: "items(snippet/title)" }, credential, fetcher, signal);
+  if (meta.kind === "error") return meta;
+  const metadata = playlistPage.safeParse(meta.payload);
+  if (!metadata.success) return { kind: "error", code: "provider_unavailable" };
+  const title = metadata.data.items[0]?.snippet.title;
+  if (!title) return { kind: "error", code: "playlist_not_found" };
+
+  const entries: ExportedPlaylist["entries"] = [];
+  const videoCache = new Map<string, VideoDetails | null>();
+  const playlist = (): ExportedPlaylist => ({
+    title, origin: { provider: "youtube", id },
+    entries: entries.map((entry) => withVideoDetails(entry, videoCache.get(entry.id))),
+  });
+  const partialOrError = (code: PlaylistImportError): PlaylistImport => entries.length
+    ? { kind: "imported", completion: "partial", playlist: playlist(), issue: code }
+    : { kind: "error", code };
+  const seen = new Set(pageToken ? [pageToken] : []);
+  let next = pageToken;
+  for (let i = 0; i < maxPlaylistPagesPerRequest; i++) {
+    const result = await youtubeRequest("playlistItems", {
+      part: "snippet,status",
+      playlistId: id,
+      maxResults: "50",
+      fields: "nextPageToken,items(id,snippet(playlistId,title,videoOwnerChannelTitle,resourceId/videoId),status/privacyStatus)",
+      ...(next ? { pageToken: next } : {}),
+    }, credential, fetcher, signal);
+    if (result.kind === "error") return partialOrError(result.code);
+    const parsed = itemPage.safeParse(result.payload);
+    if (!parsed.success || parsed.data.items.some((item) => {
+      const playlistId = item.snippet?.playlistId;
+      return playlistId !== id && (pageToken !== undefined || playlistId !== undefined);
+    })) {
+      return partialOrError("provider_unavailable");
+    }
+    next = parsed.data.nextPageToken;
+    if (next && (seen.has(next) || parsed.data.items.length === 0)) {
+      return partialOrError("provider_unavailable");
+    }
+    const pageEntries = parsed.data.items.map((item): PlaylistEntry => {
+      const video = videoId.safeParse(item.snippet?.resourceId?.videoId).data;
+      const title = item.snippet?.title ?? "Unavailable video";
+      const unavailable = !video || item.status?.privacyStatus === "private" || ["Private video", "Deleted video"].includes(title);
+      return {
+        source: "youtube", id: video ?? item.id, title,
+        channel: item.snippet?.videoOwnerChannelTitle,
+        availability: unavailable ? "unavailable" : "listed",
+      };
+    });
+    const unchecked = new Set(pageEntries.flatMap((entry) =>
+      entry.availability === "listed" && !videoCache.has(entry.id) ? [entry.id] : []));
+    if (unchecked.size && Date.now() < yieldAt) {
+      const videoResult = await youtubeRequest("videos", {
+        part: "contentDetails,status,snippet",
+        id: [...unchecked].join(","),
+        fields: "items(id,contentDetails/duration,status(embeddable,privacyStatus),snippet/liveBroadcastContent)",
+      }, credential, fetcher, signal);
+      const checked = videoResult.kind === "ok" ? videosPage.safeParse(videoResult.payload).data : undefined;
+      if (checked?.items.every((video) => unchecked.has(video.id))) {
+        for (const id of unchecked) videoCache.set(id, null);
+        for (const video of checked.items) videoCache.set(video.id, video);
+      }
+    }
+    entries.push(...pageEntries);
+    if (!next) return { kind: "imported", completion: "complete", playlist: playlist() };
+    seen.add(next);
+    if (Date.now() >= yieldAt) break;
+  }
+  return {
+    kind: "imported", completion: "partial", playlist: playlist(),
+    continuation: next ? { provider: "youtube", pageToken: next } : undefined,
+  };
+}

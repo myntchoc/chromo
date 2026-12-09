@@ -1,0 +1,8 @@
+{
+  "title": "Example playlist export",
+  "entries": [
+    { "source": "spotify", "id": "demo-01", "title": "Porch Light", "artist": "Chromo demo", "availability": "listed" },
+    { "source": "youtube", "id": "demo-02", "title": "Night Drive", "availability": "unavailable" },
+    { "source": "spotify", "id": "demo-01", "title": "Porch Light", "artist": "Chromo demo", "availability": "listed" }
+  ]
+}

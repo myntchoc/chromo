@@ -3,7 +3,7 @@
   "name": "chromo",
   "pages_build_output_dir": "./dist",
   "compatibility_date": "2026-12-08",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
   "vars": { "APP_ENV": "local" },
   "env": {
     "preview": { "vars": { "APP_ENV": "preview" } },

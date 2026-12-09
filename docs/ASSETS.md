@@ -3,3 +3,26 @@
 The initial open-source release covers the checked-in source code and documentation under the [MIT License](../LICENSE). Keep the mascot, original artwork, Figma source and exports, audio, and external visual references in private storage.
 
 Before adding an asset for release, record its source, rights holder, and license or written permission. Include required attribution and third-party notices with the asset. Use a separate, clearly marked license for any approved asset whose terms differ from the project license.
+
+For a local-only Figma preview, the Vite development server can load private exports from the ignored `local-design/` directory. It looks for `cover-blue-hour.png`, `cover-paper-sun.png`, `cover-afterimage.png`, `chromo-icon-40.svg`, `chromo-hero-460.svg`, `chromo-{compact-96,docked-54}.svg` for runtime colors and motion, and `chromo-{compact-96,docked-54}-{blue-hour,paper-sun,afterimage}.svg` for static fallbacks. Fullscreen uses the optional `cover-fullscreen-{blue-hour,paper-sun}.svg` motifs and `chromo-expand-20.svg` icon. The optional `chromo-favicon-24.svg` and `chromo-{searching,adapting,importing,word-found,line-found,missing,error}.svg` exports supply browser tab and status artwork. The playback variants use the geometry and album fill roles in the mascot handoff. The mobile player and its theme inspector can also load the optional `chromo-nav-library.svg` and `chromo-nav-settings.svg` exports. Public builds use CSS-generated cover placeholders, retain text navigation, and omit private character exports.
+
+Playlist import uses the optional `chromo-import-link.svg` beside the URL field.
+The Album Theme Inspector uses the optional `chromo-inspector-close.svg` for the theme override dialog.
+
+DM Sans, Instrument Serif, Archivo Black, and Noto Sans are distributed under the SIL Open Font License 1.1. The bundled notices are in [public/licenses](../public/licenses). Demo audio and lyric fixtures are original and generated locally from the checked-in source.
+
+The reading stack also includes [Noto Sans Arabic](https://fontsource.org/fonts/noto-sans-arabic) by the Noto Project Authors and [Noto Sans JP](https://fontsource.org/fonts/noto-sans-jp) by Google Inc. Chromo serves the regular weights from the pinned Fontsource packages and loads the Japanese stylesheet for Japanese language tags or untagged text containing kana. Han characters alone do not trigger that fallback. The original OFL notices are [Noto Sans Arabic](../public/licenses/noto-sans-arabic.txt) and [Noto Sans JP](../public/licenses/noto-sans-jp.txt).
+
+The local-only `chromo-source-radio.svg`, `chromo-source-radio-selected.svg`, and `chromo-source-close.svg` exports provide the Lyrics Source sheet's Figma control artwork. Public builds use native radios and a text close button.
+
+The local-only `chromo-import-check.svg` and `chromo-import-unavailable.svg` exports provide the Import Summary status icons. The status text is included in every build.
+
+The local-only `chromo-setting-switch-on.svg` and `chromo-setting-switch-off.svg` exports provide the Settings switch artwork. The published build draws the switches with CSS, and forced colors uses native checkbox styling.
+
+The [duet TTML sample](../public/examples/duet.ttml) contains original fictional lyric text and is included under the repository's MIT license.
+
+The white Spotify mark in `public/marks/spotify-white.png` comes unchanged from Spotify's official full-logo download and is used only to attribute Spotify-supplied metadata. Spotify retains its rights. The mark is governed by the [Spotify design and branding guidelines](https://developer.spotify.com/documentation/design), separately from Chromo's MIT license.
+
+Cover lettering recognition uses [tesseract-wasm](https://github.com/robertknight/tesseract-wasm/tree/v0.11.0) and the [English integerized Tesseract model](https://github.com/naptha/tessdata/blob/gh-pages/README.md). The packages are pinned in the lockfile. The browser loads the engine and model from Chromo when recognition is requested. Their terms and the runtime notices are in [cover-ocr.txt](../public/licenses/cover-ocr.txt).
+
+Chromo reads embedded covers and lyric tags with the pinned [music-metadata parser](https://github.com/Borewit/music-metadata). The worker reads the selected file in the browser. Its hosted response disallows network connections. Runtime license notices are in [embedded-media.txt](../public/licenses/embedded-media.txt).

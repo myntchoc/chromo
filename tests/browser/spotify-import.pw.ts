@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("Spotify import opens its summary and successful refresh returns to Library", async ({ page }) => {
+test("Spotify refresh returns to Library and preserves the import when browser storage is full", async ({ page }) => {
   const origin = "http://127.0.0.1:4188";
   const playlistId = "a".repeat(22);
   const state = "s".repeat(43);
@@ -36,5 +36,28 @@ test("Spotify import opens its summary and successful refresh returns to Library
   await page.getByRole("button", { name: "Finish playlist refresh" }).click();
   await expect(page).toHaveURL(`${origin}/library`);
   await expect(page.getByRole("heading", { name: playlist.title })).toBeFocused();
+  expect(await page.evaluate(() => sessionStorage.getItem("chromo-spotify-import"))).toBeNull();
+
+  await page.route(`${origin}/api/playlists/spotify/authorize`, (route) => {
+    const { state, challenge } = route.request().postDataJSON();
+    const url = new URL("https://accounts.spotify.com/authorize");
+    url.search = new URLSearchParams({ state, code_challenge: challenge, code_challenge_method: "S256" }).toString();
+    return route.fulfill({ json: { url } });
+  });
+  await page.evaluate(() => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === sessionStorage && key === "chromo-spotify-import") {
+        throw new DOMException("Storage is full", "QuotaExceededError");
+      }
+      setItem.call(this, key, value);
+    };
+  });
+  const refresh = page.getByRole("button", { name: "Reauthorize Spotify" });
+  await refresh.click();
+  await expect(page.getByText(/Spotify needs temporary browser storage.*Your previous import is still in Library/)).toBeVisible();
+  await expect(refresh).toBeEnabled();
+  await expect(page.getByRole("heading", { name: playlist.title })).toBeVisible();
+  await expect(page).toHaveURL(`${origin}/library`);
   expect(await page.evaluate(() => sessionStorage.getItem("chromo-spotify-import"))).toBeNull();
 });

@@ -221,7 +221,12 @@ async function authorizeSpotify(link: PlaylistLink, sessionId: string, getToken:
     { state: transaction.state, challenge }, getToken, signal, link);
   signal.throwIfAborted();
   const authorization = trustedSpotifyAuthorization(response, transaction.state, challenge);
-  rememberSpotifyImport(transaction, window.sessionStorage);
+  try {
+    rememberSpotifyImport(transaction, window.sessionStorage);
+  } catch (error) {
+    if (!(error instanceof DOMException)) throw error;
+    throw new Error("Spotify needs temporary browser storage to authorize this playlist. Check that site storage is allowed and has space.");
+  }
   window.location.assign(authorization.href);
 }
 

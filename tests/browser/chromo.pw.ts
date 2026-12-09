@@ -45,6 +45,26 @@ test("keyboard users can bypass the shared navigation on Studio routes", async (
   }
 });
 
+test("player controls remain usable at twice the default text size", async ({ page }) => {
+  await page.goto("/player");
+  await page.locator("html").evaluate((root) => { root.style.fontSize = "200%"; });
+  const play = page.getByRole("button", { name: "Play", exact: true });
+  const fullscreen = page.getByRole("button", { name: "Enter fullscreen" });
+  const speed = page.getByRole("combobox", { name: "Speed" });
+  const timeline = page.getByRole("slider", { name: "Playback position" });
+
+  for (const control of [play, timeline, speed, fullscreen]) {
+    await control.scrollIntoViewIfNeeded();
+    await expect(control).toBeInViewport({ ratio: 0.99 });
+  }
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(await page.evaluate(() => innerWidth));
+  await speed.selectOption("1.5");
+  await expect(page.locator("audio")).toHaveJSProperty("playbackRate", 1.5);
+  await play.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+});
+
 test("keyboard focus survives a change from a long lyric to a short lyric", async ({ page }) => {
   await page.goto("/player");
   await page.getByRole("button", { name: "Lyrics source", exact: true }).click();

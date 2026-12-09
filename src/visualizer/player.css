@@ -393,8 +393,11 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
   font-size: .85rem;
 }
 
+.demo-player { container: player / inline-size; }
+
 .demo-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: clamp(.75rem, 2vw, 2rem);
   padding: 1.2rem 1rem .5rem;
@@ -678,6 +681,22 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
     padding-bottom: max(1.2rem, env(safe-area-inset-bottom));
     border-radius: 1rem 1rem 0 0;
   }
+}
+
+@container player (max-width: 14rem) {
+  .demo-now-playing { flex-wrap: wrap; }
+  .demo-now-playing > div:has(h1) { flex: 1 1 7ch; min-inline-size: 0; overflow-wrap: anywhere; }
+  .demo-now-playing .demo-mascot { flex-shrink: 0; }
+  .demo-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    position: static;
+    padding-inline: min(1.5rem, 6vw);
+  }
+  .demo-timeline,
+  .demo-transport-buttons { grid-column: 1 / -1; }
+  .demo-transport-buttons button { flex: 1; min-inline-size: 0; padding-inline: .35rem; }
+  .demo-speed { grid-column: 1; justify-self: start; }
 }
 
 .chromo-demo[data-motion="reduced"] .lyric-active { transform: none; }

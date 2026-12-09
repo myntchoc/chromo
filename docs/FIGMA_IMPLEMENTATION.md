@@ -52,7 +52,9 @@ The private-asset screenshots were inspected in the local preview. The checked-i
 
 The local mascot playback check uses the private compact and docked SVG exports. Chromium and WebKit rendered the compact mascot at desktop width and the docked mascot at 768, 390, and 320 px. Desktop playback changes the stripe heights and reduced motion restores their resting heights. The docked stripes stay at rest during playback.
 
-With both base SVG exports in `local-design/`, run `CHROMO_TEST_PRIVATE_MASCOT=1 npm run test:browser -- private-mascot.pw.ts` to repeat the check. The default browser suite skips it so CI can run without the private exports.
+The second opt-in test verifies the seven illustrated statuses. A simulated playlist request shows importing and error, an in-progress local cover decode shows adapting, and a simulated lyric lookup shows searching and missing. Importing timed lyric files shows word found and line found. Both tests passed in Chromium and WebKit at all four widths.
+
+With the base and status SVG exports in `local-design/`, run `CHROMO_TEST_PRIVATE_MASCOT=1 npm run test:browser -- private-mascot.pw.ts` to repeat these checks. The default browser suite skips them so CI can run without the private exports.
 
 ## Library comparison
 

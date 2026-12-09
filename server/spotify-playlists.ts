@@ -172,5 +172,5 @@ export async function readSpotifyPlaylistBatch(
       return { kind: "imported", playlist, completion: "partial", issue: "provider_unavailable" };
     }
   }
-  return { kind: "imported", playlist, completion: "partial" };
+  return { kind: "imported", playlist, completion: "partial", ...(offset >= maxLivePlaylistEntries && { reachedImportLimit: true }) };
 }

@@ -138,6 +138,7 @@ export const spotifyAuthorizationRequest = z.strictObject({
 });
 export const maxLivePlaylistEntries = 10_000;
 export const playlistStatusHeader = "x-chromo-playlist-status";
+export const playlistLimitHeader = "x-chromo-playlist-limit";
 const importCursor = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const playlistContinuation = z.union([
   z.strictObject({ provider: z.literal("apple"), offset: z.number().int().positive().max(999_999_999) }),

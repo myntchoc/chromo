@@ -60,6 +60,52 @@ test("a failed continuation keeps imported rows in their original positions", as
   expect(continuations).toEqual([undefined, { provider: "apple", offset: 3 }]);
 });
 
+test("refresh replaces a capped playlist and preserves it when a later refresh fails", async ({ page }) => {
+  const origin = "http://127.0.0.1:4188";
+  const playlistUrl = "https://music.apple.com/us/playlist/pl.capped";
+  const playlist = { title: "Capped fixture playlist", origin: { provider: "apple", id: "pl.capped", storefront: "us" } };
+  const originalTitle = "Original recording";
+  const refreshedTitle = "Refreshed recording";
+  const titles = [originalTitle, refreshedTitle, "Recording from failed refresh", "Recording from unmarked refresh"];
+  let read = -1;
+  await page.route(`${origin}/api/playlists/import?include=apple-artwork`, (route) => {
+    const { continuation } = route.request().postDataJSON();
+    if (!continuation) read += 1;
+    const entries = Array.from({ length: 5000 }, () => ({ source: "apple", id: "123", title: titles[read], availability: "listed" }));
+    const next = continuation && read > 1 ? undefined : { provider: "apple", offset: continuation ? 10000 : 5000 };
+    return route.fulfill({ json: {
+      playlist: { ...playlist, entries }, completion: "partial",
+      continuation: next, issue: read === 2 && continuation ? "provider_unavailable" : undefined,
+    } });
+  });
+
+  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.getByLabel("Playlist URL").pressSequentially(playlistUrl);
+  await page.getByRole("button", { name: "Import playlist", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Partial import" })).toBeVisible();
+  await page.getByRole("link", { name: "Open library" }).click();
+  const firstRow = page.locator(".studio-playlist").getByRole("listitem").first();
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  const partial = page.getByText("Partial import. 10000 entries retrieved. The playlist reached Chromo’s import limit.");
+  await expect(firstRow).toContainText(originalTitle);
+  await expect(partial).toBeVisible();
+
+  await refresh.click();
+  await expect(firstRow).toContainText(refreshedTitle);
+  await expect(partial).toBeVisible();
+
+  await refresh.click();
+  await expect(page.getByText("Playlist import is temporarily unavailable. Your previous import is still in Library.")).toBeVisible();
+  await expect(firstRow).toContainText(refreshedTitle);
+  await expect(partial).toBeVisible();
+
+  await refresh.click();
+  await expect(page.getByText("The service only returned part of the playlist. Your previous import is still in Library.")).toBeVisible();
+  await expect(firstRow).toContainText(refreshedTitle);
+  await expect(partial).toBeVisible();
+  expect(read).toBe(3);
+});
+
 test("a stalled playlist request stays retryable and preserves rows from completed batches", async ({ page }) => {
   const origin = "http://127.0.0.1:4188";
   const importPath = `${origin}/api/playlists/import?include=apple-artwork`;

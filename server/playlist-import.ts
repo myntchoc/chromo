@@ -7,5 +7,5 @@ export const playlistBatchBudgetMs = 4000;
 export type { PlaylistImportError };
 
 export type PlaylistImport =
-  | ({ kind: "imported" } & PlaylistImportResult)
+  | ({ kind: "imported"; reachedImportLimit?: true } & PlaylistImportResult)
   | { kind: "error"; code: PlaylistImportError };

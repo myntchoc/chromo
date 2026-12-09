@@ -1,7 +1,7 @@
 import { version } from "../package.json";
 import { preferencesPatch, type UserId } from "../shared/contracts";
 import { type LyricCapabilities, lyricLookupRequest, unisonLookupRequest } from "../shared/lyric-lookup";
-import { parsePlaylistLink, type PlaylistCapabilities, playlistImportRequest, playlistStatusHeader, spotifyAuthorizationRequest } from "../shared/playlists";
+import { parsePlaylistLink, type PlaylistCapabilities, playlistImportRequest, playlistLimitHeader, playlistStatusHeader, spotifyAuthorizationRequest } from "../shared/playlists";
 import { saveSongOverrides } from "../shared/song-overrides";
 import { importApplePlaylist } from "./apple-playlists";
 import { authenticate } from "./auth";
@@ -197,6 +197,7 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
           availability: !extended && entry.availability === "unsupported" ? "unavailable" : entry.availability,
           ...(omitArtwork && { appleArtwork: undefined }),
         }));
+        if (result.reachedImportLimit) headers.set(playlistLimitHeader, "reached");
         return json({ playlist: { ...playlist, entries }, completion, continuation: next, issue });
       }
       const status = {

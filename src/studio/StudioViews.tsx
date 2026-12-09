@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { defaultPreferences, type Preferences } from "../../shared/contracts";
-import { maxLivePlaylistEntries, maxPlaylistExportBytes, type PlaylistCapabilities, type PlaylistContinuation, type PlaylistImportResult, type PlaylistLink, parsePlaylistExport, parsePlaylistLink, playlistCapabilities, playlistEntryUrl, playlistImportResult, playlistOriginUrl, playlistStatusHeader, type SpotifyGrant } from "../../shared/playlists";
+import { maxLivePlaylistEntries, maxPlaylistExportBytes, type PlaylistCapabilities, type PlaylistContinuation, type PlaylistImportResult, type PlaylistLink, parsePlaylistExport, parsePlaylistLink, playlistCapabilities, playlistEntryUrl, playlistImportResult, playlistLimitHeader, playlistOriginUrl, playlistStatusHeader, type SpotifyGrant } from "../../shared/playlists";
 import { readSessionToken } from "../session-token";
 import { Cover, localAsset, MascotStatus } from "../visualizer/Artwork";
 import { albumLabels, demoDuration, demoTracks } from "../visualizer/demo";
@@ -62,7 +62,7 @@ function providerAccess(link: PlaylistLink) {
 }
 
 export type ImportedLibrary = Omit<PlaylistImportResult, "continuation" | "issue"> & {
-  via: "service" | "file"; warning?: string; youtubeAuthorized?: true;
+  via: "service" | "file"; warning?: string; youtubeAuthorized?: true; reachedImportLimit?: true;
 };
 
 function importError(payload: unknown, link: PlaylistLink) {
@@ -125,7 +125,7 @@ const optionLabels = {
 async function playlistPost(
   path: string, data: object, getToken: ReadToken, signal: AbortSignal, link: PlaylistLink,
   access?: { musicUserToken?: string; youtubeCode?: string },
-): Promise<unknown> {
+) {
   const deadline = AbortSignal.timeout(playlistRequestBudgetMs);
   const requestSignal = AbortSignal.any([signal, deadline]);
   try {
@@ -149,7 +149,7 @@ async function playlistPost(
     const payload: unknown = await response.json().catch(() => undefined);
     requestSignal.throwIfAborted();
     if (!response.ok) throw new Error(importError(payload, link));
-    return payload;
+    return { payload, reachedImportLimit: response.headers.get(playlistLimitHeader) === "reached" };
   } catch (error) {
     if (!signal.aborted && deadline.aborted) throw new Error("Playlist request timed out. Try again.", { cause: error });
     throw error;
@@ -168,7 +168,7 @@ async function importPlaylistUrl(
   const path = link.provider === "apple" ? "/api/playlists/import?include=apple-artwork" : "/api/playlists/import";
   do {
     try {
-      const payload = await playlistPost(path, {
+      const { payload, reachedImportLimit } = await playlistPost(path, {
         url, continuation, spotifyGrant: continuation ? undefined : access?.spotifyGrant,
         youtubeGrant: !continuation && access?.youtubeCode ? { code: access.youtubeCode } : undefined,
       }, getToken, signal, link, access);
@@ -201,8 +201,8 @@ async function importPlaylistUrl(
         warning: issue ? importError({ error: { code: issue } }, link) : undefined,
       };
       onProgress?.(previous.playlist.entries.length);
-      if (atEntryLimit || atBatchLimit) {
-        return { ...previous, warning: "The playlist reached Chromo’s import limit." };
+      if (!issue && (atBatchLimit || (atEntryLimit && (next || completion === "complete" || reachedImportLimit)))) {
+        return { ...previous, reachedImportLimit: true, warning: "The playlist reached Chromo’s import limit." };
       }
       continuation = next;
     } catch (error) {
@@ -217,10 +217,10 @@ async function importPlaylistUrl(
 
 async function authorizeSpotify(link: PlaylistLink, sessionId: string, getToken: ReadToken, signal: AbortSignal, refresh?: PlaylistImportResult) {
   const { transaction, challenge } = await prepareSpotifyImport(link.id, sessionId, refresh);
-  const response = await playlistPost("/api/playlists/spotify/authorize",
+  const { payload } = await playlistPost("/api/playlists/spotify/authorize",
     { state: transaction.state, challenge }, getToken, signal, link);
   signal.throwIfAborted();
-  const authorization = trustedSpotifyAuthorization(response, transaction.state, challenge);
+  const authorization = trustedSpotifyAuthorization(payload, transaction.state, challenge);
   try {
     rememberSpotifyImport(transaction, window.sessionStorage);
   } catch (error) {
@@ -231,7 +231,7 @@ async function authorizeSpotify(link: PlaylistLink, sessionId: string, getToken:
 }
 
 async function prepareAppleLibrary(link: PlaylistLink, getToken: ReadToken, signal: AbortSignal) {
-  const result = await playlistPost("/api/playlists/apple/authorize", {}, getToken, signal, link);
+  const { payload: result } = await playlistPost("/api/playlists/apple/authorize", {}, getToken, signal, link);
   if (!result || typeof result !== "object" || !("developerToken" in result) || typeof result.developerToken !== "string") {
     throw new Error("Apple Music configuration is unavailable.");
   }
@@ -239,7 +239,7 @@ async function prepareAppleLibrary(link: PlaylistLink, getToken: ReadToken, sign
 }
 
 async function prepareYoutubeLibrary(link: PlaylistLink, getToken: ReadToken, signal: AbortSignal) {
-  const result = await playlistPost("/api/playlists/youtube/authorize", {}, getToken, signal, link);
+  const { payload: result } = await playlistPost("/api/playlists/youtube/authorize", {}, getToken, signal, link);
   if (!result || typeof result !== "object" || !("clientId" in result) || typeof result.clientId !== "string") {
     throw new Error("Private YouTube playlist authorization is unavailable.");
   }
@@ -253,8 +253,11 @@ const consentMessages = {
   "authorizing-youtube": "Waiting for YouTube authorization…",
 };
 
-function checkRefreshedPlaylist(result: ImportedLibrary) {
-  if (result.completion !== "complete") throw new Error(result.warning ?? "The service only returned part of the playlist.");
+function checkRefreshedPlaylist(result: ImportedLibrary, previous: PlaylistImportResult) {
+  if (result.completion === "complete") return;
+  const wouldLoseCompleteEntries = previous.completion === "complete" && result.playlist.entries.length < previous.playlist.entries.length;
+  if (result.reachedImportLimit && !wouldLoseCompleteEntries) return;
+  throw new Error(result.warning ?? "The service only returned part of the playlist.");
 }
 
 function ImportFeedback({ message, reading, error, id }: {
@@ -630,7 +633,7 @@ export function SpotifyReturn({ navigate, sessionId, getToken, onImport, onResto
     try {
       const { url, spotifyGrant } = consumeSpotifyImport(callback, sessionId, storage);
       const result = await importPlaylistUrl(url, getToken, controller.signal, parsePlaylistLink(url), { spotifyGrant }, setReadingCount);
-      if (previous) checkRefreshedPlaylist(result);
+      if (previous) checkRefreshedPlaylist(result, previous);
       if (!controller.signal.aborted) onImport(result, Boolean(previous));
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -792,7 +795,7 @@ export function PlaylistLibrary({
       setRefreshMessage("");
       const result = await importPlaylistUrl(url, getToken, controller.signal, link, { musicUserToken, youtubeCode }, setReadingCount);
       controller.signal.throwIfAborted();
-      checkRefreshedPlaylist(result);
+      checkRefreshedPlaylist(result, imported);
       youtubePlayer.current?.close();
       onRefresh(youtubeCode ? { ...result, youtubeAuthorized: true } : result);
       setTrackPage(0);

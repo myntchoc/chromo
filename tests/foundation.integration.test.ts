@@ -12,8 +12,9 @@ import { createRepository } from "../server/db/repository";
 import { spotifyImportCursors } from "../server/db/schema";
 import { resendTestMailer } from "../server/email";
 import { type Env, parseAuthEnv, parseDatabaseEnv } from "../server/env";
-import { originalPreferencesResponse, readabilityPreferencesResponse } from "../shared/contracts";
-import { type PlaylistContinuation, playlistImportResult, youtubeReadScope } from "../shared/playlists";
+import { savePlaylistCursor } from "../server/playlist-import-cursor";
+import { originalPreferencesResponse, readabilityPreferencesResponse, userId } from "../shared/contracts";
+import { maxLivePlaylistEntries, type PlaylistContinuation, playlistImportResult, playlistLimitHeader, youtubeReadScope } from "../shared/playlists";
 import { accountPreferences, preferenceChanges } from "../src/studio/preferences";
 import { accountSongOverrides } from "../src/studio/account-song-overrides";
 
@@ -915,6 +916,24 @@ describe("opt-in Spotify authorization on the playlist API", () => {
     const destination = new URL(data.url);
     expect(destination.origin).toBe("https://accounts.spotify.com");
     expect(destination.searchParams.get("redirect_uri")).toBe(`${spotifyOrigin}/import/spotify`);
+  });
+
+  it("marks an intentional Spotify limit without changing the playlist response body", async () => {
+    const offset = maxLivePlaylistEntries - 1;
+    const snapshotId = "final-batch";
+    const binding = { namespace: "spotify-import-v1", owner: userId.parse("user_alice"), playlistId: id } as const;
+    const state = { accessToken, offset, snapshotId, expiresAt: Date.now() + 60_000 };
+    const cursor = await savePlaylistCursor(repository, binding, state);
+    const metadata = { id, name: "Capped Spotify playlist", snapshot_id: snapshotId };
+    const playlistFetch = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(metadata))
+      .mockResolvedValueOnce(Response.json({ offset, items: [{ item: null }], next: `https://api.spotify.com/v1/playlists/${id}/items?offset=${maxLivePlaylistEntries}` }))
+      .mockResolvedValueOnce(Response.json(metadata));
+    const continuation = { provider: "spotify", cursor };
+    const response = await handleApi(spotifyRequest(importPath, { url, continuation }), configured, { ...services, playlistFetch });
+    expect(response.status).toBe(200);
+    expect(response.headers.get(playlistLimitHeader)).toBe("reached");
+    expect(playlistImportResult.parse(await response.json())).toMatchObject({ completion: "partial", playlist: { entries: [{ availability: "unavailable" }] } });
   });
 
   it("does not contact Spotify without a grant, and returns only requested metadata when authorized", async () => {

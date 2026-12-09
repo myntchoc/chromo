@@ -152,10 +152,12 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   const album = track.kind === "local" ? track.album || "Local recording" : albumLabels[track.theme];
   const artist = track.kind === "local" ? track.artist || "Local audio" : "Original demo instrumental";
   const instrumental = remote.lookups.find(({ feedback }) => feedback === "instrumental");
+  const availableLookups = remote.lookups.filter(({ availability }) => availability === "ready");
+  const noMatch = availableLookups.length > 0 && availableLookups.every(({ feedback }) => feedback === "missing");
   const emptyMessage = remote.lookups.some(({ busy }) => busy) ? "Looking for matching lyrics…"
-    : instrumental?.message ?? (remote.lookups.some(({ feedback }) => feedback === "missing")
+    : instrumental?.message ?? (noMatch
       ? "No matching lyrics found. Search again or import lyrics for this recording."
-      : remote.lookups.some(({ availability }) => availability === "ready")
+      : availableLookups.length > 0
       ? "Search online or import lyrics for this recording." : "Import lyrics for this recording.");
   const empty = tier === "none" ? {
     artist: track.kind === "local" ? track.artist : artist,

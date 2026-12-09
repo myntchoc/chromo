@@ -391,6 +391,46 @@ test("protected preview loads settings and plays overlapping LRCLIB lyrics", asy
   await expect(page.locator(".demo-transcript p").filter({ hasText: "Counter melody" })).toContainText("Part 2");
 });
 
+test("the player reports no match only after all available lyric lookups miss", async ({ page }) => {
+  const origin = "http://127.0.0.1:4188";
+  let unisonTimesOut = true;
+  await page.route(`${origin}/api/**`, (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === "/api/preferences") return route.fulfill({ json: { ...defaultPreferences, preferencesVersion: 0, updatedAt: null } });
+    if (pathname === "/api/song-overrides") return route.fulfill({ json: { initialized: true, overrides: {} } });
+    if (pathname === "/api/lyrics/capabilities") return route.fulfill({ json: { lrclib: true, unison: true } });
+    if (pathname === "/api/lyrics/lookup") return route.fulfill({ json: { kind: "no_match" } });
+    if (pathname === "/api/lyrics/unison") return unisonTimesOut
+      ? route.fulfill({ status: 504, json: { kind: "timeout" } }) : route.fulfill({ json: { kind: "no_match" } });
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await openFixtureRecording(page);
+
+  const sources = page.getByRole("button", { name: "Lyrics source", exact: true });
+  const close = page.getByRole("button", { name: "Back to lyrics" });
+  const unison = page.getByRole("button", { name: "Look up lyrics on Unison" });
+  const stageStatus = page.locator(".lyric-stage").getByRole("status");
+  await sources.click();
+  await page.getByRole("button", { name: "Look up lyrics on LRCLIB" }).click();
+  await expect(page.getByText("LRCLIB returned no match for this recording.")).toBeVisible();
+  await close.click();
+  await expect(stageStatus).toHaveText("Search online or import lyrics for this recording.");
+
+  await sources.click();
+  await unison.click();
+  await expect(page.getByText("Unison lookup timed out. Try again.")).toBeVisible();
+  await close.click();
+  await expect(stageStatus).toHaveText("Search online or import lyrics for this recording.");
+
+  unisonTimesOut = false;
+  await sources.click();
+  await unison.click();
+  await expect(page.getByText("Unison returned no match for this recording.")).toBeVisible();
+  await close.click();
+  await expect(stageStatus).toHaveText("No matching lyrics found. Search again or import lyrics for this recording.");
+});
+
 test("partial LRCLIB timing plays the supplied cues and keeps the complete transcript readable", async ({ page }) => {
   const origin = "http://127.0.0.1:4188";
   const verse = "A missing verse that still belongs in the full transcript.";

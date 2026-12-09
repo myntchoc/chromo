@@ -117,6 +117,7 @@ export function SourcePanel({
   useEffect(() => () => { pendingImport.current += 1; }, []);
   const retry = lookups.filter(({ availability, feedback }) => availability === "ready" && feedback);
   const availableRetries = retry.filter(({ busy, waiting }) => !busy && !waiting);
+  const canSearchBoth = !lookups.some(({ busy, waiting }) => busy || waiting);
   const lookupResults = new Set(candidates.map(({ provider }) => provider));
   const currentRecording = recordingChoices.recordings.find(({ id }) => id === playbackAssetId);
   const alternativeRecordings = recordingChoices.recordings.filter(({ id }) => id !== playbackAssetId);
@@ -210,10 +211,14 @@ export function SourcePanel({
             <p>Each highlighted word starts at its first tagged syllable.</p>}
           {timingCoverage?.estimatedEnds && <p>Chromo estimates display end times when the source leaves them open.</p>}
         </details>}
-        {lookups.length > 1 && lookups.every(({ availability }) => availability === "ready") && <button type="button" disabled={lookups.some(({ busy, waiting }) => busy || waiting)}
-            onClick={() => { for (const { search } of lookups) search(); }}>Look up both sources</button>}
+        {lookups.length > 1 && lookups.every(({ availability }) => availability === "ready") && <button type="button" aria-disabled={!canSearchBoth || undefined}
+          onClick={() => {
+            if (!canSearchBoth) return;
+            for (const { search } of lookups) search();
+          }}>Look up both sources</button>}
         {lookups.map((lookup) => <div className="demo-import-lyrics" key={lookup.id}>
-          <button type="button" disabled={lookup.availability !== "ready" || lookup.busy || lookup.waiting} onClick={lookup.search}
+          <button type="button" disabled={lookup.availability !== "ready"} aria-disabled={lookup.busy || lookup.waiting || undefined}
+            onClick={() => { if (!lookup.busy && !lookup.waiting) lookup.search(); }}
             aria-describedby={`${descriptionId}-${lookup.id}-lookup`}>
             {lookup.busy ? `Looking up lyrics on ${lookup.label}…` : `Look up lyrics on ${lookup.label}`}
           </button>
@@ -298,7 +303,7 @@ export function SourcePanel({
         </div>
         <div>
           {timingSource && <button type="button" data-open-source-view="timing" onClick={() => setView("timing")}>Timing offset</button>}
-          {retry.length > 0 && <button type="button" disabled={availableRetries.length === 0}
+          {retry.length > 0 && <button type="button" aria-disabled={availableRetries.length === 0 || undefined}
             onClick={() => { for (const { search } of availableRetries) search(); }}>Search again</button>}
           <button type="button" data-open-source-view="import" disabled={durationMs <= 0}
             onClick={() => setView("import")}>Import lyrics</button>

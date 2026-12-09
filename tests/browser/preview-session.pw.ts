@@ -345,19 +345,24 @@ test("protected preview loads settings and plays overlapping LRCLIB lyrics", asy
   const unison = page.getByRole("button", { name: "Look up lyrics on Unison" });
   const both = page.getByRole("button", { name: "Look up both sources" });
   const retry = page.getByRole("button", { name: "Search again" });
-  await unison.click();
+  await expect(unison).toBeEnabled();
+  await unison.focus();
+  await page.keyboard.press("Enter");
   await expect(page.getByText(/Unison is still matching this recording/)).toBeVisible();
   await expect(unison).toBeDisabled();
+  await expect(unison).toBeFocused();
   await expect(both).toBeDisabled();
   await expect(retry).toBeDisabled();
   await lrclib.click();
   await expect(page.getByRole("radio", { name: "LRCLIB", exact: true })).toHaveAccessibleDescription(/Mixed timing/);
   await page.getByText("Source details", { exact: true }).click();
   await expect(page.getByText("Chromo estimates display end times when the source leaves them open.")).toBeVisible();
-  await retry.click();
+  await retry.focus();
+  await page.keyboard.press("Enter");
   await expect(page.getByText(/LRCLIB is limiting requests/)).toBeVisible();
   await expect(lrclib).toBeDisabled();
   await expect(retry).toBeDisabled();
+  await expect(retry).toBeFocused();
   await expect(page.getByRole("radio", { name: "LRCLIB", exact: true })).toHaveAccessibleDescription(/Mixed timing/);
   await page.getByRole("button", { name: "Back to lyrics" }).click();
 
@@ -389,6 +394,51 @@ test("protected preview loads settings and plays overlapping LRCLIB lyrics", asy
   await expect(page.locator('.lyric-parallel [data-active="true"]')).toHaveText("melody");
   await page.getByText("Read lyrics", { exact: true }).click();
   await expect(page.locator(".demo-transcript p").filter({ hasText: "Counter melody" })).toContainText("Part 2");
+});
+
+test("lyric lookup keeps keyboard focus while pending and at the end of a request", async ({ page }) => {
+  const origin = "http://127.0.0.1:4188";
+  const calls: string[] = [];
+  let releaseLookup: (() => void) | undefined;
+  const pendingLookup = new Promise<void>((resolve) => { releaseLookup = resolve; });
+  await page.route(`${origin}/api/**`, async (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === "/api/preferences") return route.fulfill({ json: { ...defaultPreferences, preferencesVersion: 0, updatedAt: null } });
+    if (pathname === "/api/song-overrides") return route.fulfill({ json: { initialized: true, overrides: {} } });
+    if (pathname === "/api/lyrics/capabilities") return route.fulfill({ json: { lrclib: true, unison: true } });
+    if (pathname === "/api/lyrics/lookup" || pathname === "/api/lyrics/unison") {
+      calls.push(pathname);
+      await pendingLookup;
+      return route.fulfill({ json: { kind: "no_match" } });
+    }
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await openFixtureRecording(page);
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+
+  const lookup = page.getByRole("button", { name: /^(Look up lyrics|Looking up lyrics) on LRCLIB/ });
+  await expect(lookup).toBeEnabled();
+  await lookup.focus();
+  await page.keyboard.press("Enter");
+  try {
+    await expect.poll(() => calls).toEqual(["/api/lyrics/lookup"]);
+    await expect(lookup).toBeDisabled();
+    await expect(lookup).toBeFocused();
+    await page.keyboard.press("Enter");
+  } finally {
+    releaseLookup?.();
+  }
+  await expect(page.getByText("LRCLIB returned no match for this recording.")).toBeVisible();
+  await expect(lookup).toBeFocused();
+  expect(calls).toEqual(["/api/lyrics/lookup"]);
+
+  const both = page.getByRole("button", { name: "Look up both sources" });
+  await both.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Unison returned no match for this recording.")).toBeVisible();
+  await expect(both).toBeFocused();
+  await expect.poll(() => calls.slice(1).sort()).toEqual(["/api/lyrics/lookup", "/api/lyrics/unison"]);
 });
 
 test("the player reports no match only after all available lyric lookups miss", async ({ page }) => {

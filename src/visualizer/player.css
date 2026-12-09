@@ -33,7 +33,8 @@ body:has(.chromo-demo) { margin: 0; }
   padding-inline: .8rem;
 }
 
-.chromo-demo button:where(:disabled) { opacity: .65; cursor: default; }
+.chromo-demo button:where(:disabled),
+.demo-source-sheet button:where([aria-disabled="true"]) { opacity: .65; cursor: default; }
 
 .demo-header {
   min-height: 5rem;

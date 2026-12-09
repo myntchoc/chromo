@@ -113,6 +113,8 @@ The signed-in development fixture passed 96 automated checks in Chromium and Web
 
 Chromium and WebKit verified that the Skip to main content link moves keyboard focus past the shared header on five routes, keeps the current URL, and stays out of fullscreen navigation. The two tests passed at all four viewport sizes.
 
+The Lyrics source sheet keeps keyboard focus on the activated lookup or retry button while a request is pending or the provider requires a cooldown. Repeated activation during a pending request does not queue another lookup.
+
 ## Reproduce the local checks
 
 ```sh

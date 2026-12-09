@@ -99,7 +99,9 @@ The Blue Hour layout was checked at 1440 × 900, 768 × 1024, and 390 × 844. Th
 
 ## Local release verification
 
-A clean source copy without private assets or environment files passed dependency installation, type checking, lint, migration validation, all 187 unit and integration tests, and both Pages smoke checks on Linux ARM64 with Node 24. The local workflow syntax check, locked dependency audit, and release-file secret scan also passed. Chromium and WebKit passed all 280 local browser cases, including the opt-in private mascot checks. The feature branch still needs GitHub-hosted verification.
+A clean export of `f7a1243` passed dependency installation, type checking, lint, migration validation, 188 unit and integration tests, and both Pages smoke checks on Linux ARM64 with Node 24. The locked dependency audit reported zero vulnerabilities. The workflow syntax check and a credential scan of all history reachable from that commit also passed.
+
+On macOS, Chromium and WebKit passed 288 checks from a separate clean export without private assets or environment files. The eight opt-in mascot checks passed separately with the private exports. The clean localhost Pages build played audio and opened all five lyric states. GitHub-hosted verification is still pending for the feature branch.
 
 ## Reproduce the local checks
 

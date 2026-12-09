@@ -19,6 +19,7 @@ flowchart LR
 | `/api/me` | GET | Verifies the bearer session and ensures a minimal profile for its Clerk subject. |
 | `/api/preferences` | GET | Returns saved preferences or defaults with revision 0 and a null timestamp. |
 | `/api/preferences` | PATCH | Validates a partial JSON object and atomically upserts and increments the caller's revision. |
+| `/api/song-overrides` | GET, PATCH | Reads or patches Clerk-scoped source, timing, and theme overrides for the bundled demos. |
 | `/api/email/test` | POST | Disabled by default. Local-only, fixed test message to the configured recipient, restricted to one configured Clerk user. |
 | `/api/playlists/capabilities` | GET | Reports which import options are configured for the verified session and origin. Returns booleans only and makes no database or provider requests. |
 | `/api/playlists/import` | POST | Read-only YouTube, Apple Music, or authorized Spotify playlist metadata for one configured Clerk test user in local or protected preview. Personal Apple Music imports also require explicit runtime opt-in and a per-request Music User Token. |
@@ -44,6 +45,10 @@ Fresh authenticated requests get a minimal Clerk subject profile on identity che
 
 The email route reserves an audit row before submission. Concurrent requests reuse the recorded state. Resend acceptance returns HTTP 202. An unknown outcome stays pending for human reconciliation before a new test run. Clerk manages its authentication messages.
 
-## Later phases
+## Browser playback and storage
 
-Playback, mascot SVGs, stripes, playlist/lyrics providers, album-theme processing, and product webhooks are outside this milestone. The user-supplied data model remains a blueprint for future playlist, lyric and visual-theme tables. [Data model](DATA_MODEL.md)
+The native audio element supplies position, duration, and playback events for demo and user-selected recordings. The lyric renderer evaluates the selected timeline at that position. User-selected cover files and embedded artwork are sampled in the browser. Demo themes are bundled, and the local design preview can load separately held mascot and artwork exports. [Asset policy](../ASSETS.md)
+
+Provider imports keep ordered metadata in the current tab. Local files must be paired explicitly with exported playlist rows. The optional YouTube embed has independent controls and supplies no audio or timing to the lyric renderer. The application keeps Spotify and Apple Music imports as metadata. [Implementation status](../IMPLEMENTATION_STATUS.md)
+
+Guest preferences stay in browser storage. Account preferences and bundled demo overrides use Neon. Imported media, lyric files, and temporary online lyric results stay in the current browser session. Product webhooks and account deletion are deferred. [Data model](DATA_MODEL.md)

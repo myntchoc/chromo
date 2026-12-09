@@ -775,6 +775,27 @@ describe("Account demo song overrides", () => {
 });
 
 describe("Studio preference client on the existing account API", () => {
+  it("releases both account settings requests at the deadline before a delayed token arrives", async () => {
+    let deliver: ((token: string) => void) | undefined;
+    const tokenResult = new Promise<string>((resolve) => { deliver = resolve; });
+    const controller = new AbortController();
+    const deadline = new DOMException("Deadline reached", "TimeoutError");
+    const transport = vi.fn<typeof fetch>();
+    const errors: unknown[] = [];
+    const calls = [
+      accountPreferences(() => tokenResult, controller.signal, { reducedMotion: true }, transport),
+      accountSongOverrides(() => tokenResult, controller.signal, undefined, transport),
+    ].map((call) => call.catch((error: unknown) => { errors.push(error); }));
+    controller.abort(deadline);
+    try {
+      await vi.waitFor(() => expect([...errors]).toEqual([deadline, deadline]), { timeout: 200 });
+    } finally {
+      deliver?.("late-fixture-token");
+      await Promise.all(calls);
+    }
+    expect(transport).not.toHaveBeenCalled();
+  });
+
   it("reads and saves the user's settings with a field-level PATCH and leaves unrelated fields alone", async () => {
     const getToken = async () => token("user_settingsfixture");
     const transport = vi.fn<typeof fetch>(

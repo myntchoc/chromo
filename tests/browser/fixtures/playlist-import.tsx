@@ -6,13 +6,16 @@ import "../../../src/visualizer/player.css";
 const callback = window.location.search;
 const query = new URLSearchParams(callback);
 const pendingAccount = query.has("pendingAccount");
+const slowAccountToken = query.has("slowAccountToken");
 const pendingLocalAudio = query.has("pendingLocalAudio");
 const signInDraft = query.has("signInDraft");
 const resumeDraft = query.has("resumeDraft");
-const route = pendingAccount ? "/settings" : pendingLocalAudio ? "/local-audio" : resumeDraft ? "/import?resume=1"
+const route = pendingAccount || slowAccountToken ? "/settings" : pendingLocalAudio ? "/local-audio" : resumeDraft ? "/import?resume=1"
   : signInDraft ? "/import" : callback ? `/import/spotify${callback}` : "/import";
 window.history.replaceState(null, "", route);
-const getToken = async () => "fixture-clerk-session";
+let tokenReady = !slowAccountToken;
+window.addEventListener("fixture-token-ready", () => { tokenReady = true; }, { once: true });
+const getToken = async () => tokenReady ? "fixture-clerk-session" : new Promise<string>(() => {});
 function RestoringSession() {
   const [ready, setReady] = useState(false);
   return <>

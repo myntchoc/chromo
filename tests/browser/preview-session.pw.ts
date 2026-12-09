@@ -161,6 +161,33 @@ test("Settings waits for session restoration before accepting edits", async ({ p
   await expect(page.getByText("Save changes in this browser or sign in to sync settings.")).toHaveCount(0);
 });
 
+test("Settings can retry after its session token times out", async ({ page }) => {
+  const origin = "http://127.0.0.1:4188";
+  let reads = 0;
+  await page.route(`${origin}/api/**`, (route) => {
+    if (new URL(route.request().url()).pathname === "/api/preferences") {
+      reads += 1;
+      return route.fulfill({ json: { ...defaultPreferences, highContrast: true, preferencesVersion: 0, updatedAt: null } });
+    }
+    return route.fulfill({ status: 404 });
+  });
+  await page.addInitScript(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = (ms) => ms === 8000 ? timeout(100) : timeout(ms);
+    window.addEventListener("fixture-token-ready", () => { AbortSignal.timeout = timeout; }, { once: true });
+  });
+  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html?slowAccountToken`);
+  await expect(page.getByText("Loading account settings timed out.")).toBeVisible();
+  const contrast = page.getByRole("checkbox", { name: /High contrast/ });
+  await expect(contrast).toBeDisabled();
+  expect(reads).toBe(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-token-ready")));
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(contrast).toBeEnabled();
+  await expect(contrast).toBeChecked();
+  expect(reads).toBe(1);
+});
+
 test("local audio waits for session restoration before accepting a file", async ({ page }) => {
   await page.goto("http://127.0.0.1:4188/tests/browser/fixtures/playlist-import.html?pendingLocalAudio");
   await expect(page.getByRole("heading", { name: "Play local audio" })).toBeVisible();

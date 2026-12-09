@@ -1,4 +1,5 @@
 import { demoSongSources, savedSongOverrides, type SongOverridePatch, songOverridePatch, type SongOverrideValues, songThemes } from "../../shared/song-overrides";
+import { readSessionToken } from "../session-token";
 import type { SongOptions } from "../visualizer/source-options";
 
 export type SongOptionsByTrack = Record<string, SongOptions>;
@@ -7,7 +8,7 @@ export type ReadSongToken = () => Promise<string | null>;
 export async function accountSongOverrides(getToken: ReadSongToken, signal: AbortSignal, body?: {
   changes: SongOverridePatch; initialize?: true;
 }, transport = fetch) {
-  const token = await getToken();
+  const token = await readSessionToken(getToken, signal);
   if (!token) throw new Error("The Chromo session expired.");
   signal.throwIfAborted();
   const response = await transport("/api/song-overrides", {
@@ -16,7 +17,9 @@ export async function accountSongOverrides(getToken: ReadSongToken, signal: Abor
     body: body && JSON.stringify(body), credentials: "same-origin", redirect: "error", signal,
   });
   if (!response.ok) throw new Error("Account song overrides are unavailable.");
-  return savedSongOverrides.parse(await response.json());
+  const payload: unknown = await response.json();
+  signal.throwIfAborted();
+  return savedSongOverrides.parse(payload);
 }
 
 export function songOverrideChanges(assetId: string, before: SongOptions, after: SongOptions): SongOverridePatch {

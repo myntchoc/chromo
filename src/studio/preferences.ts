@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { readSessionToken } from "../session-token";
 import {
   defaultPreferences, type Preferences, type PreferencesPatch, savedPreferencesResponse, storedPreferences,
 } from "../../shared/contracts";
@@ -36,7 +37,8 @@ function browserPreferences(): Preferences {
 export async function accountPreferences(
   getToken: ReadToken, signal: AbortSignal, patch?: PreferencesPatch, transport = fetch,
 ): Promise<Preferences> {
-  const token = await getToken();
+  const token = await readSessionToken(getToken, signal);
+  signal.throwIfAborted();
   if (!token) throw new Error("Your session expired. Sign in again to sync settings.");
   const response = await transport("/api/preferences?view=studio", {
     method: patch ? "PATCH" : "GET",
@@ -52,6 +54,7 @@ export async function accountPreferences(
   if (response.status === 401) throw new Error("Your session expired. Sign in again to sync settings.");
   if (!response.ok) throw new Error("Account settings are temporarily unavailable.");
   const envelope = savedPreferencesResponse.safeParse(await response.json().catch(() => undefined));
+  signal.throwIfAborted();
   if (!envelope.success) throw new Error("Account settings returned an invalid response.");
   const { preferencesVersion: _version, updatedAt: _updated, ...values } = envelope.data;
   return values;
@@ -80,7 +83,8 @@ export function useStudioPreferences(getToken?: ReadToken) {
       setReady(true);
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) {
-        setMessage(error instanceof Error ? error.message : "Account settings are temporarily unavailable.");
+        setMessage(error instanceof DOMException && error.name === "TimeoutError" ? "Loading account settings timed out." :
+          error instanceof Error ? error.message : "Account settings are temporarily unavailable.");
       }
     });
     return () => controller.abort();
@@ -103,7 +107,8 @@ export function useStudioPreferences(getToken?: ReadToken) {
       setDraft(values);
       setMessage(getToken ? "Saved to your Chromo account." : "Saved in this browser.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Settings could not be saved.");
+      setMessage(error instanceof DOMException && error.name === "TimeoutError" ? "Saving settings timed out. Try again." :
+        error instanceof Error ? error.message : "Settings could not be saved.");
     } finally {
       setSaving(false);
     }

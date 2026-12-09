@@ -1,6 +1,22 @@
 # Publication decision
 
-**READY FOR OWNER PUBLICATION APPROVAL** as of 2026-12-08, after the owner squashes the prepared PR to `main`. The repository is private. The owner controls the visibility switch and the public-only security feature checks.
+## Post-publication verification, 2026-12-09
+
+GitHub reports `myntchoc/chromo` as public. The owner approved publication, and [PR #1](https://github.com/myntchoc/chromo/pull/1) merged into `main` at `6c690d6`. GitHub-hosted Verify Chromo, CodeQL, and Dependabot runs succeeded on that revision. [Actions history](https://github.com/myntchoc/chromo/actions)
+
+| Control | Current evidence |
+| --- | --- |
+| Main and release-tag protections | The effective rules require squash PRs, linear history, and the `verify` and `repo-security` checks from GitHub Actions. The required approval count is zero. A separate active rule limits updates to `main` to the owner through a PR. Force pushes and branch deletion are blocked. Active `v*` tag rules block updates and deletion. [Rulesets](https://github.com/myntchoc/chromo/rules) |
+| Actions permissions | Workflow tokens default to read-only and cannot approve PRs. The allowlist accepts GitHub-owned actions and requires full-length commit SHAs. [Actions settings](https://github.com/myntchoc/chromo/settings/actions) |
+| Security features | GitHub reports secret scanning, push protection, private vulnerability reporting, and Dependabot security updates enabled. CodeQL default setup is configured and there were zero open CodeQL alerts. Alert #1 was dismissed as used in tests and points to `scripts/pages-smoke.mjs`. [Security settings](https://github.com/myntchoc/chromo/settings/security_analysis) |
+| Issue tracker | GitHub reports Issues enabled. The collaborator-only Issues and PR creation settings were verified during publication. This follow-up did not have fresh evidence for those dashboard-only controls. [Repository settings](https://github.com/myntchoc/chromo/settings) |
+| Cloudflare | The matching Pages project listed zero production deployments. That check covers Pages only. Current legacy Worker deployments and Git triggers could not be verified with the available Cloudflare access. |
+
+**Living Sleeve feature branch** remains local. Publishing the branch and opening a draft PR require approval for this feature source. GitHub-hosted verification for the branch is pending. Refresh the deployment safeguards before the push.
+
+## Original publication review, 2026-12-08
+
+At this checkpoint the repository was private and the prepared PR still awaited the owner’s merge and publication decisions. The table records evidence from that checkpoint.
 
 | Control | Status | Evidence and residual risk | Owner action | Can publish with this state? |
 | --- | --- | --- | --- | --- |

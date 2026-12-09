@@ -1,6 +1,6 @@
 # Publication checklist
 
-The repository stays private until the owner approves changing visibility. The [decision record](PUBLICATION_GO_NO_GO.md) tracks current evidence.
+The owner approved the original public release. The [decision record](PUBLICATION_GO_NO_GO.md) contains the latest verification and the original pre-publication evidence. The checklist below preserves the steps used for that release.
 
 ## Before creating the release PR
 
@@ -28,11 +28,11 @@ The repository stays private until the owner approves changing visibility. The [
 - [x] Push the public-safe candidate to `ci/first-push` in the private repository and inspect its actual GitHub Actions run.
 - [x] Open a draft PR from `chore/repo-public-hardening` to `main`. Inspect the hosted results, logs and any app comments or new artifacts.
 - [x] Add `verify` and `repo-security` to `chromo-main-protection` after they succeed on the PR. Use the check runs’ exact context names and select GitHub Actions as the source. Verify both names and their source in the effective rule for `main`.
-- [ ] Squash the verified PR to `main` after the owner authorizes the merge. Do not change visibility until the owner gives separate approval.
+- [x] Squash the verified PR to `main` after the owner authorizes the merge. [PR #1](https://github.com/myntchoc/chromo/pull/1) merged at `6c690d6` before the separately approved visibility change.
 - [x] Verify preview-only encrypted bindings and production isolation. Resend is disabled in preview, and Pages lists no production deployment.
 - [x] Verify the owner-approved MIT license scopes the tracked code and documentation. Keep restricted media, designs, and private provider coordinates out of the release.
 - [ ] Recheck refs, Issues, PR comments, CI logs, Actions artifacts and releases for public-safe content after the last change.
-- [ ] Record the owner’s publication decision.
+- [x] Record the owner’s publication decision. The owner approved public visibility, and GitHub reports the repository is public.
 
 ## Owner-operated visibility switch
 

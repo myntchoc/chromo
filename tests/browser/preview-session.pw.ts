@@ -304,10 +304,11 @@ test("protected preview loads settings and plays overlapping LRCLIB lyrics", asy
   const origin = "http://127.0.0.1:4188";
   let lrclibCalls = 0;
   let unisonCalls = 0;
+  let lookupTime = 0;
   const lookup = createLrclibLookup(async () => Response.json({
     id: 100, trackName: "Fixture title", artistName: "Fixture artist", albumName: "Fixture album",
     duration: 16, instrumental: false, lyricsfile: overlappingLyrics,
-  }));
+  }), () => lookupTime);
   await context.addCookies([{ name: "preview-fixture", value: "passed", url: origin, httpOnly: true }]);
   await page.route(`${origin}/api/**`, async (route) => {
     const request = route.request();
@@ -373,7 +374,9 @@ test("protected preview loads settings and plays overlapping LRCLIB lyrics", asy
   await seek(3.1);
   await expect(page.locator('.lyric-active [data-active="true"]')).toHaveText("phrase");
   await expect(page.locator('.lyric-parallel [data-active="true"]')).toHaveText("melody");
-  await page.clock.fastForward(20_001);
+  const retryElapsedMs = 20_001;
+  lookupTime += retryElapsedMs;
+  await page.clock.fastForward(retryElapsedMs);
   await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
   await expect(page.getByText("You can retry LRCLIB now.")).toBeVisible();
   await expect(lrclib).toBeEnabled();

@@ -103,7 +103,16 @@ The Blue Hour layout was checked at 1440 × 900, 768 × 1024, and 390 × 844. Th
 
 A clean export of `f7a1243` passed dependency installation, type checking, lint, migration validation, 188 unit and integration tests, and both Pages smoke checks on Linux ARM64 with Node 24. The locked dependency audit reported zero vulnerabilities. The workflow syntax check and a credential scan of all history reachable from that commit also passed.
 
-On macOS, Chromium and WebKit passed 288 checks from a separate clean export without private assets or environment files. The eight opt-in mascot checks passed separately with the private exports. The clean localhost Pages build played audio and opened all five lyric states. GitHub-hosted verification is still pending for the feature branch.
+A tracked-files export of `5a6febc` passed all 360 credential-free browser cases with Node 24. The full Chromium and WebKit matrix used widths of 1440, 768, 390, and 320 px. The 16 mascot cases skipped in that export all passed separately with the private exports. The exact revision also passed both local Pages smoke checks. The clean localhost Pages demo played audio and opened all five lyric states.
+
+## Release gates
+
+| Area | Evidence and remaining work |
+| --- | --- |
+| Local builder milestone | The guest demo, authorized local media, settings, timing, playlist fixtures, and the private mascot have automated coverage. The [Figma comparison](FIGMA_IMPLEMENTATION.md) records which exact frames and viewport sizes were checked. |
+| Protected preview | Real Clerk sign-in and Neon preference and override persistence were verified on the isolated preview. Live Spotify, YouTube, and Apple Music playlist access still needs configured development credentials and consent from an approved test account. |
+| Public feature branch | GitHub requires `verify` and `repo-security` for a squash PR with zero mandatory approvals. The feature branch is local pending authorization to publish its source and open a draft PR. GitHub-hosted checks for this branch remain pending. |
+| Deployment | This feature uses local verification. Confirm the legacy Worker's Git build triggers separately before a push or merge that could activate them. Current Worker read access is blocked. [Publication status](security/PUBLICATION_GO_NO_GO.md) |
 
 ## Accessibility verification
 

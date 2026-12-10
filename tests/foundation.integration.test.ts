@@ -1096,6 +1096,48 @@ describe("opt-in lyric lookup endpoint", () => {
     body: JSON.stringify({ title: "Title", artist: "Artist", album: "Album", durationMs: 5000 }),
   };
 
+
+  it("isolates production YouTube lyric lookup to the opted-in public import owner", async () => {
+    const origin = "https://chromo.example.test";
+    const bindings: Env = {
+      ...configured, APP_ENV: "production", APP_URL: origin, ALLOWED_ORIGINS: origin,
+      CLERK_PUBLISHABLE_KEY: configured.CLERK_PUBLISHABLE_KEY?.replace("pk_test_", "pk_live_"),
+      CLERK_SECRET_KEY: "sk_live_fixture", PLAYLIST_IMPORT_USER_ID: "user_alice", YOUTUBE_DATA_API_KEY: "A".repeat(39),
+      ENABLE_PUBLIC_YOUTUBE_IMPORT: "true", ENABLE_UNISON_LOOKUP: "true",
+    };
+    const lookupLyrics = vi.fn<NonNullable<ApiServices["lookupLyrics"]>>().mockResolvedValue({ kind: "no_match" });
+    const lookupUnison = vi.fn<NonNullable<ApiServices["lookupUnison"]>>();
+    const deps = { ...services, lookupLyrics, lookupUnison };
+    const recording = { title: "drop dead", artist: "Olivia Rodrigo",
+      album: "you seem pretty sad for a girl so in love", durationMs: 225_000 };
+    function capability(owner: string, config: Env) {
+      return handleApi(new Request(`${origin}/api/lyrics/capabilities?source=youtube`, {
+        headers: { authorization: `Bearer ${token(owner, { azp: origin })}` },
+      }), config, deps);
+    }
+    function lookup(path: string, owner: string, config: Env, input: object = recording) {
+      return handleApi(new Request(origin + path, {
+        method: "POST", headers: { authorization: `Bearer ${token(owner, { azp: origin })}`, "content-type": "application/json" },
+        body: JSON.stringify(input),
+      }), config, deps);
+    }
+    const path = "/api/lyrics/lookup?source=youtube";
+    const enabled = { ...bindings, ENABLE_PUBLIC_YOUTUBE_LYRIC_SYNC: "true" };
+    expect(await (await capability("user_alice", bindings)).json()).toEqual({ lrclib: false, unison: false });
+    expect(await (await capability("user_bob", enabled)).json()).toEqual({ lrclib: false, unison: false });
+    expect(await (await capability("user_alice", enabled)).json()).toEqual({ lrclib: true, unison: false });
+    expect((await lookup(path, "user_alice", enabled, { ...recording, album: undefined })).status).toBe(400);
+    expect((await lookup(path, "user_alice", bindings)).status).toBe(503);
+    expect((await lookup(path, "user_alice", { ...enabled, ENABLE_PUBLIC_YOUTUBE_IMPORT: undefined })).status).toBe(503);
+    expect((await lookup(path, "user_bob", enabled)).status).toBe(403);
+    expect((await lookup("/api/lyrics/lookup", "user_alice", enabled)).status).toBe(503);
+    expect((await lookup("/api/lyrics/unison?source=youtube", "user_alice", enabled)).status).toBe(503);
+    expect(lookupLyrics).not.toHaveBeenCalled();
+    expect(lookupUnison).not.toHaveBeenCalled();
+    expect((await lookup(path, "user_alice", enabled)).status).toBe(200);
+    expect(lookupLyrics).toHaveBeenCalledExactlyOnceWith(recording, expect.any(AbortSignal));
+  });
+
   it("allows only a configured Clerk identity and forwards provider retry status", async () => {
     const lookupLyrics = vi.fn<NonNullable<ApiServices["lookupLyrics"]>>(() =>
       Promise.resolve({ kind: "rate_limited", retryAfterSeconds: 8 }));

@@ -31,6 +31,7 @@ export interface Env {
   SPOTIFY_CLIENT_ID?: string;
   LYRIC_LOOKUP_USER_ID?: string;
   ENABLE_LRCLIB_LOOKUP?: string;
+  ENABLE_PUBLIC_YOUTUBE_LYRIC_SYNC?: string;
   ENABLE_UNISON_LOOKUP?: string;
 }
 
@@ -162,6 +163,12 @@ export function parsePlaylistImportEnv(env: Env) {
     allowAppleLibrary: previewOrLocal && env.ENABLE_APPLE_MUSIC_LIBRARY_IMPORT === "true",
     spotifyClientId: previewOrLocal && spotify.success ? spotify.data : undefined,
   };
+}
+
+export function youtubeLyricLookupOwner(env: Env) {
+  if (env.ENABLE_PUBLIC_YOUTUBE_LYRIC_SYNC !== "true") return undefined;
+  const imports = parsePlaylistImportEnv(env);
+  return imports?.youtubeKey ? imports.owner : undefined;
 }
 
 export function lyricLookupOwner(env: Env, provider: "lrclib" | "unison" = "lrclib") {

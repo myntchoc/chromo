@@ -1,6 +1,8 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { defaultPreferences, type Preferences } from "../../shared/contracts";
 import { maxLivePlaylistEntries, maxPlaylistExportBytes, type PlaylistCapabilities, type PlaylistContinuation, type PlaylistImportResult, type PlaylistLink, parsePlaylistExport, parsePlaylistLink, playlistCapabilities, playlistEntryUrl, playlistImportResult, playlistLimitHeader, playlistOriginUrl, playlistStatusHeader, type SpotifyGrant } from "../../shared/playlists";
+import { lyricLookupRequest } from "../../shared/lyric-lookup";
+import { YouTubePlayer, type YouTubePlayback } from "./YouTubePlayer";
 import { readSessionToken } from "../session-token";
 import { Cover, localAsset, MascotStatus } from "../visualizer/Artwork";
 import { albumLabels, demoDuration, demoTracks } from "../visualizer/demo";
@@ -689,7 +691,7 @@ function LibraryLyricStatus({ track, options = {}, preferences }: {
 
 export function PlaylistLibrary({
   navigate, imported, clearImport, localPlayback, attachmentPath, getToken, sessionId, onRefresh,
-  preferences = defaultPreferences, songOptions = {}, localRecordings, removeLocalRecording,
+  preferences = defaultPreferences, sourceSettingsReady, songOptions = {}, localRecordings, removeLocalRecording,
 }: {
   navigate: Navigate;
   imported: ImportedLibrary | null;
@@ -698,6 +700,7 @@ export function PlaylistLibrary({
   localRecordings: readonly LocalTrack[];
   removeLocalRecording: (id: string) => void;
   preferences?: Preferences;
+  sourceSettingsReady: boolean;
   songOptions?: Readonly<Record<string, SourceOptions>>;
   attachmentPath?: (position: number) => string;
   getToken?: ReadToken;
@@ -712,7 +715,7 @@ export function PlaylistLibrary({
   const [readingCount, setReadingCount] = useState(0);
   const [appleMusic, setAppleMusic] = useState<MusicKitInstance>();
   const [requestYoutubeCode, setRequestYoutubeCode] = useState<RequestYoutubeCode>();
-  const [youtubePlayback, setYoutubePlayback] = useState<{ id: string; title: string; sourceUrl: string }>();
+  const [youtubePlayback, setYoutubePlayback] = useState<YouTubePlayback>();
   const youtubePlayer = useRef<HTMLDialogElement>(null);
   const youtubePlayerTrigger = useRef<HTMLButtonElement>(null);
   const pending = useRef<AbortController | null>(null);
@@ -738,6 +741,9 @@ export function PlaylistLibrary({
   const isSpotify = playlist?.origin?.provider === "spotify";
   const isAppleLibrary = refreshOrigin?.provider === "apple" && refreshOrigin.id.startsWith("p.");
   const isYoutubeAuthorized = refreshOrigin?.provider === "youtube" && imported?.youtubeAuthorized;
+  // YouTube Music album collections can have either a plain title or an "Album - " prefix.
+  const youtubeAlbum = refreshOrigin?.provider === "youtube" && /^OLAK5uy_[\w-]{33}$/.test(refreshOrigin.id)
+    ? playlist?.title.replace(/^Album - /, "") : undefined;
   const paginate = imported?.via === "service";
   const pageSize = 20;
   const from = paginate ? trackPage * pageSize : 0;
@@ -895,7 +901,15 @@ export function PlaylistLibrary({
               {youtube?.embedAllowed === true && youtube.broadcast !== "upcoming" && <button type="button"
                 aria-haspopup="dialog" onClick={(event) => {
                   youtubePlayerTrigger.current = event.currentTarget;
-                  setYoutubePlayback({ id: item.id, title: item.title, sourceUrl });
+                  const recording = refreshOrigin?.provider === "youtube" && !isYoutubeAuthorized && !youtube.broadcast ?
+                    lyricLookupRequest.safeParse({
+                      title: item.title,
+                      artist: item.artist ?? item.channel?.match(/^(.+) - Topic$/)?.[1],
+                      album: item.album ?? youtubeAlbum,
+                      durationMs: item.durationMs,
+                    }) : undefined;
+                  setYoutubePlayback({ id: item.id, title: item.title, sourceUrl,
+                    recording: recording?.success ? recording.data : undefined });
                   youtubePlayer.current?.showModal();
                 }}>Open YouTube player</button>}
               <a href={sourceUrl} target="_blank" rel="noreferrer"
@@ -934,16 +948,8 @@ export function PlaylistLibrary({
         <h2 id="studio-youtube-heading">YouTube player</h2>
         <button type="button" onClick={() => youtubePlayer.current?.close()}>Close</button>
       </header>
-      {youtubePlayback && <>
-        <iframe title={youtubePlayback.title} src={`https://www.youtube-nocookie.com/embed/${youtubePlayback.id}`}
-          referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />
-        <p>YouTube handles playback. Lyric sync is unavailable in this player.</p>
-        <div className="studio-actions">
-          <a href={youtubePlayback.sourceUrl} target="_blank" rel="noreferrer">Open on YouTube (new tab)</a>
-          <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube terms</a>
-          <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google privacy policy</a>
-        </div>
-      </>}
+      {youtubePlayback && <YouTubePlayer key={youtubePlayback.id} playback={youtubePlayback} getToken={getToken}
+        preferences={preferences} sourceSettingsReady={sourceSettingsReady} />}
     </dialog>
   </main>;
 }

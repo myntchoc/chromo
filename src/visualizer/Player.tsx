@@ -17,8 +17,9 @@ import { type EmbeddedMediaReader, useEmbeddedMedia } from "./embedded-media";
 import { type RecordingChoices, SourcePanel, type SourceView, tierLabels } from "./SourcePanel";
 import { type ChangeSourceOptions, type SongOptions, sourceOffset } from "./source-options";
 import { usePlayerFullscreen } from "./fullscreen";
-import { lyricLaneLabels, LyricStage } from "./LyricStage";
-import { lyricLanguage, needsReadingFont, needsReadingFontForText } from "./lyric-layout";
+import { LyricStage } from "./LyricStage";
+import { LyricTranscript } from "./LyricTranscript";
+import { lyricLanguage, needsReadingFont } from "./lyric-layout";
 import { useLocalArtwork } from "./local-artwork";
 import { formatTime } from "./media-time";
 import type { PlaybackTrack } from "./playback";
@@ -26,7 +27,7 @@ import { resolvePlaybackSources } from "./playback-sources";
 import { type LyricAccess, useRemoteLyrics } from "./remote-lyrics";
 import { atLyricBoundary, type LyricCandidate, playbackLyrics } from "./sources";
 import type { UnisonCache } from "./unison-cache";
-import { type LyricLine, lineText, lyricLaneKey, type Lyrics, lyricsTier, type TextLyricLine, vocalLinesByLane } from "../../shared/lyric-timeline";
+import { type LyricLine, lineText, type Lyrics, lyricsTier, type TextLyricLine } from "../../shared/lyric-timeline";
 import "./player.css";
 import "./fullscreen.css";
 
@@ -191,25 +192,8 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
     }),
   };
   const cover = (artwork || track.kind === "demo") && <Cover theme={track.theme} preview={artwork?.preview} />;
-  const transcript = useMemo(() => {
-    if (lyrics.kind !== "timed") return false;
-    const foreground = vocalLinesByLane(lyrics.lines).flatMap(([line]) => line && line.lane?.kind !== "background" ? [line] : []);
-    const partLabel = lyricFormat === "lyricsfile" ? "Part" : "Voice";
-    const vocalLabels = new Map(foreground.length > 1 ? foreground.map((line, index) => [lyricLaneKey(line), `${partLabel} ${index + 1}`]) : []);
-    return <details className="demo-transcript">
-      <summary>Read lyrics</summary>
-      {[...(lyrics.untimedTranscript ?? lyrics.lines), ...(lyrics.untimedAnnotations ?? [])].map((line) => {
-        const kind = line.lane?.kind;
-        const label = kind && kind !== "vocal" ? lyricLaneLabels[kind] : vocalLabels.get(lyricLaneKey(line));
-        const text = "kind" in line ? lineText(line) : line.text;
-        return <p key={line.id} dir="auto" lang={lyricLanguage(text, line.language)}
-          data-lyric-font={preferences.preferReadingFont || needsReadingFontForText(text) ? "reading" : undefined}>
-          {label && <small className="lyric-lane-label" dir="ltr" lang="en">{label}</small>}
-          {text}
-        </p>;
-      })}
-    </details>;
-  }, [lyrics, lyricFormat, preferences.preferReadingFont]);
+  const transcript = lyrics.kind === "timed" && <LyricTranscript lyrics={lyrics} readingFont={preferences.preferReadingFont}
+    partLabel={lyricFormat === "lyricsfile" ? "Part" : "Voice"} />;
   const unisonCredit = selected?.credit;
   const credit = unisonCredit ? <>
     <a href={`https://unison.betterlyrics.org/song/${unisonCredit.videoId}`}>Lyrics from Unison</a>

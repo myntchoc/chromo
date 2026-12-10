@@ -32,7 +32,8 @@ const retryAt: Record<OnlineLyricProvider, number> = { lrclib: 0, unison: 0 };
 const lookupBudgetMs = 9_000;
 const unconfiguredLookup = z.object({ error: z.object({ code: z.literal("provider_not_configured") }) });
 
-export function useLyricAccess(getToken?: () => Promise<string | null>): LyricAccess {
+export function useLyricAccess(getToken?: () => Promise<string | null>, source?: "youtube"): LyricAccess {
+  const path = source === "youtube" ? "/api/lyrics/capabilities?source=youtube" : "/api/lyrics/capabilities";
   const [access, setAccess] = useState<LyricAccess>("checking");
   useEffect(() => {
     setAccess("checking");
@@ -43,7 +44,7 @@ export function useLyricAccess(getToken?: () => Promise<string | null>): LyricAc
       const token = await readSessionToken(readToken, signal);
       signal.throwIfAborted();
       if (!token) return "unknown";
-      const response = await fetch("/api/lyrics/capabilities", {
+      const response = await fetch(path, {
         headers: { authorization: `Bearer ${token}` }, credentials: "same-origin", redirect: "error", signal,
       });
       return response.ok ? lyricCapabilities.parse(await response.json()) : "unknown";
@@ -54,7 +55,7 @@ export function useLyricAccess(getToken?: () => Promise<string | null>): LyricAc
       if (!controller.signal.aborted) setAccess("unknown");
     });
     return () => controller.abort();
-  }, [getToken]);
+  }, [getToken, path]);
   return getToken ? access : "unknown";
 }
 

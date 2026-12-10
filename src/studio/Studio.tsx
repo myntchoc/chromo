@@ -286,7 +286,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
             setLocalRecordings((current) => current.filter((recording) => recording.id !== id));
             songs.discard(id);
           }}
-          preferences={preferences} songOptions={songs.options}
+          preferences={preferences} sourceSettingsReady={settings.ready} songOptions={songs.options}
           clearImport={() => {
             for (const recording of paired) songs.discard(recording.id);
             setLibrary(null);

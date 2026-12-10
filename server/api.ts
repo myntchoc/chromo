@@ -7,7 +7,7 @@ import { importApplePlaylist } from "./apple-playlists";
 import { authenticate } from "./auth";
 import { neonRepository, type Repository, type SavedPreferences } from "./db/repository";
 import { resendTestMailer, type TestMailer } from "./email";
-import { appleMusicWebToken, type AuthEnv, type Env, type MailEnv, lyricLookupOwner, parseAuthEnv, parseDatabaseEnv, parseMailEnv, parsePlaylistImportEnv } from "./env";
+import { appleMusicWebToken, type AuthEnv, type Env, type MailEnv, lyricLookupOwner, youtubeLyricLookupOwner, parseAuthEnv, parseDatabaseEnv, parseMailEnv, parsePlaylistImportEnv } from "./env";
 import { lookupLrclib } from "./lrclib";
 import { readBoundedJson } from "./read-json";
 import { consumePlaylistCursor, savePlaylistCursor } from "./playlist-import-cursor";
@@ -208,15 +208,17 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
     }
 
     if (path === "/api/lyrics/capabilities") {
+      const youtube = url.searchParams.get("source") === "youtube";
       return json({
-        lrclib: lyricLookupOwner(env, "lrclib") === owner,
-        unison: lyricLookupOwner(env, "unison") === owner,
+        lrclib: (youtube ? youtubeLyricLookupOwner(env) : lyricLookupOwner(env, "lrclib")) === owner,
+        unison: !youtube && lyricLookupOwner(env, "unison") === owner,
       } satisfies LyricCapabilities);
     }
 
     if (path === "/api/lyrics/lookup" || path === "/api/lyrics/unison") {
       const unison = path === "/api/lyrics/unison";
-      const allowedOwner = lyricLookupOwner(env, unison ? "unison" : "lrclib");
+      const youtube = !unison && url.searchParams.get("source") === "youtube";
+      const allowedOwner = youtube ? youtubeLyricLookupOwner(env) : lyricLookupOwner(env, unison ? "unison" : "lrclib");
       if (!allowedOwner) return error(503, "provider_not_configured");
       if (owner !== allowedOwner) return error(403, "forbidden");
       const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();

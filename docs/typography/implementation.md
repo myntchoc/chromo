@@ -26,8 +26,8 @@ rights-cleared font specimens and original synthetic covers for recognition test
 | Phase | Status | Components and verification |
 | --- | --- | --- |
 | 1. Catalog and licensing | Complete with documented limitations | `typography/catalog.py`, starter source adapter, catalog publisher and delivery API. Ingested and published 21 pinned fonts to isolated PostgreSQL. Outer worker deployment and integration gates remain separate. |
-| 2. Detection and retrieval | Blocked | `typography/recognize.py` detects real title regions and rejects uncertain matches. V3 indexed retrieval was 14/15, short of 95%. A broader independently rights-cleared corpus and evaluation of generalization across scripts, perspective and stylization remain open. |
-| 3. Reranking | Complete with documented limitations | Same-text overlap and nine or fewer variable-axis specimens per candidate. V3 controlled top-five after reranking was 15/15. No broad independent evaluation of transforms, typography scripts, or variable axes. |
+| 2. Detection and retrieval | Blocked | `typography/recognize.py` detects real title regions and rejects uncertain matches. V5 indexed retrieval was 15/15 on the original evaluation and 38/40 on fresh synthetic labels. A broader independently rights-cleared corpus and evaluation of generalization across scripts, perspective and stylization remain open. |
+| 3. Reranking | Complete with documented limitations | Same-text overlap and nine or fewer variable-axis specimens per candidate. V5 controlled top-five after reranking was 15/15 on original labels and 39/40 on fresh labels. No broad independent evaluation of transforms, typography scripts, or variable axes. |
 | 4. Procedural typography | Blocked | `TypographyTitle.tsx`, `typography.css`, the existing palette and lyric stage produce procedural lighting, texture, sizing, alignment and motion effects. Synthetic screen captures are available. Discovery rights and human fidelity rubric remain open. |
 | 5. Profiles and jobs | Complete with documented limitations | Migrations `0005` and `0006`, Pages routes, isolated worker, alias and profile tests, deduplication and lease recovery. A local run persisted a resolved profile. Hosted migration, operating budgets and cache latency at load remain unmeasured. |
 | 6. Shaping | Blocked | Browser shaping, system and on-demand catalog fallback plus phrase-level complex-script protection. Eleven script samples ran in the player. The Arabic fixture retained one shaped line across a timed split. Complete glyph and shaping evidence across all requested scripts, browser hosts and language subsets remains open. |
@@ -215,3 +215,30 @@ subset to cover the full-font retry deadline. Chromium also checks that all
 glyphs in the mixed-script phrases come from the selected downloadable face. The percentages
 apply to these published renditions. Corpus-wide hit rate, Korean payloads and
 production font delivery remain unmeasured.
+
+
+## OCR frame rules and fresh labels
+
+V5 excludes an outer OCR token that resembles a narrow vertical rule and
+extends past both edges of the text band. This preserves internal punctuation
+and keeps the matched specimen and bounds focused on the title. In the
+original benchmark, OCR had read the frame around Bungee's lettering as
+pipes. Removing the rule tokens resolved the remaining top-five miss without
+changing the match or ambiguity thresholds.
+
+| Evaluation | Indexed top-five retrieval | Indexed top-five after reranking | Accepted match precision | Unknown or blank rejection |
+| --- | ---: | ---: | ---: | ---: |
+| Original V4 | 14/15 | 15/15 | 13/13 | 9/9 |
+| Original V5 | 15/15 | 15/15 | 14/14 | 9/9 |
+| Fresh labels V4 | 38/40 | 39/40 | 34/34 | 24/24 |
+| Fresh labels V5 | 38/40 | 39/40 | 34/34 | 24/24 |
+
+Run the fresh evaluation with `python typography/evaluate.py /path/to/catalog
+/path/to/review --fresh-labels`. Eight previously unused titles include
+mixed case, different widths and changing placement. They reuse the prior
+font families and illustration motifs. The Bungee `HARBOR BELLS` fixture is
+an overlap stress case because the centered lettering reaches the drawn side
+rule. It remains in the evaluation and missed initial top-five retrieval.
+The other fresh retrieval miss was a low-confidence Bungee line with an
+inserted OCR word space. The seven transformed fixtures also retained their
+expected outcomes in V5.

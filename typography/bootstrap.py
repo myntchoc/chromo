@@ -46,6 +46,9 @@ if __name__ == "__main__":
     arguments = parser.parse_args()
     output = arguments.output.resolve()
     entries = json.loads(Path(__file__).with_name("google-fonts.json").read_text())
+    subsets = json.loads(Path(__file__).with_name("cldr-subsets.json").read_text())
     for entry in entries:
+        if entry["id"] in subsets:
+            entry["subset"] = subsets[entry["id"]]
         fetch_locked(entry, output)
     write_atomic(output / "manifest.json", canonical(entries))

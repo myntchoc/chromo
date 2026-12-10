@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   type AlbumTypographyProfile, type ReleaseReference, type RenderingFont,
   type TypographyDirection, type TypographyOverride, type TypographyRole,
-  fontCovers, neutralDirection, profileResponse, renderingFont, typographyOverride,
+  fontCovers, neutralDirection, preferredFontHash, profileResponse, renderingFont, typographyOverride,
 } from "../../shared/typography";
 import { lineText, type Lyrics } from "../../shared/lyric-timeline";
 import { readSessionToken } from "../session-token";
@@ -73,8 +73,8 @@ export function useTypographyProfile(reference: ReleaseReference | undefined) {
   return key && loaded?.key === key ? loaded.value : undefined;
 }
 
-function retainFont(font: RenderingFont) {
-  const cached = faces.get(font.hash);
+function retainFont(font: RenderingFont, hash: string) {
+  const cached = faces.get(hash);
   if (cached) {
     cached.users += 1;
     return cached;
@@ -82,12 +82,12 @@ function retainFont(font: RenderingFont) {
   const pending = {
     users: 1,
     promise: (async () => {
-      const response = await fetch(typographyAsset(font.hash), { redirect: "error", signal: AbortSignal.timeout(7_000) });
+      const response = await fetch(typographyAsset(hash), { redirect: "error", signal: AbortSignal.timeout(7_000) });
       if (!response.ok || response.headers.get("content-type") !== "font/woff2") throw new Error("Font delivery unavailable");
       const bytes = await response.arrayBuffer();
-      if (bytes.byteLength > 8 * 1024 * 1024 || await hashBytes(bytes) !== font.hash) throw new Error("Font integrity mismatch");
+      if (bytes.byteLength > 8 * 1024 * 1024 || await hashBytes(bytes) !== hash) throw new Error("Font integrity mismatch");
       const axis = font.axes.find(({ tag }) => tag === "wght");
-      const face = await new FontFace(`Chromo-${font.hash}`, bytes, {
+      const face = await new FontFace(`Chromo-${hash}`, bytes, {
         weight: axis ? `${axis.min} ${axis.max}` : String(font.weight),
         style: font.italic ? "italic" : "normal",
       }).load();
@@ -95,7 +95,7 @@ function retainFont(font: RenderingFont) {
       return face;
     })(),
   };
-  faces.set(font.hash, pending);
+  faces.set(hash, pending);
   return pending;
 }
 
@@ -108,27 +108,38 @@ function releaseFont(hash: string, entry: NonNullable<ReturnType<typeof faces.ge
   }, 30_000);
 }
 
+function loadPreferredFont(font: RenderingFont, hash: string, releases: (() => void)[], signal: AbortSignal) {
+  function load(rendition: string) {
+    signal.throwIfAborted();
+    const entry = retainFont(font, rendition);
+    releases.push(() => releaseFont(rendition, entry));
+    return entry.promise;
+  }
+  const preferred = load(hash);
+  return hash === font.hash ? preferred : preferred.catch(() => load(font.hash));
+}
+
 export function useTypographyFont(font: RenderingFont | undefined, text: string) {
   const eligible = font && fontCovers(font, text.normalize("NFC")) ? font : undefined;
+  const hash = eligible ? preferredFontHash(eligible, text) : undefined;
   const [loaded, setLoaded] = useState<{ hash: string; family?: string }>();
   useEffect(() => {
-    if (!eligible) return;
-    let current = true;
-    const entry = retainFont(eligible);
-    void entry.promise.then((face) => {
-      if (current) setLoaded({ hash: eligible.hash, family: face.family });
+    if (!eligible || !hash) return;
+    const controller = new AbortController();
+    const releases: (() => void)[] = [];
+    void loadPreferredFont(eligible, hash, releases, controller.signal).then((face) => {
+      if (!controller.signal.aborted) setLoaded({ hash, family: face.family });
     }, () => {
-      if (current) setLoaded({ hash: eligible.hash });
+      if (!controller.signal.aborted) setLoaded({ hash });
     });
     return () => {
-      current = false;
-      // Keep the face through the next lyric handoff and rapid track reactivation.
-      releaseFont(eligible.hash, entry);
+      controller.abort();
+      for (const release of releases) release();
     };
-  }, [eligible]);
+  }, [eligible, hash]);
   return {
-    family: eligible && loaded?.hash === eligible.hash ? loaded.family : undefined,
-    failed: Boolean(font && (!eligible || (loaded?.hash === eligible.hash && !loaded.family))),
+    family: eligible && loaded?.hash === hash ? loaded?.family : undefined,
+    failed: Boolean(font && (!eligible || (loaded?.hash === hash && loaded && !loaded.family))),
   };
 }
 
@@ -275,9 +286,12 @@ export function useCatalogReadingFonts(samples: readonly { text: string; languag
   useEffect(() => {
     const needed = new Map<ScriptFont, Set<string>>();
     const add = (id: ScriptFont, text: string) => {
+      const pattern = additionalScriptFonts[id];
+      if (!pattern.test(text)) return;
       const requested = needed.get(id) ?? new Set<string>();
-      for (const char of text) if (additionalScriptFonts[id].test(char)) requested.add(char);
-      if (requested.size) needed.set(id, requested);
+      for (const char of text) if (pattern.test(char)) requested.add(char);
+      for (const selector of text.match(/\p{Variation_Selector}/gu) ?? []) requested.add(selector);
+      needed.set(id, requested);
     };
     for (const { text, language } of samples) {
       add("notosanshebrew.regular", text);
@@ -297,10 +311,10 @@ export function useCatalogReadingFonts(samples: readonly { text: string; languag
     void Promise.all(Array.from(needed, async ([id, glyphs]) => {
       try {
         const asset = fontPayload.parse(await typographyJson(`font?id=${id}`, signal)).font;
-        if (controller.signal.aborted || !fontCovers(asset, Array.from(glyphs).join(""))) return;
-        const entry = retainFont(asset);
-        releases.push(() => releaseFont(asset.hash, entry));
-        return { id, name: (await entry.promise).family };
+        const text = Array.from(glyphs).join("");
+        if (signal.aborted || !fontCovers(asset, text)) return;
+        const face = await loadPreferredFont(asset, preferredFontHash(asset, text), releases, signal);
+        return { id, name: face.family };
       } catch { return; }
     })).then((results) => {
       if (!controller.signal.aborted) setLoaded(results.filter((result) => result !== undefined));

@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from fontTools import unicodedata
+from fontTools import subset, unicodedata
 from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageFont
 
@@ -84,6 +84,15 @@ def validate_source(entry):
     elif not all(isinstance(entry.get(key), str) and 0 < len(entry[key]) <= 150 for key in ("family", "variant")):
         raise ValueError("An identification-only entry requires family and variant metadata")
 
+    selection = entry.get("subset")
+    if selection is not None:
+        if not entry["web"] or entry["license"] != "OFL-1.1":
+            raise ValueError("Subsetting requires explicit web delivery for a reviewed OFL font")
+        if (not isinstance(selection, dict) or
+                not re.fullmatch(r"Chromo [A-Za-z0-9 ]{2,32}", str(selection.get("family"))) or
+                not isinstance(selection.get("characters"), str) or not 0 < len(selection["characters"]) <= 15000):
+            raise ValueError("Subset requires an approved character inventory and a distinct Chromo family")
+
 
 def ranges(codepoints):
     result = []
@@ -128,6 +137,50 @@ def parsed_font(data):
     if any(right > start for (_, right), (start, _) in zip(ordered, ordered[1:])):
         raise ValueError("Font tables overlap")
     return TTFont(io.BytesIO(data), checkChecksums=2, recalcTimestamp=False)
+
+
+def encode_delivery(font, out):
+    font.flavor = "woff2"
+    output = io.BytesIO()
+    font.save(output)
+    encoded = output.getvalue()
+    checksum = digest(encoded)
+    filename = checksum + ".woff2"
+    path = out / "delivery" / filename
+    if not path.exists() or digest(path.read_bytes()) != checksum:
+        write_atomic(path, encoded)
+    return {"sha256": checksum, "file": filename, "bytes": len(encoded)}
+
+
+def compile_subset(font, selection, cache, out):
+    if "CFF " in font:
+        raise ValueError("Subset delivery requires a TrueType or CFF2 source")
+    if cache.exists():
+        asset = json.loads(cache.read_bytes())
+        existing = out / "delivery" / asset["file"]
+        if existing.is_file() and digest(existing.read_bytes()) == asset["sha256"]:
+            return asset
+    options = subset.Options(layout_features=["*"], name_IDs=["*"], name_languages=["*"], name_legacy=True)
+    subsetter = subset.Subsetter(options=options)
+    subsetter.populate(text=selection["characters"])
+    subsetter.subset(font)
+    coverage = ranges(font.getBestCmap())
+    if not coverage:
+        raise ValueError("Subset has no supported glyphs")
+    family = selection["family"]
+    postscript = family.replace(" ", "")
+    names = font["name"]
+    replacements = {1: family, 3: postscript, 4: family, 6: postscript, 16: family, 18: family,
+                    20: postscript, 21: family, 25: postscript}
+    for name in names.names:
+        if name.nameID in replacements:
+            name.string = replacements[name.nameID]
+    if "fvar" in font:
+        for instance in font["fvar"].instances:
+            instance.postscriptNameID = 0xFFFF
+    result = {**encode_delivery(font, out), "coverage": coverage, "family": family}
+    write_atomic(cache, canonical(result))
+    return result
 
 
 def compile_font(entry, data, out):
@@ -178,19 +231,17 @@ def compile_font(entry, data, out):
                 path = out / "delivery" / asset["file"]
                 if path.is_file() and digest(path.read_bytes()) == asset["sha256"]:
                     information["delivery"] = asset
-                    return information
-            font.flavor = "woff2"
-            output = io.BytesIO()
-            font.save(output)
-            encoded = output.getvalue()
-            checksum = digest(encoded)
-            filename = checksum + ".woff2"
-            path = out / "delivery" / filename
-            if not path.exists() or digest(path.read_bytes()) != checksum:
-                write_atomic(path, encoded)
-            asset = {"sha256": checksum, "file": filename, "bytes": len(encoded)}
-            write_atomic(cached, canonical(asset))
-            information["delivery"] = asset
+            if information["delivery"] is None:
+                asset = encode_delivery(font, out)
+                write_atomic(cached, canonical(asset))
+                information["delivery"] = asset
+            selection = entry.get("subset")
+            if selection:
+                key = digest(canonical([1, entry["sha256"], selection]))
+                cache = out / "private" / (key + ".subset.json")
+                compact = compile_subset(font, selection, cache, out)
+                if compact["bytes"] < information["delivery"]["bytes"]:
+                    information["subset"] = compact
         return information
 
 

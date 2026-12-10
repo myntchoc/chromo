@@ -189,3 +189,26 @@ projection, and a rotated artist name was discarded when no title was found.
 The fixes measure connected components, preserve separate artist evidence,
 and apply the OCR timeout policy at the point each retry starts. The
 connected-ink thresholds still need a separate, more varied calibration set.
+
+## Chinese font delivery
+
+The catalog can now publish an optional web subset of an explicitly approved
+OFL face. The subset preserves OpenType layout features, variable weight, license
+and copyright metadata, and uses a distinct family name. The browser selects the
+subset only when its character map covers the required text. An uncovered
+character, variation selector or failed subset load uses the full face. This
+adds no database migration.
+
+| Reading face | Full WOFF2 | Common-character WOFF2 | Reduction |
+| --- | ---: | ---: | ---: |
+| Simplified Chinese | 7,781,144 bytes | 591,020 bytes | 92.4% |
+| Traditional Chinese | 5,424,168 bytes | 649,200 bytes | 88.0% |
+
+The [Chromium verification script](../../scripts/typography-subsets.ts) checks
+six cases against the actual player and the catalog in isolated PostgreSQL.
+For each locale it confirms the smaller transfer on covered lyrics, the full
+transfer for a glyph outside the subset, and the full transfer after a
+simulated subset outage. Chromium's font inspection confirmed all glyphs in
+the six phrases came from the selected downloadable face. The percentages
+apply to these published renditions. Corpus-wide hit rate, Korean payloads and
+production font delivery remain unmeasured.

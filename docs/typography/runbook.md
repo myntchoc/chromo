@@ -39,6 +39,14 @@ publishing. Only run these commands against the selected isolated environment.
   `family` and `variant` instead. Operator review must confirm the license
   text and permission to deliver a converted file, including any reserved
   family names. The converter changes the container and retains shaping tables.
+- The bootstrap opts two OFL Chinese reading faces into compact character sets.
+  The character inventories come from the main exemplars of [CLDR 48.1](https://github.com/unicode-org/cldr/tree/225136a3bd3eff573f3d64c8fa25d6f9afa974ad/common/main) (`zh` and `zh_Hant`).
+  Keep the [Unicode data license](../../typography/cldr-license.txt) with the
+  inventories. Subsets preserve font copyright and license metadata and use
+  distinct families. The publisher requires an active licensed parent face,
+  verifies the subset asset hash, and checks that the reported coverage belongs
+  to the parent. Full renditions remain available for other glyphs and if the
+  optimized download fails. No text is sent to the server to generate a subset.
 - Public assets have content-addressed keys. The active catalog controls
   delivery of the WOFF2 and its notice. Unpublished inputs and inference specimens
   remain in the private worker directory. Publish a replacement manifest to

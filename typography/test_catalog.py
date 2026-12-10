@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib import TTFont
 
 from catalog import ingest
 
@@ -61,6 +62,19 @@ class CatalogTest(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 ingest([dict(self.source, **change)], self.root, self.root / "out")
         self.assertFalse((self.root / "out" / "registry.json").exists())
+
+    def test_subset_requires_web_permission_and_keeps_its_own_coverage_and_family(self):
+        request = {"family": "Chromo Fixture", "characters": "A"}
+        with self.assertRaises(ValueError):
+            ingest([dict(self.source, web=False, subset=request)], self.root, self.root / "out")
+        entry = ingest([dict(self.source, subset=request)], self.root, self.root / "out")["fonts"]["fixture.regular"]
+        self.assertEqual(entry["coverage"], [[65, 66]])
+        asset = entry["subset"]
+        self.assertEqual(asset["coverage"], [[65, 65]])
+        self.assertNotEqual(asset["sha256"], entry["delivery"]["sha256"])
+        with TTFont(self.root / "out" / "delivery" / asset["file"]) as font:
+            self.assertEqual(font["name"].getDebugName(1), "Chromo Fixture")
+            self.assertEqual(set(font.getBestCmap()), {65})
 
     def test_metadata_only_entry_requires_no_font_bytes(self):
         entry = {key: value for key, value in self.source.items()

@@ -13,7 +13,7 @@ import {
 import { typographyRepository } from "../server/db/typography";
 import type { Env } from "../server/env";
 import { userId } from "../shared/contracts";
-import { type ReleaseEdition, profileResponse } from "../shared/typography";
+import { type ReleaseEdition, preferredFontHash, profileResponse, renderingFont } from "../shared/typography";
 
 const profileBody = z.object({ profile: profileResponse });
 const engine = new PGlite();
@@ -107,6 +107,27 @@ it("keeps restricted verified identification and font delivery independent", asy
   await db.update(typographyCatalog).set({ active: false }).where(eq(typographyCatalog.key, "open.regular"));
   expect(await request(`asset?hash=${asset}`)).toHaveProperty("status", 404);
   await db.update(typographyCatalog).set({ active: true }).where(eq(typographyCatalog.key, "open.regular"));
+});
+
+it("serves only active font subsets and selects them for covered text", async () => {
+  const compact = "2".repeat(64);
+  await db.insert(typographyAssets).values({ hash: compact, contentType: "font/woff2", bytesBase64: "d09GMg==" });
+  await db.update(typographyCatalog).set({
+    entry: sql`entry || ${JSON.stringify({ subset: { sha256: compact, coverage: [[65, 65]] } })}::jsonb`,
+  }).where(eq(typographyCatalog.key, "open.regular"));
+  try {
+    const body = await (await request("font?id=open.regular")).json();
+    const { font } = z.object({ font: renderingFont }).parse(body);
+    expect(preferredFontHash(font, "A")).toBe(compact);
+    expect(preferredFontHash(font, "AB")).toBe(asset);
+    expect(preferredFontHash(font, "A\ufe00")).toBe(asset);
+    expect(await request(`asset?hash=${compact}`)).toHaveProperty("status", 200);
+    await db.update(typographyCatalog).set({ active: false }).where(eq(typographyCatalog.key, "open.regular"));
+    expect(await request(`asset?hash=${compact}`)).toHaveProperty("status", 404);
+  } finally {
+    await db.update(typographyCatalog).set({ active: true, entry: sql`entry - 'subset'` })
+      .where(eq(typographyCatalog.key, "open.regular"));
+  }
 });
 
 it("uses authorized lettering only in its exact edition role and keeps conflicting claims visible", async () => {

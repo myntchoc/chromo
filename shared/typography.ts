@@ -30,12 +30,15 @@ export const neutralDirection: TypographyDirection = {
 
 export const axisTag = z.string().regex(/^[A-Za-z0-9 ]{4}$/);
 const axes = z.record(axisTag, z.number().min(-100000).max(100000));
+const unicodePoint = z.int().min(0).max(0x10ffff);
+export const fontCoverage = z.array(z.tuple([unicodePoint, unicodePoint])).max(25_000);
+export const fontSubset = z.object({ sha256: assetHash, coverage: fontCoverage });
 export const renderingFont = z.object({
   id: fontId, family: label, variant: label, hash: assetHash, notice: assetHash,
   classification: z.string().max(60),
   weight: z.number().int().min(1).max(1000), italic: z.boolean(),
   axes: z.array(z.object({ tag: axisTag, min: z.number(), default: z.number(), max: z.number() })).max(64),
-  coverage: z.array(z.tuple([z.int().min(0).max(0x10ffff), z.int().min(0).max(0x10ffff)])).max(25_000),
+  coverage: fontCoverage, subset: fontSubset.optional(),
   scripts: z.array(z.string().length(4)).max(180), languages: z.array(z.string().max(40)).max(180),
 });
 export type RenderingFont = z.infer<typeof renderingFont>;
@@ -115,10 +118,17 @@ export const feedbackRequest = z.object({
 }).strict();
 export type TypographyFeedback = z.infer<typeof feedbackRequest>;
 
-export function fontCovers(font: RenderingFont, text: string) {
+export function fontCovers(font: Pick<RenderingFont, "coverage">, text: string) {
   return Array.from(new Set(text)).every((char) => {
     if (/^\p{Default_Ignorable_Code_Point}$/u.test(char)) return true;
     const code = char.codePointAt(0) ?? 0;
     return font.coverage.some(([start, end]) => start <= code && code <= end);
   });
+}
+
+
+export function preferredFontHash(font: RenderingFont, text: string) {
+  // Keep the full face when the text requests a Unicode variation sequence.
+  if (font.subset && !/\p{Variation_Selector}/u.test(text) && fontCovers(font.subset, text)) return font.subset.sha256;
+  return font.hash;
 }

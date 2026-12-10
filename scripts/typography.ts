@@ -12,7 +12,7 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { drizzle as pgliteDrizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
-import { assetHash, edition, fontId, knowledgeClaim, letteringAsset, recognition, releaseReference, renderingFont } from "../shared/typography";
+import { assetHash, edition, fontId, fontSubset, knowledgeClaim, letteringAsset, recognition, releaseReference, renderingFont } from "../shared/typography";
 import { typographyAssets, typographyJobs } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
@@ -37,6 +37,9 @@ const operatorRelease = z.object({
     rendition: assetHash, web: z.literal(true),
   })).max(25).default([]),
 });
+const fontRendition = z.object({
+  sha256: assetHash, file: z.string().regex(/^[a-f0-9]{64}\.woff2$/), bytes: z.int().min(4).max(8 * 1024 * 1024),
+});
 const registry = z.object({
   schema: z.literal(1), version: assetHash,
   fonts: z.record(fontId, z.looseObject({
@@ -46,9 +49,8 @@ const registry = z.object({
       id: z.string(), web: z.boolean(), conversion: z.boolean(), analysis: z.boolean(),
       notice: z.string().regex(/^[a-f0-9]{64}\.txt$/).optional(),
     }),
-    delivery: z.object({
-      sha256: assetHash, file: z.string().regex(/^[a-f0-9]{64}\.woff2$/), bytes: z.int().min(4).max(8 * 1024 * 1024),
-    }).nullable(),
+    delivery: fontRendition.nullable(),
+    subset: fontSubset.extend({ ...fontRendition.shape, family: z.string().regex(/^Chromo [A-Za-z0-9 ]{2,32}$/) }).optional(),
   })),
 });
 
@@ -74,6 +76,14 @@ async function storeAsset(db: Db, hash: string, contentType: string, bytes: Buff
     .onConflictDoNothing();
 }
 
+async function storeFontRendition(db: Db, root: string, rendition: z.infer<typeof fontRendition>) {
+  const asset = await readLocal(root, rendition.file, 8 * 1024 * 1024);
+  if (asset.subarray(0, 4).toString() !== "wOF2" || asset.length !== rendition.bytes) {
+    throw new Error("Invalid WOFF2 payload");
+  }
+  await storeAsset(db, rendition.sha256, "font/woff2", asset);
+}
+
 async function publishCatalog(db: Db, folder: string) {
   const catalog = registry.parse(JSON.parse((await readLocal(folder, "registry.json", 48 * 1024 * 1024)).toString()));
   const rows = [];
@@ -81,21 +91,25 @@ async function publishCatalog(db: Db, folder: string) {
   for (const [id, entry] of Object.entries(catalog.fonts)) {
     let renderHash: string | null = null;
     let noticeHash: string | null = null;
+    if (entry.subset && (!entry.delivery || entry.license.id !== "OFL-1.1" || entry.subset.bytes >= entry.delivery.bytes)) {
+      throw new Error("Subset publication requires a smaller rendition of a reviewed OFL web font");
+    }
     if (entry.delivery) {
       if (!entry.license.web || !entry.license.conversion || !whitelist.has(entry.license.id) || !entry.license.notice) {
         throw new Error("Delivery requires a reviewed web grant and a notice");
       }
       renderHash = entry.delivery.sha256;
       noticeHash = entry.license.notice.slice(0, 64);
-      renderingFont.parse({ ...entry, id, hash: renderHash, notice: noticeHash });
-      const root = join(folder, "delivery");
-      const asset = await readLocal(root, entry.delivery.file, 8 * 1024 * 1024);
-      if (asset.subarray(0, 4).toString() !== "wOF2" || asset.length !== entry.delivery.bytes) {
-        throw new Error("Invalid WOFF2 payload");
+      const face = renderingFont.parse({ ...entry, id, hash: renderHash, notice: noticeHash });
+      if (face.subset?.coverage.some(([start, end]) => start > end ||
+          !face.coverage.some(([first, last]) => first <= start && end <= last))) {
+        throw new Error("Subset declares glyphs outside the reviewed full face");
       }
+      const root = join(folder, "delivery");
+      await storeFontRendition(db, root, entry.delivery);
+      if (entry.subset) await storeFontRendition(db, root, entry.subset);
       const notice = await readLocal(root, entry.license.notice, 96 * 1024);
       new TextDecoder("utf-8", { fatal: true }).decode(notice);
-      await storeAsset(db, renderHash, "font/woff2", asset);
       await storeAsset(db, noticeHash, "text/plain", notice);
     }
     rows.push({ key: id, entry, render_hash: renderHash, notice_hash: noticeHash });

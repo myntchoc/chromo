@@ -13,7 +13,7 @@ RUN npm ci --ignore-scripts
 COPY typography/requirements.txt ./typography/requirements.txt
 RUN python3 -m venv /opt/typography \
     && /opt/typography/bin/pip install --no-cache-dir --only-binary=:all: -r typography/requirements.txt
-COPY typography/*.py typography/google-fonts.json ./typography/
+COPY typography/*.py typography/google-fonts.json typography/cldr-subsets.json typography/cldr-license.txt ./typography/
 COPY scripts/typography.ts ./scripts/
 COPY server/env.ts ./server/
 COPY server/db/schema.ts server/db/typography.ts server/db/typography-job.ts ./server/db/

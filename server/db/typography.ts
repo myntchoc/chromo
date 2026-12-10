@@ -191,7 +191,8 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
 
     async asset(hash: string) {
       const [asset] = await db.select().from(typographyAssets).where(and(eq(typographyAssets.hash, hash),
-        sql`(exists (select 1 from ${typographyCatalog} where active and (render_hash = ${hash} or notice_hash = ${hash}))
+        sql`(exists (select 1 from ${typographyCatalog} where active and (render_hash = ${hash} or notice_hash = ${hash}
+          or (render_hash is not null and notice_hash is not null and entry->'subset'->>'sha256' = ${hash})))
           or exists (select 1 from ${typographyLettering} l
             join ${typographyEditions} e on e.key = l.edition_key where l.active and e.active and l.hash = ${hash}))`,
       ));

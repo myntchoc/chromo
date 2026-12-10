@@ -5,6 +5,8 @@
 typography/**
 !typography/*.py
 !typography/google-fonts.json
+!typography/cldr-subsets.json
+!typography/cldr-license.txt
 !typography/requirements.txt
 !scripts
 scripts/**

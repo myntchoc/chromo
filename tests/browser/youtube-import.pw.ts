@@ -5,14 +5,16 @@ import { youtubeReadScope } from "../../shared/playlists";
 test("only plays an eligible YouTube video in its visible native player", async ({ page, context }) => {
   const origin = "http://127.0.0.1:4188";
   const playlistId = "PLpublicFixture1234";
-  const eligible = { source: "youtube", id: "A1b2C3d4E5f", title: "Embeddable recording", availability: "listed", youtubeVideo: { embedAllowed: true } };
+  const eligible = { source: "youtube", id: "A1b2C3d4E5f", title: "Embeddable recording", channel: "Fixture artist - Topic",
+    durationMs: 225_000, availability: "listed", youtubeVideo: { embedAllowed: true } };
   const embed = `https://www.youtube-nocookie.com/embed/${eligible.id}`;
   let embedRequests = 0;
   await context.route(/^https?:/, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    if (url.href === embed) {
+    if (`${url.origin}${url.pathname}` === embed) {
       embedRequests += 1;
+      expect(url.search).toBe("");
       expect(await request.headerValue("referer")).toBe(`${origin}/`);
       return route.fulfill({ contentType: "text/html", body: "<button>Play video</button>" });
     }
@@ -21,7 +23,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
       return route.fulfill({ json: { spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false } });
     }
     if (url.pathname === "/api/playlists/import") return route.fulfill({ json: { completion: "complete", playlist: {
-      title: "Video test playlist", origin: { provider: "youtube", id: playlistId }, entries: [
+      title: "Album - Video test playlist", origin: { provider: "youtube", id: playlistId }, entries: [
         eligible,
         { ...eligible, id: "A1b2C3d4E5g", title: "Blocked recording", youtubeVideo: { embedAllowed: false } },
         { ...eligible, id: "A1b2C3d4E5h", title: "Unknown recording", youtubeVideo: {} },
@@ -131,7 +133,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
       json: { spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false },
     });
     if (url.pathname === "/api/playlists/import") return route.fulfill({ json: { completion: "complete", playlist: {
-      title: `Album - ${album}`, origin: { provider: "youtube", id: playlistId }, entries: [{
+      title: album, origin: { provider: "youtube", id: playlistId }, entries: [{
         source: "youtube", id: videoId, title: "drop dead", channel: "Olivia Rodrigo - Topic", durationMs: 225_000,
         availability: "listed", youtubeVideo: { embedAllowed: true },
       }],
@@ -238,7 +240,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
 
 test("public YouTube lookup stays hidden while loading an account's saved LRCLIB opt-out", async ({ page, context }) => {
   const origin = "http://127.0.0.1:4188";
-  const playlistId = "PLpublicFixture1234";
+  const playlistId = "OLAK5uy_lRMI-ecNLxZFTEbLvAGi3nYBOnR_RXP18";
   const videoId = "A1b2C3d4E5f";
   let releaseSettings = () => {};
   const pendingSettings = new Promise<void>((resolve) => { releaseSettings = resolve; });
@@ -258,7 +260,7 @@ test("public YouTube lookup stays hidden while loading an account's saved LRCLIB
       json: { spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false },
     });
     if (url.pathname === "/api/playlists/import") return route.fulfill({ json: { completion: "complete", playlist: {
-      title: "Album - Fixture album", origin: { provider: "youtube", id: playlistId }, entries: [{
+      title: "Album - Thing a Week Three", origin: { provider: "youtube", id: playlistId }, entries: [{
         source: "youtube", id: videoId, title: "Fixture recording", channel: "Fixture artist - Topic", durationMs: 225_000,
         availability: "listed", youtubeVideo: { embedAllowed: true },
       }],

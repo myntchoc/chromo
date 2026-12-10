@@ -741,6 +741,9 @@ export function PlaylistLibrary({
   const isSpotify = playlist?.origin?.provider === "spotify";
   const isAppleLibrary = refreshOrigin?.provider === "apple" && refreshOrigin.id.startsWith("p.");
   const isYoutubeAuthorized = refreshOrigin?.provider === "youtube" && imported?.youtubeAuthorized;
+  // YouTube Music album collections can have either a plain title or an "Album - " prefix.
+  const youtubeAlbum = refreshOrigin?.provider === "youtube" && /^OLAK5uy_[\w-]{33}$/.test(refreshOrigin.id)
+    ? playlist?.title.replace(/^Album - /, "") : undefined;
   const paginate = imported?.via === "service";
   const pageSize = 20;
   const from = paginate ? trackPage * pageSize : 0;
@@ -902,7 +905,7 @@ export function PlaylistLibrary({
                     lyricLookupRequest.safeParse({
                       title: item.title,
                       artist: item.artist ?? item.channel?.match(/^(.+) - Topic$/)?.[1],
-                      album: item.album ?? playlist?.title.match(/^Album - (.+)$/)?.[1],
+                      album: item.album ?? youtubeAlbum,
                       durationMs: item.durationMs,
                     }) : undefined;
                   setYoutubePlayback({ id: item.id, title: item.title, sourceUrl,

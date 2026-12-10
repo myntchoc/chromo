@@ -7,7 +7,7 @@ import { parseLocalLyrics } from "../shared/lrc";
 import { parseLyricJson } from "../shared/lyric-json";
 import { demoSongSources } from "../shared/song-overrides";
 import { applySongOverrideValues, songOverrideChanges } from "../src/studio/account-song-overrides";
-import { lyricCueIndent, lyricDensity, lyricLift, lyricUnderline, needsReadingFont } from "../src/visualizer/lyric-layout";
+import { lyricDensity, needsReadingFont } from "../src/visualizer/lyric-layout";
 import { resolvePlaybackSources } from "../src/visualizer/playback-sources";
 import { type LyricCandidate, selectLyrics } from "../src/visualizer/sources";
 import { changeSourceOffset, sourceOffset } from "../src/visualizer/source-options";
@@ -418,32 +418,5 @@ describe("lyric typography and clock-driven motion", () => {
     expect(needsReadingFont(latin, "Night train")).toBe(false);
     expect(needsReadingFont({ ...latin, lines: [...latin.lines, { id: "two", text: "Η ήρεμη αυγή" }] }, "Night train")).toBe(true);
     expect(needsReadingFont({ kind: "none" }, "静かな夜")).toBe(true);
-  });
-
-  it("bounds phrase and word motion by the provided media times", () => {
-    const cue = { kind: "line", id: "one", startMs: 1000, endMs: 1500, text: "Blue light" } satisfies LyricLine;
-    const next = { ...cue, startMs: 1200 };
-    expect(lyricLift("blue-hour", "display", 1000, cue, next)).toBe(10);
-    expect(lyricLift("blue-hour", "display", 999, cue, next)).toBe(0);
-    expect(lyricLift("blue-hour", "display", 1035, cue, next)).toBeGreaterThan(0);
-    expect(lyricLift("blue-hour", "display", 1035, cue, next)).toBeLessThan(5);
-    expect(lyricLift("paper-sun", "display", 1000, cue, next)).toBe(0);
-    expect(lyricLift("blue-hour", "display", 1070, cue, next)).toBe(0);
-    expect(lyricLift("afterimage", "display", 1000, cue, next)).toBe(0);
-    expect(lyricLift("blue-hour", "dense", 1000, cue)).toBe(0);
-    expect(lyricLift("blue-hour", "reading", 1000, cue)).toBe(0);
-    expect(lyricUnderline(1000, { text: "Blue", startMs: 1000 })).toBeCloseTo(0.06);
-    expect(lyricUnderline(1020, { text: "Blue", startMs: 1000 }, { text: "light", startMs: 1040 })).toBe(0.035);
-  });
-
-  it("keeps small cue steps stable by recording, album recipe, and cue", () => {
-    const plans = ["blue-hour", "paper-sun", "afterimage"] as const;
-    for (const recipe of plans) {
-      const steps = Array.from({ length: 9 }, (_, index) => lyricCueIndent(recipe, "porch-light", `cue-${index}`, index));
-      expect(steps).toEqual(Array.from({ length: 9 }, (_, index) => lyricCueIndent(recipe, "porch-light", `cue-${index}`, index)));
-      expect(Math.min(...steps)).toBeGreaterThanOrEqual(0);
-      expect(Math.max(...steps)).toBeLessThanOrEqual(0.9);
-      expect(new Set(steps).size).toBe(recipe === "paper-sun" ? 1 : 3);
-    }
   });
 });

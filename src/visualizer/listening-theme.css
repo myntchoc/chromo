@@ -10,12 +10,13 @@
   --control-radius: .85rem;
   --control-line: 1px;
   --listen-wash: 10%;
+  --cover-light-scale: 1;
   color-scheme: var(--listen-scheme, dark);
   background-image: linear-gradient(110deg, color-mix(in srgb, var(--album-light) var(--listen-wash), transparent), transparent 70%);
 }
 
-.chromo-demo[data-listening][data-intensity="low"] { --listen-wash: 4%; }
-.chromo-demo[data-listening][data-intensity="high"] { --listen-wash: 14%; }
+.chromo-demo[data-listening][data-intensity="low"] { --listen-wash: 4%; --cover-light-scale: .4; }
+.chromo-demo[data-listening][data-intensity="high"] { --listen-wash: 14%; --cover-light-scale: 1.4; }
 
 .chromo-demo[data-listening][data-listening-angular] {
   --control-radius: .35rem;

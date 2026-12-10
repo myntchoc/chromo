@@ -320,3 +320,45 @@ test("a decoded cover from a discarded queue cannot take over the current sleeve
   await expect(chrome).toHaveCSS("background-color", pageColor);
   await expect(page.getByRole("heading", { name: "Porch Light" })).toBeFocused();
 });
+
+test("a cold same-album cover does not stop preloading the next distinct album", async ({ page }) => {
+  await page.addInitScript(() => {
+    const decode = window.createImageBitmap.bind(window);
+    window.createImageBitmap = async (source) => {
+      if (source instanceof File) {
+        document.documentElement.dataset.decodedCovers += `|${source.name}`;
+      }
+      return decode(source);
+    };
+  });
+  await pairRecordings(page, [
+    recordings[0], recordings[3], recordings[1], recordings[2],
+    { title: "Last Recording", album: "Last", color: "#333333", recipe: "blue-hour" },
+  ]);
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.locator("html").evaluate((html) => { html.dataset.decodedCovers = ""; });
+  await page.getByRole("link", { name: /play local audio for Night Recording/i }).click();
+  await expect(page.getByRole("heading", { name: "Night Recording", exact: true })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-decoded-covers", /paper-sun\.png/);
+});
+
+test("saved intensity changes the glow for a local cover with a distinct accent", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await pairRecordings(page, [{ ...recordings[0], color: "#080808", accent: "#ff2020" }]);
+  const recordingUrl = page.url();
+  const glow = () => sleeve(page).locator(".demo-now-playing").evaluate((rail) =>
+    getComputedStyle(rail, "::before").backgroundImage);
+  const samples = [];
+  for (const intensity of ["low", "high"]) {
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await page.getByLabel("Album background intensity").selectOption(intensity);
+    await page.getByRole("button", { name: "Save settings" }).click();
+    await page.goBack();
+    await expect(page).toHaveURL(recordingUrl);
+    await expect(page.locator(".chromo-demo")).toHaveAttribute("data-listening-local-accent", "");
+    samples.push(await glow());
+  }
+  expect(samples[0]).toContain("radial-gradient");
+  expect(samples[1]).toContain("radial-gradient");
+  expect(samples[0]).not.toBe(samples[1]);
+});

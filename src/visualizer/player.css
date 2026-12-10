@@ -307,7 +307,7 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
 }
 
 .lyric-flow-strip p {
-  font: 600 clamp(1.5rem, 3.5vw, 3.25rem) / 1.16 var(--cue-family);
+  font: 600 var(--lyric-flow-size, clamp(1.5rem, 3.5vw, 3.25rem)) / 1.16 var(--cue-family);
   text-wrap: pretty;
   color: var(--lyric-muted);
   margin-block-end: .64em;
@@ -398,7 +398,7 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
   inset: 0;
   z-index: -1;
   background: radial-gradient(ellipse at var(--cover-focus-x, 50%) var(--cover-focus-y, 50%),
-    color-mix(in srgb, var(--album-light) var(--cover-light-strength, 10%), transparent), transparent 76%);
+    color-mix(in srgb, var(--album-light) calc(var(--cover-light-strength, 10%) * var(--cover-light-scale, 1)), transparent), transparent 76%);
 }
 .demo-now-playing > div:where([data-local-album] :has(h1)) {
   background: var(--sleeve);

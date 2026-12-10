@@ -194,6 +194,20 @@ test("timed lyrics glide upward without overshoot and settle immediately on seek
   expect(await strip.evaluate((element) => element.getAnimations().length)).toBe(0);
 });
 
+test("fullscreen enlarges the active timed lyric", async ({ page }) => {
+  await page.goto("/player?track=porch-light");
+  const audio = page.locator("audio");
+  await expect(page.getByRole("slider", { name: "Playback position" })).toBeEnabled();
+  await audio.evaluate((node: HTMLAudioElement) => { node.currentTime = 2.2; });
+  const line = page.locator(".lyric-flow .lyric-active");
+  await expect(line).toHaveText("Leave the porch light on");
+  const size = () => line.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+  const inlineSize = await size();
+  await page.getByRole("button", { name: "Enter fullscreen", exact: true }).click();
+  await expect(page.locator(".demo-player")).toHaveAttribute("data-fullscreen", /native|viewport/);
+  await expect.poll(size).toBeGreaterThan(inlineSize);
+});
+
 test("a cue that outgrows the glide becomes keyboard-scrollable after text resize", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 900 });
   await page.goto("/player");
@@ -969,6 +983,8 @@ test("an embedded cover themes local audio and a separate cover takes priority",
     await expect.poll(() => page.locator("audio").evaluate((audio) => audio instanceof HTMLAudioElement && audio.currentTime)).toBeGreaterThan(0.5);
     if (expected !== "afterimage") {
       await page.getByRole("button", { name: "Album theme", exact: true }).click();
+  await expect(page.getByText(/Timed lines glide upward/)).toBeVisible();
+  await expect(page.getByText(/active word sits in a pink block/)).toHaveCount(0);
       await expect(page.getByText(expected === "paper-sun" ? /cover embedded in this audio file/ : /uses the default palette/)).toBeVisible();
     }
   }

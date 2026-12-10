@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { albumTitle } from "../visualizer/cover-composition";
 import { albumFonts, albumFontSample, preloadReadingFaces, recipeFonts } from "../visualizer/album-fonts";
 import { Mascot, PlayerNavIcon, preloadDemoCover } from "../visualizer/Artwork";
 import { albumLabels, demoTracks } from "../visualizer/demo";
@@ -147,25 +148,40 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
     const index = ordered.findIndex(({ id }) => id === track.id);
     const following = [...ordered.slice(index + 1), ...ordered.slice(0, index)];
     const theme = songs.options[track.id]?.theme;
-    const next = following.find((candidate) => {
-      if (songs.options[candidate.id]?.theme !== theme) return true;
-      if (track.kind === "demo" && candidate.kind === "demo") return candidate.theme !== track.theme;
-      return track.kind !== "local" || candidate.kind !== "local" || !artworks.equivalent(track, candidate);
-    });
-    if (!next) return;
     const controller = new AbortController();
-    const options = songs.options[next.id] ?? initialOptions;
-    const { automatic, pinned } = resolvePlaybackSources(next, options, preferences);
-    const lyrics = (pinned ?? automatic)?.lyrics ?? { kind: "none" };
-    const reading = preferences.preferReadingFont || needsReadingFont(lyrics, next.title);
-    const sample = albumFontSample(next.title, reading ? { kind: "none" } : lyrics);
-    if (next.kind === "demo") {
-      void preloadDemoCover(next.theme);
-      void document.fonts.load(albumFonts[recipeFonts[options.theme ?? next.theme]].face, sample).catch(() => {});
-    } else {
-      void preloadLocalArtwork(artworks, next, options.theme, sample, controller.signal).catch(() => {});
+    const { signal } = controller;
+    async function prepareUpcoming(current: PlaybackTrack) {
+      const title = current.kind === "local" ? albumTitle(current.album) : "";
+      for (const next of following) {
+        if (current.kind === "demo" && next.kind === "demo" &&
+          songs.options[next.id]?.theme === theme && next.theme === current.theme) continue;
+        if (current.kind === "local" && next.kind === "local" && title && title === albumTitle(next.album) &&
+          songs.options[next.id]?.theme === theme) {
+          const activeCover = artworks.get(current);
+          const nextFile = next.artwork ?? next.embeddedMedia?.cover ?? artworks.get(next)?.file;
+          if (activeCover && nextFile) {
+            await Promise.all([activeCover.coverReady, artworks.prepare(next, nextFile).coverReady]);
+            signal.throwIfAborted();
+            if (artworks.equivalent(current, next)) continue;
+          }
+        }
+
+        const options = songs.options[next.id] ?? initialOptions;
+        const { automatic, pinned } = resolvePlaybackSources(next, options, preferences);
+        const lyrics = (pinned ?? automatic)?.lyrics ?? { kind: "none" };
+        const reading = preferences.preferReadingFont || needsReadingFont(lyrics, next.title);
+        const sample = albumFontSample(next.title, reading ? { kind: "none" } : lyrics);
+        if (reading) void preloadReadingFaces(next.title, lyrics).catch(() => {});
+        if (next.kind === "demo") {
+          void preloadDemoCover(next.theme);
+          await document.fonts.load(albumFonts[recipeFonts[options.theme ?? next.theme]].face, sample);
+        } else {
+          await preloadLocalArtwork(artworks, next, options.theme, sample, signal);
+        }
+        return;
+      }
     }
-    if (reading) void preloadReadingFaces(next.title, lyrics).catch(() => {});
+    void prepareUpcoming(track).catch(() => {});
     return () => controller.abort();
   }, [artworks, track, playerPage, pairedTrack, paired, songs.options, preferences]);
 

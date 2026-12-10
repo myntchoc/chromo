@@ -27,7 +27,12 @@ const grant = z.object({
   source: z.enum(["owned", "licensed"]), analyze: z.literal(true), retainDerived: z.literal(true),
   publishEvidence: z.boolean().default(false), sha256: assetHash,
   file: z.string().min(1).max(300), evidence: z.string().min(1).max(1000),
-  languages: z.string().regex(/^[a-z0-9_]+(?:\+[a-z0-9_]+){0,3}$/).default("eng"),
+  languages: z.string().regex(/^[a-z0-9_]+(?:\+[a-z0-9_]+){0,3}$/)
+    .refine((value) => {
+      const languages = value.split("+");
+      return new Set(languages).size === languages.length;
+    }, "OCR languages must be distinct")
+    .default("eng"),
 });
 const operatorRelease = z.object({
   release: edition, artwork: grant.optional(),

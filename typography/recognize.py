@@ -6,7 +6,6 @@ import io
 import json
 import math
 import os
-import re
 import subprocess
 import time
 import unicodedata as ud
@@ -19,8 +18,9 @@ from fontTools import unicodedata
 from PIL import Image, ImageFont, ImageOps, features
 
 from catalog import ASSET_ID, canonical, digest, read_local, specimen_mask, write_atomic
+from ocr_models import language_names, verify_packs
 
-MODEL = "tesseract-glyph-shape-v6"
+MODEL = "tesseract-glyph-shape-v7"
 MAX_ARTWORK_BYTES = 16 * 1024 * 1024
 MAX_PIXELS = 12_000_000
 MAX_REGIONS = 12
@@ -47,13 +47,19 @@ def approved_artwork(record, root):
 
 
 def tesseract(image, languages, segmentation=11, timeout=20):
-    if not re.fullmatch(r"[a-z0-9_]+(?:\+[a-z0-9_]+){0,3}", languages):
-        raise ValueError("Specify at most four installed OCR languages")
+    language_names(languages)
+    options = []
+    if configured := os.environ.get("TYPOGRAPHY_TESSDATA_DIR"):
+        directory = Path(configured).resolve()
+        verify_packs(directory, languages)
+        options = ["--tessdata-dir", str(directory)]
     raw = io.BytesIO()
     image.save(raw, format="PNG")
     env = dict(os.environ, OMP_THREAD_LIMIT="1")
-    result = subprocess.run(["tesseract", "stdin", "stdout", "-l", languages, "--psm", str(segmentation), "tsv"],
+    result = subprocess.run(["tesseract", "stdin", "stdout", *options, "-l", languages, "--psm", str(segmentation), "-c", "tessedit_create_tsv=1"],
                             input=raw.getvalue(), check=True, timeout=timeout, capture_output=True, env=env)
+    if b"Failed loading language" in result.stderr:
+        raise ValueError("An explicitly requested OCR language pack could not be loaded")
     return parse_ocr_lines(result.stdout.decode("utf-8"), image.size)
 
 
@@ -158,6 +164,27 @@ def role_of(text, title, artist):
     if key == text_key(title):
         return "album-title"
     return "other"
+
+
+UNSPACED_SCRIPTS = {"Hani", "Hira", "Kana", "Thai"}
+OCR_BIDI_MARKS = str.maketrans("", "", "\u061c\u200e\u200f")
+
+
+def specimen_text(text, reference, scripts):
+    unspaced = UNSPACED_SCRIPTS.intersection(scripts)
+
+    def comparable(value):
+        words = value.translate(OCR_BIDI_MARKS).split()
+        if not words:
+            return ""
+        parts = [words[0]]
+        for previous, current in zip(words, words[1:]):
+            if unicodedata.script(previous[-1]) not in unspaced or unicodedata.script(current[0]) not in unspaced:
+                parts.append(" ")
+            parts.append(current)
+        return ud.normalize("NFC", "".join(parts))
+
+    return reference if comparable(text) == comparable(reference) else text
 
 
 def observed_mask(image, rect):
@@ -525,7 +552,9 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng"):
                 geometry = normalize_perspective(observed) if uppercase_latin else None
                 if geometry:
                     observed, region["perspective"] = geometry
-                candidates = rank_candidates(registry_root, fonts, descriptors, text, observed)
+                reference = title if role == "album-title" else artist
+                sample = specimen_text(text, reference, scripts) if set(scripts) - {"Latn", "Grek", "Cyrl"} else text
+                candidates = rank_candidates(registry_root, fonts, descriptors, sample, observed)
                 joined = longest_joined_run(observed) if uppercase_latin else 0
                 closest = candidates[0]["joinedRun"] if candidates else 0
                 suspicious = joined >= 2.6 and joined > closest + 1.0

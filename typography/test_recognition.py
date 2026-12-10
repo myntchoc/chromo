@@ -8,7 +8,7 @@ from PIL import Image
 
 from catalog import digest
 from lettering import normalize
-from recognize import approved_artwork, role_of, select_match
+from recognize import approved_artwork, role_of, select_match, specimen_text
 
 
 class RecognitionTest(unittest.TestCase):
@@ -16,6 +16,15 @@ class RecognitionTest(unittest.TestCase):
         self.assertEqual(role_of("FIXTURE ARTIST", "Field Notes", "Fixture Artist"), "artist-name")
         self.assertEqual(role_of("共同", "共同", "共同"), "ambiguous")
         self.assertEqual(role_of("FieLD   NOTES", "Field Notes", "Fixture Artist"), "album-title")
+
+    def test_specimen_recovers_verified_spacing_and_keeps_ocr_evidence(self):
+        self.assertEqual(specimen_text("แส ง ย า ม เช ้ า", "แสงยามเช้า", ["Thai"]), "แสงยามเช้า")
+        self.assertEqual(specimen_text("朝 の 光 Aurora", "朝の光 Aurora", ["Hani", "Hira", "Latn"]), "朝の光 Aurora")
+        self.assertEqual(specimen_text("ضوء الصباح \u200eDawn\u200f", "ضوء الصباح Dawn", ["Arab", "Latn"]), "ضوء الصباح Dawn")
+        self.assertEqual(specimen_text("朝 の 光 AURORA", "朝の光 Aurora", ["Hani", "Hira", "Latn"]), "朝 の 光 AURORA")
+        self.assertEqual(specimen_text("SIG NAL ROOM", "Signal Room", ["Latn"]), "SIG NAL ROOM")
+        self.assertEqual(specimen_text("朝 の 光 Now here", "朝の光 Nowhere", ["Hani", "Hira", "Latn"]), "朝 の 光 Now here")
+        self.assertEqual(specimen_text("朝 の 光!", "朝の光", ["Hani", "Hira"]), "朝 の 光!")
 
     def test_rejects_ambiguous_or_dissimilar_results(self):
         first = {"fontId": "a.regular", "familyId": "a", "similarity": .95}

@@ -8,15 +8,14 @@ and write profile snapshots, approved edition job requests, and authenticated pr
 
 ## Local setup
 
-Install the repository's Node 24 runtime, Python 3.11 or newer, Tesseract 5, and
-the OCR language packs needed by your fixture. The development verification used
-Tesseract 5.5.5 with English. Use a Python wheel with RAQM support for non-Latin
-specimens and confirm it with `python -c 'from PIL import features; print(features.check_feature("raqm"))'`.
+Install the repository's Node 24 runtime, Python 3.11 or newer and Tesseract 5.
+Use a Python wheel with RAQM support for non-Latin specimens and confirm it with `python -c 'from PIL import features; print(features.check_feature("raqm"))'`.
 
 ```sh
 npm ci
 python3 -m venv /tmp/chromo-typography-python
 /tmp/chromo-typography-python/bin/pip install -r typography/requirements.txt
+/tmp/chromo-typography-python/bin/python typography/ocr_models.py /tmp/chromo-tessdata
 /tmp/chromo-typography-python/bin/python typography/bootstrap.py /tmp/chromo-font-sources
 /tmp/chromo-typography-python/bin/python typography/catalog.py /tmp/chromo-font-sources/manifest.json /tmp/chromo-catalog
 npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db publish /tmp/chromo-catalog
@@ -58,7 +57,10 @@ publishing. Only run these commands against the selected isolated environment.
   so re-encoded covers need an explicit reviewed mapping. A conflict aborts import.
 - Supply cover bytes from an owned or individually licensed source. A grant records
   the file under the private artwork root, its SHA-256, evidence string, explicit `analyze` and `retainDerived` grants, and installed
-  Tesseract languages such as `eng+jpn`. The worker checks rights before opening
+  Tesseract languages such as `jpn+eng`. The pinned pack set is `eng`, `rus`,
+  `ell`, `ara`, `heb`, `hin`, `tha`, `jpn`, `kor`, `chi_sim` and `chi_tra`.
+  Choose up to four distinct packs in reading priority order. The default is
+  `eng`. The worker checks rights before opening
   the image. Enable `publishEvidence` only if the grant permits public OCR and region evidence. Spotify, Apple Music and YouTube provider artwork stays out of analysis
   by default. The local inspector can read approved artwork on-device and only
   sends its hash to the catalog when the listener requests that lookup.
@@ -93,6 +95,7 @@ of the supplied file. A metadata-only edition can omit the artwork grant.
 
 ```sh
 npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db import /path/to/approved/edition.json
+TYPOGRAPHY_TESSDATA_DIR=/tmp/chromo-tessdata \
 TYPOGRAPHY_PYTHON=/tmp/chromo-typography-python/bin/python \
   npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db process /tmp/chromo-catalog /path/to/approved 10
 npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db inspect youtube fixture_video
@@ -104,7 +107,10 @@ bounded number of jobs. No user request enqueues an external URL or paid work.
 For a hosted deployment, run the worker periodically with a read-only artwork
 mount, a writable directory for the catalog descriptors, an isolated restricted
 network policy, and the chosen Neon credentials. The included Dockerfile is
-for the worker. Build with `docker build -f typography/Dockerfile .`. Run
+for the worker. Build with `docker build -f typography/Dockerfile .`. The
+build installs the [pinned Tesseract pack set](../../typography/ocr-models.json)
+and verifies each download against the lock file. The worker checks the requested
+packs at job time and fails the job if it cannot load one. Run
 `process` with the same arguments as the CLI, a read-only artwork volume,
 resource limits and an isolated development database first. The Docker daemon
 was unavailable during local verification, so the native commands are the

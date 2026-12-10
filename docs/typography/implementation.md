@@ -68,12 +68,16 @@ loading and ranking, with limited realism for commercial albums and logos.
 V2 added capitalization-aware glyph and proportion features. V3 retried OCR
 using visually detected flat-background bands, with the same match and margin
 rules. V3 figures are repeated-test results after examining failure modes.
-They do not establish independent final generalization. For scale, 13/13
+They do not establish independent final generalization. The report regeneration
+concurrent with browser checks reproduced the counts, with 1,610 ms median
+worker time on the loaded host. For scale, 13/13
 precision and 9/9 rejection have approximate Wilson 95% lower bounds of
 77% and 70%, respectively. The parent Python peak RSS was about 62 MiB.
 Separate OCR process peak RSS was about 43 MiB. One local durable-job smoke
 reported 1,356 ms from claim through writeback, including an uncached startup,
 and its public profile resolved as a visual approximation using Archivo.
+The subsequent import and profile read exercised the explicit derived-data
+grant and the revision-aware release import.
 
 ## Original release references
 
@@ -123,3 +127,29 @@ The catalog has 21 WOFF2 files totaling 23,909,768 bytes. The largest face is
 loaded selectively. Static title and shader performance are separate from the
 recorded frame cadence. The hosted profile query, browser memory, rate limits,
 cache performance under load and production font transfers were not measured.
+
+## Standards review
+
+Two independent preference defects were fixed. The Save control now waits for
+the selected face's own metadata and load result. An earlier GET response can
+no longer overwrite a later saved preference within the same account and role.
+The reviewer also exercised release imports against isolated PostgreSQL after
+the fix for partial writes and confirmed that failed lettering validation
+preserves the prior edition and that omitted claims retire from current resolution.
+
+## Spec review
+
+The review found six material gaps in the first integrated commit. Follow-up
+changes added recognition-report filters and specimens, stable local override
+identity, role font consumption, approved-edition enqueueing, and procedural
+catalog candidates for curated treatments. General orientation and perspective
+estimation, independent classification of custom lettering, broader preference
+learning, and real-release recognition and fidelity validation are still open.
+
+The final two-project browser run passed 126 tests on Chromium desktop and
+WebKit compact. Four private mascot tests were skipped because the private assets
+were unavailable in this worktree. The Pages runtime smoke, migration consistency,
+typecheck, lint and eight Python tests passed. The 209-test Vitest run passed
+under the default timeout once the browser run finished. An earlier concurrent
+run timed out in an existing migration fixture, and a rerun with a temporary
+20-second per-test limit passed.

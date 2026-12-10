@@ -136,13 +136,13 @@ body:has(.demo-player[data-fullscreen]) { overflow: hidden; }
 .demo-player[data-fullscreen] .lyric-nearby {
   font-size: clamp(1.25rem, 2.3vw, 2.1rem);
 }
-.demo-player[data-fullscreen] [data-theme="afterimage"] .lyric-nearby {
+.demo-player[data-fullscreen] [data-lyric-theme="afterimage"] .lyric-nearby {
   font-family: var(--reading-family);
 }
-.demo-player[data-fullscreen] [data-theme="afterimage"] .lyric-active {
+.demo-player[data-fullscreen] [data-lyric-theme="afterimage"] .lyric-active {
   --lyric-size: clamp(2.35rem, min(9vw, 21svh), 8rem);
 }
-.demo-player[data-fullscreen] [data-theme="afterimage"] .lyric-dense {
+.demo-player[data-fullscreen] [data-lyric-theme="afterimage"] .lyric-dense {
   --lyric-size: clamp(1.85rem, min(7vw, 16svh), 6rem);
 }
 

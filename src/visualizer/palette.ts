@@ -112,3 +112,49 @@ export function artworkProfile(pixels: Uint8ClampedArray): ArtworkProfile | unde
     },
   } };
 }
+
+type SleeveColors = Omit<Palette, "mascot" | "badge" | "badgeInk">;
+const sleevePresets: Record<ThemeRecipe, SleeveColors> = {
+  "blue-hour": { surface: "#12182b", primary: "#f4f0ff", muted: "#b3bfe4", accent: "#b7c8f9", border: "#455474" },
+  "paper-sun": { surface: "#f4e6d1", primary: "#2c2219", muted: "#6f5142", accent: "#652d22", border: "#ac7862" },
+  afterimage: { surface: "#30142d", primary: "#f9f0ff", muted: "#ddb9da", accent: "#ffe48f", border: "#9a6290" },
+};
+
+function colorChannels(color: string): Rgb {
+  if (color.startsWith("#")) {
+    return [
+      Number.parseInt(color.slice(1, 3), 16),
+      Number.parseInt(color.slice(3, 5), 16),
+      Number.parseInt(color.slice(5, 7), 16),
+    ];
+  }
+  const [red, green, blue] = color.match(/\d+/g) ?? [];
+  return [Number(red), Number(green), Number(blue)];
+}
+
+export function listeningColors(recipe: ThemeRecipe, generated: Palette | undefined, lighting: string) {
+  const sleeve = generated ?? sleevePresets[recipe];
+  const surface = colorChannels(sleeve.surface);
+  const primary = colorChannels(sleeve.primary);
+  const accent = colorChannels(sleeve.accent);
+  const tint = colorChannels(lighting);
+  const lightScheme = luminance(surface) > .45;
+  const vivid = chroma(tint) > 60;
+  const page = mix(surface, tint, lightScheme ? (vivid ? .11 : .08) : .17);
+  const header = mix(page, tint, lightScheme ? (vivid ? .14 : .09) : .13);
+  const transport = mix(page, tint, lightScheme && !vivid ? .13 : .24);
+  const menu = mix(page, primary, .065);
+  const limitingSurface = [header, transport, menu].reduce((limit, next) => {
+    const order = luminance(next) - luminance(limit);
+    return (lightScheme ? order < 0 : order > 0) ? next : limit;
+  }, page);
+  const control = readable(mix(accent, tint, .64), limitingSurface, 6);
+  return {
+    scheme: lightScheme ? "light" : "dark",
+    page: hex(page), header: hex(header), transport: hex(transport), menu: hex(menu),
+    ink: hex(readable(primary, limitingSurface, 7)),
+    muted: hex(readable(colorChannels(sleeve.muted), limitingSurface, 4.8)),
+    accent: hex(control), "accent-ink": hex(readable(primary, control, 7)),
+    border: hex(readable(colorChannels(sleeve.border), limitingSurface, 3.4)),
+  };
+}

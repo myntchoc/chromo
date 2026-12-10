@@ -309,6 +309,8 @@ test("the recording picker keeps the current recording or switches to an explici
 test("theme preview, override and reset preserve the current recording and playback position", async ({ page }) => {
   await page.goto("/player");
   const audio = page.locator("audio");
+  const shell = page.locator(".chromo-demo[data-listening]");
+  const automaticColor = await shell.evaluate((element) => getComputedStyle(element).backgroundColor);
   const position = () => audio.evaluate((node) => node instanceof HTMLAudioElement ? node.currentTime : NaN);
   await expect.poll(() => audio.evaluate((node) => node instanceof HTMLAudioElement ? node.readyState : 0)).toBeGreaterThan(0);
   await audio.evaluate((node) => {
@@ -336,6 +338,7 @@ test("theme preview, override and reset preserve the current recording and playb
   await page.getByRole("button", { name: "Back to lyrics", exact: true }).click();
   const stage = page.locator(".demo-sleeve");
   await expect(stage).toHaveAttribute("data-theme", "afterimage");
+  await expect(shell).not.toHaveCSS("background-color", automaticColor);
   await expect(stage.locator('.demo-cover[data-cover="blue-hour"]')).toBeVisible();
   await expect(page.getByRole("heading", { name: "Porch Light", exact: true })).toBeVisible();
   await expect.poll(position).toBeCloseTo(6, 1);
@@ -347,6 +350,7 @@ test("theme preview, override and reset preserve the current recording and playb
   await dialog.getByRole("button", { name: "Use automatic theme", exact: true }).click();
   await page.getByRole("button", { name: "Back to lyrics", exact: true }).click();
   await expect(stage).toHaveAttribute("data-theme", "blue-hour");
+  await expect(shell).toHaveCSS("background-color", automaticColor);
 });
 
 test("keyboard source reordering keeps focus and persists the enabled order", async ({ page }) => {
@@ -932,7 +936,7 @@ test("the cover reader uses a confident lettering style and retains the palette 
     { face: "66px Arial, sans-serif", lettering: "STILL WATER", height: 512, baseline: 292,
       result: "The cover lettering suggests a sans serif style. Using DM Sans.", style: "normal" },
     { face: "66px Courier New, monospace", lettering: "FIELD NOTES", height: 512, baseline: 292,
-      result: "No close font match. Using Instrument Serif Italic based on the artwork.", style: "italic" },
+      result: "No close font match. Using Instrument Serif based on the artwork.", style: "normal" },
   ];
   const audio = Buffer.from(await demoAudio(50).arrayBuffer());
   for (const { face, lettering, height, baseline, result, style } of examples) {

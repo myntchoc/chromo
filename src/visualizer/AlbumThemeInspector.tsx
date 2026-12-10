@@ -53,7 +53,7 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
     : typeface?.kind === "style" ? `The cover lettering suggests a ${typeface.style} style. Using ${font.name}.`
     : scan?.kind === "found" ? `No close font match. Using ${font.name} based on the artwork.`
     : artwork ? artwork.embedded ? "The palette comes from the cover embedded in this audio file."
-      : "The palette comes from your artwork. The display typeface follows its color style."
+      : "The palette comes from your artwork. The display typeface follows the cover’s lettering or composition."
     : unavailable ? "The artwork could not be read. This recording uses the default palette."
     : reading ? "Checking the recording for album artwork…" : "This local recording uses the default palette.";
 
@@ -89,7 +89,7 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
       </header>
       <div className="album-inspector-art">
         {showCover && <figure>
-          <Cover theme={coverTheme} preview={artwork?.preview} />
+          <Cover theme={coverTheme} preview={artwork?.preview} aspectRatio={artwork?.aspectRatio} />
           <figcaption className="album-inspector-wide">{original ? "Original demo art" : demo ? "Demo art placeholder"
             : artwork?.embedded ? "Embedded cover art" : "Local artwork"}</figcaption>
         </figure>}

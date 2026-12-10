@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "@fontsource-variable/dm-sans/wght.css";
 import "@fontsource/instrument-serif/400.css";
 import "@fontsource/instrument-serif/400-italic.css";
@@ -9,7 +9,7 @@ import "@fontsource/noto-sans-arabic/400.css";
 import type { Preferences } from "../../shared/contracts";
 import { Cover, ExpandIcon, FullscreenMotif, hasPlaybackMascot, mascotDesktop, PlaybackMascot } from "./Artwork";
 import { AlbumThemeInspector } from "./AlbumThemeInspector";
-import { albumFonts, recipeFonts } from "./album-fonts";
+import { type AlbumFont, albumFonts, albumFontSample } from "./album-fonts";
 import { audioMeter, restingBands } from "./audio-bands";
 import { albumLabels, demoAudio, demoDuration } from "./demo";
 import { embeddedLyricCandidate } from "./embedded-lyrics";
@@ -19,8 +19,9 @@ import { type ChangeSourceOptions, type SongOptions, sourceOffset } from "./sour
 import { usePlayerFullscreen } from "./fullscreen";
 import { LyricStage } from "./LyricStage";
 import { LyricTranscript } from "./LyricTranscript";
-import { lyricLanguage, needsReadingFont } from "./lyric-layout";
-import { useLocalArtwork } from "./local-artwork";
+import { lyricLanguage, needsReadingFont, needsReadingFontForText } from "./lyric-layout";
+import { type ArtworkCache, artworkFont, useLocalArtwork } from "./local-artwork";
+import { listeningColors, type ThemeRecipe } from "./palette";
 import { formatTime } from "./media-time";
 import type { PlaybackTrack } from "./playback";
 import { resolvePlaybackSources } from "./playback-sources";
@@ -32,8 +33,41 @@ import "./player.css";
 import "./fullscreen.css";
 
 const noLyrics: Lyrics = { kind: "none" };
+const demoLight: Record<ThemeRecipe, string> = { "blue-hour": "#455474", "paper-sun": "#ac7862", afterimage: "#9a6290" };
 
-export function Player({ track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady = true, cache, themeView, openSettings, recordingChoices, embeddedMediaReader }: {
+type AlbumLayout = {
+  font: AlbumFont;
+  recipe: ThemeRecipe;
+  treatment?: NonNullable<ReturnType<typeof useLocalArtwork>["artwork"]>["treatment"];
+};
+
+function useAlbumLayout(layout: AlbumLayout, lyrics: Lyrics, position: number, sample: string) {
+  const face = albumFonts[layout.font].face;
+  const probe = useMemo(() => ({ face, sample, loaded: document.fonts.check(face, sample) }), [face, sample]);
+  const [loadedProbe, setLoadedProbe] = useState(probe.loaded ? probe : undefined);
+  const ready = probe.loaded || loadedProbe === probe;
+  useEffect(() => {
+    if (probe.loaded) return;
+    let current = true;
+    void document.fonts.load(probe.face, probe.sample).then(
+      () => { if (current) setLoadedProbe(probe); },
+      () => {},
+    );
+    return () => { current = false; };
+  }, [probe]);
+  const [shown, setShown] = useState<AlbumLayout>(() => ready ? layout : { recipe: layout.recipe, font: "sans" });
+  const previousPosition = useRef(position);
+  useLayoutEffect(() => {
+    const previous = previousPosition.current;
+    previousPosition.current = position;
+    if (!ready || shown === layout || lyrics.kind === "plain" || !atLyricBoundary(lyrics, previous, position)) return;
+    setShown(layout);
+  }, [layout, lyrics, position, ready, shown]);
+  return shown;
+}
+
+
+export function Player({ track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady = true, cache, themeView, openSettings, recordingChoices, embeddedMediaReader, artworks }: {
   track: PlaybackTrack;
   options: SongOptions;
   changeOptions: ChangeSourceOptions;
@@ -47,19 +81,20 @@ export function Player({ track, options, changeOptions, preferences, stepTrack, 
   openSettings?: () => void;
   recordingChoices: RecordingChoices;
   embeddedMediaReader: EmbeddedMediaReader;
+  artworks: ArtworkCache;
 }) {
   const [inspecting, setInspecting] = useState(false);
   const open = themeView?.open ?? inspecting;
   return <main className={open ? "demo-main demo-main-inspector" : "demo-main"}>
     <TrackPlayer key={track.id} track={track} options={options} changeOptions={changeOptions}
       preferences={preferences} stepTrack={stepTrack} getToken={getToken} lyricAccess={lyricAccess} sourceSettingsReady={sourceSettingsReady}
-      embeddedMediaReader={embeddedMediaReader}
+      embeddedMediaReader={embeddedMediaReader} artworks={artworks}
       cache={cache} inspecting={open} setInspecting={themeView?.navigate ?? setInspecting} openSettings={openSettings}
       recordingChoices={recordingChoices} />
   </main>;
 }
 
-function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady, cache, inspecting, setInspecting, openSettings, recordingChoices, embeddedMediaReader }: {
+function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady, cache, inspecting, setInspecting, openSettings, recordingChoices, embeddedMediaReader, artworks }: {
   track: PlaybackTrack;
   options: SongOptions;
   changeOptions: ChangeSourceOptions;
@@ -74,11 +109,12 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   openSettings?: () => void;
   recordingChoices: RecordingChoices;
   embeddedMediaReader: EmbeddedMediaReader;
+  artworks: ArtworkCache;
 }) {
   const playerRef = useRef<HTMLElement>(null);
   const fullscreen = usePlayerFullscreen(playerRef);
   const [fullscreenReduced, setFullscreenReduced] = useState(false);
-  const [systemReduced, setSystemReduced] = useState(false);
+  const [systemReduced, setSystemReduced] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [systemContrast, setSystemContrast] = useState(() => window.matchMedia("(prefers-contrast: more)").matches);
   const configuredReduction = systemReduced || preferences.reducedMotion;
   const reducedMotion = configuredReduction || (fullscreen.active && fullscreenReduced);
@@ -96,6 +132,9 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   const lastSeekablePosition = Math.max(duration * 0.99, duration - 0.05);
   const seekedToEnd = useRef(false);
   const timelinePosition = seekedToEnd.current || (duration > 0 && position >= duration) ? duration : position;
+  const progressStyle: CSSProperties & { "--played": string } = {
+    "--played": `${duration > 0 ? Math.min(100, timelinePosition / duration * 100) : 0}%`,
+  };
   const [seekCount, setSeekCount] = useState(0);
   const [playbackState, setPlaybackState] = useState<"paused" | "starting" | "buffering" | "playing">("paused");
   const playing = playbackState !== "paused";
@@ -173,25 +212,55 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
     message: !fullscreen.active || fullscreen.controls ? emptyMessage : undefined,
   } : undefined;
 
-  const local = useLocalArtwork(localTrack, embedded.media?.cover, embedded.reading);
+  const local = useLocalArtwork(artworks, localTrack, embedded.media?.cover, embedded.reading);
   const { artwork, typeface } = local;
   const automaticRecipe = artwork?.profile.recipe ?? track.theme;
   const recipe = options.theme ?? automaticRecipe;
-  const fontId = (options.theme ? undefined : typeface?.font) ?? recipeFonts[recipe];
-  const font = albumFonts[fontId];
+  const fontId = (options.theme ? undefined : typeface?.font) ?? artworkFont(artwork, recipe, options.theme);
+  const sample = useMemo(() => albumFontSample(track.title, readingFont ? noLyrics : lyrics), [lyrics, readingFont, track.title]);
+  const layout = useMemo<AlbumLayout>(() => ({ font: fontId, recipe, treatment: artwork?.treatment }),
+    [artwork?.treatment, fontId, recipe]);
+  const activeLayout = useAlbumLayout(layout, displayLyrics, positionMs, sample);
+  const font = albumFonts[activeLayout.font];
+  const treatment = activeLayout.treatment;
+  const light = artwork?.treatment;
   const palette = options.theme ? undefined : artwork?.profile.palette;
-  const fontStyle: CSSProperties & Record<`--${string}`, string> = {
+  const contrast = preferences.highContrast || systemContrast;
+  const lighting = (!options.theme && light?.accentLight) || palette?.border || demoLight[recipe];
+  const colors = useMemo(() => listeningColors(recipe, palette, lighting), [recipe, palette, lighting]);
+  const angular = recipe === "afterimage" || (!options.theme && Boolean(treatment?.accentLight) && treatment?.alignment === "end");
+  const titleFont = needsReadingFontForText(track.title) ? albumFonts.sans : font;
+  useLayoutEffect(() => {
+    const shell = playerRef.current?.closest<HTMLElement>(".chromo-demo");
+    if (!shell) return;
+    shell.toggleAttribute("data-instant-album", reducedMotion || contrast);
+    shell.toggleAttribute("data-listening-contrast", contrast);
+    shell.toggleAttribute("data-listening-angular", Boolean(angular));
+    for (const [role, value] of Object.entries(colors)) shell.style.setProperty(`--listen-${role}`, value);
+    shell.style.setProperty("--listen-title", titleFont.family);
+    shell.style.setProperty("--listen-title-style", titleFont.style);
+    shell.style.setProperty("--album-light", lighting);
+  }, [angular, colors, contrast, lighting, reducedMotion, titleFont]);
+
+  const stageStyle: CSSProperties & Record<`--${string}`, string> = {
     "--display": font.family, "--display-style": font.style,
-  };
-  const stageStyle = {
-    ...fontStyle,
     ...(palette && {
       "--sleeve": palette.surface, "--ink": palette.primary, "--lyric-muted": palette.muted,
       "--lyric-accent": palette.accent, "--lyric-badge": palette.badge, "--badge-ink": palette.badgeInk,
       "--crease": palette.border, "--focus": palette.accent,
     }),
+    ...(treatment && {
+      "--cover-width": `${treatment.coverWidth}px`, "--cover-rail": `${treatment.railShare}%`,
+      "--cover-portrait": `${treatment.portraitWidth}px`, "--cover-cue-motion": String(options.theme ? 1 : treatment.cueMotion),
+    }),
+    ...(light && {
+      "--cover-focus-x": `${light.lightX}%`, "--cover-focus-y": `${light.lightY}%`,
+      "--cover-light-strength": `${light.lightStrength}%`,
+    }),
   };
-  const cover = (artwork || track.kind === "demo") && <Cover theme={track.theme} preview={artwork?.preview} />;
+  const cover = (artwork || track.kind === "demo") &&
+    <Cover theme={track.theme} preview={artwork?.preview} aspectRatio={treatment && artwork?.aspectRatio} />;
+  const stageCover = cover || <span className="demo-cover demo-cover-placeholder" aria-hidden="true" />;
   const transcript = lyrics.kind === "timed" && <LyricTranscript lyrics={lyrics} readingFont={preferences.preferReadingFont}
     partLabel={lyricFormat === "lyricsfile" ? "Part" : "Voice"} />;
   const unisonCredit = selected?.credit;
@@ -386,17 +455,18 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
       onBack={() => setInspecting(false)} />}
     <section ref={playerRef} className="demo-player" aria-labelledby="track-title" hidden={inspecting}
       data-fullscreen={fullscreen.active ? fullscreen.mode : undefined} data-reduce-motion={reducedMotion}
-      data-high-contrast={preferences.highContrast || systemContrast ? true : undefined}>
+      data-high-contrast={contrast || undefined}>
       {/* biome-ignore lint/a11y/useMediaCaption: The visualizer provides the selected lyric transcript below. */}
       <audio preload="metadata" ref={audioRef} />
-      <div className="demo-sleeve" data-theme={recipe} data-artwork-palette={palette ? true : undefined} style={stageStyle}>
+      <div className="demo-sleeve" data-theme={recipe} data-artwork-palette={palette ? true : undefined}
+        data-local-album={localTrack ? true : undefined} data-cover-layout={treatment?.alignment} style={stageStyle}>
         {fullscreen.active && !artwork && <FullscreenMotif theme={recipe} />}
-        <div className="demo-lyric-column" data-lyrics={tier}>
+        <div className="demo-lyric-column" data-lyrics={tier} data-lyric-theme={activeLayout.recipe}>
           <header className="demo-stage-heading">
             <span>{album}</span>
             <span className="demo-badge">{tierLabels[tier]}</span>
           </header>
-          <LyricStage lyrics={displayLyrics} positionMs={positionMs} title={track.title} recordingId={track.id} recipe={recipe} font={fontId}
+          <LyricStage lyrics={displayLyrics} positionMs={positionMs} title={track.title} recordingId={track.id} recipe={activeLayout.recipe} font={activeLayout.font}
             fullscreen={fullscreen.active} reducedMotion={reducedMotion} readingFont={readingFont}
             chorusCueMs={chorusCue === undefined ? undefined : chorusCue * 1000} empty={empty} />
           <footer>
@@ -405,7 +475,7 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
           </footer>
         </div>
         <header className="demo-now-playing">
-          {cover}
+          {stageCover}
           <div><h1 id="track-title">{track.title}</h1><p>{artist}</p></div>
           <PlaybackMascot theme={recipe} palette={palette?.mascot} bands={reducedMotion ? restingBands : bands} />
         </header>
@@ -444,7 +514,7 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
         </div>
         <div className="demo-transport-buttons">
           {stepTrack && <button type="button" aria-label={track.kind === "demo" ? "Previous demo track" : "Previous playlist track"} onClick={() => stepTrack(-1)}>‹</button>}
-          <button type="button" className="demo-primary" aria-label={playing ? "Pause" : "Play"}
+          <button type="button" className="demo-primary" data-playing={playing || undefined} aria-label={playing ? "Pause" : "Play"}
             onClick={togglePlayback} disabled={!ready}>{playing ? "Ⅱ" : "▶"}</button>
           {stepTrack && <button type="button" aria-label={track.kind === "demo" ? "Next demo track" : "Next playlist track"} onClick={() => stepTrack(1)}>›</button>}
         </div>
@@ -458,6 +528,7 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
             max={duration}
             step={0.05}
             value={timelinePosition}
+            style={progressStyle}
             disabled={!ready}
             onChange={(event) => seek(event.currentTarget.valueAsNumber)}
           />

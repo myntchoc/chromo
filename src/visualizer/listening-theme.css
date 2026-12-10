@@ -1,0 +1,189 @@
+.chromo-demo[data-listening] {
+  --studio: var(--listen-page, #12182b);
+  --raised: var(--listen-menu, #242b3f);
+  --cream: var(--listen-ink, #f4f0ff);
+  --muted: var(--listen-muted, #b3bfe4);
+  --green: var(--listen-accent, #b7c8f9);
+  --studio-border: var(--listen-border, #77809a);
+  --focus: var(--green);
+  --control-ink: var(--listen-accent-ink, #12182b);
+  --control-radius: .85rem;
+  --control-line: 1px;
+  --listen-wash: 10%;
+  color-scheme: var(--listen-scheme, dark);
+  background-image: linear-gradient(110deg, color-mix(in srgb, var(--album-light) var(--listen-wash), transparent), transparent 70%);
+}
+
+.chromo-demo[data-listening][data-intensity="low"] { --listen-wash: 4%; }
+.chromo-demo[data-listening][data-intensity="high"] { --listen-wash: 14%; }
+
+.chromo-demo[data-listening][data-listening-angular] {
+  --control-radius: .35rem;
+  --control-line: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  .chromo-demo[data-listening]:not([data-instant-album]) {
+    transition: --album-light 420ms cubic-bezier(.2, .8, .2, 1);
+  }
+}
+
+.chromo-demo[data-listening] > .studio-header {
+  background-color: var(--listen-header, var(--studio));
+  box-shadow: inset 0 -2px color-mix(in srgb, var(--album-light) 46%, var(--studio-border));
+}
+
+.chromo-demo[data-listening] :where(.demo-controls, .demo-visual-options) {
+  --control-border: var(--studio-border);
+}
+
+.chromo-demo[data-listening] .demo-controls {
+  background: var(--listen-transport, var(--raised));
+  box-shadow: inset 0 1px var(--studio-border);
+}
+
+.chromo-demo[data-listening] :where(.demo-now-playing h1, .demo-transport-track strong) {
+  font-family: var(--listen-title, inherit);
+  font-style: var(--listen-title-style, normal);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.chromo-demo[data-listening] :where(button, .studio-button, .studio-header nav a, .demo-speed select) {
+  border-radius: var(--control-radius);
+  border-width: var(--control-line);
+}
+
+.chromo-demo[data-listening] :where(.demo-speed select, .demo-speed option) {
+  color: var(--cream);
+  background-color: var(--raised);
+}
+
+.chromo-demo[data-listening] :where(.demo-primary) {
+  color: var(--control-ink);
+  background: var(--green);
+}
+
+.chromo-demo[data-listening] :where(.studio-header nav a[aria-current="page"], .demo-source:has(input:checked)) {
+  background-color: var(--raised);
+  border-color: var(--green);
+}
+
+.chromo-demo[data-listening] :where(
+  button:not(:disabled, [aria-disabled="true"], .demo-primary):hover,
+  .studio-button:hover, .studio-header nav a:hover, .demo-speed select:hover
+) {
+  border-color: var(--green);
+  background-color: var(--raised);
+}
+
+.chromo-demo[data-listening] :where(button:not(:disabled, [aria-disabled="true"], .demo-primary):active, .studio-button:active) {
+  box-shadow: inset 0 0 0 1px var(--green);
+}
+
+.chromo-demo[data-listening] :where(.demo-primary:hover, .demo-primary[data-playing], button[aria-pressed="true"]) {
+  box-shadow: inset 0 0 0 2px var(--control-ink);
+}
+
+.chromo-demo[data-listening] :where(button[aria-pressed="true"]:not(.demo-primary)) {
+  color: var(--control-ink);
+  background: var(--green);
+}
+
+.chromo-demo[data-listening] :where(.demo-primary:active) {
+  box-shadow: inset 0 0 0 3px var(--control-ink);
+}
+
+.chromo-demo[data-listening] :where(button:disabled, button[aria-disabled="true"]) {
+  opacity: 1;
+  color: var(--muted);
+  background: var(--raised);
+  border: 1px dashed var(--studio-border);
+}
+
+.chromo-demo[data-listening] :where(.demo-timeline-status, .demo-error) { color: var(--cream); }
+.chromo-demo[data-listening] .demo-controls:has(.demo-timeline-status:not(:empty)) :where(.demo-primary) {
+  border: 2px dotted var(--control-ink);
+}
+
+.chromo-demo[data-listening] :where(.demo-sheet) {
+  border-radius: var(--control-radius);
+  border-width: var(--control-line);
+}
+
+.chromo-demo[data-listening] :where(.demo-sheet)::backdrop {
+  background: color-mix(in srgb, var(--studio, #09090e) 24%, rgb(9 9 14 / 84%));
+}
+
+.chromo-demo[data-listening][data-listening-contrast] {
+  --studio: #10151b;
+  --raised: #1c222c;
+  --cream: #fff;
+  --muted: #d4deed;
+  --green: #fff;
+  --studio-border: #9aabbe;
+  --control-ink: #10151b;
+  --listen-header: var(--studio);
+  --listen-transport: var(--studio);
+  color-scheme: dark;
+  background-image: none;
+}
+
+@media (forced-colors: none) {
+  .chromo-demo[data-listening] :where(.demo-timeline input) {
+    --track-size: .35rem;
+    --thumb-size: 1rem;
+    --track-direction: to right;
+    appearance: none;
+    border: 0;
+    padding: 0;
+    background: transparent;
+  }
+
+  .chromo-demo[data-listening] :where(.demo-timeline input:dir(rtl)) { --track-direction: to left; }
+  .chromo-demo[data-listening] :where(.demo-timeline input:disabled) { opacity: .55; }
+
+  .chromo-demo[data-listening] :where(.demo-timeline input)::-webkit-slider-runnable-track {
+    block-size: var(--track-size);
+    border-radius: var(--control-radius);
+    background: linear-gradient(var(--track-direction), var(--green) var(--played), var(--studio-border) var(--played));
+  }
+
+  .chromo-demo[data-listening] :where(.demo-timeline input)::-webkit-slider-thumb {
+    appearance: none;
+    inline-size: var(--thumb-size);
+    block-size: var(--thumb-size);
+    margin-block-start: calc((var(--track-size) - var(--thumb-size)) / 2);
+    border: 1px solid var(--studio);
+    border-radius: var(--control-radius);
+    background-color: var(--green);
+  }
+
+  .chromo-demo[data-listening] :where(.demo-timeline input:not(:disabled):hover)::-webkit-slider-thumb {
+    box-shadow: 0 0 0 2px var(--green);
+  }
+
+  .chromo-demo[data-listening] :where(.demo-timeline input)::-moz-range-track {
+    block-size: var(--track-size);
+    border-radius: var(--control-radius);
+    background: var(--studio-border);
+  }
+
+  .chromo-demo[data-listening] :where(.demo-timeline input)::-moz-range-progress {
+    block-size: var(--track-size);
+    border-radius: var(--control-radius);
+    background: var(--green);
+  }
+
+  .chromo-demo[data-listening] :where(.demo-timeline input)::-moz-range-thumb {
+    inline-size: var(--thumb-size);
+    block-size: var(--thumb-size);
+    border: 1px solid var(--studio);
+    border-radius: var(--control-radius);
+    background-color: var(--green);
+  }
+
+  .chromo-demo[data-listening] :where(.demo-timeline input:not(:disabled):hover)::-moz-range-thumb {
+    box-shadow: 0 0 0 2px var(--green);
+  }
+}

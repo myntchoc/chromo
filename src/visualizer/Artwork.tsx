@@ -19,12 +19,13 @@ export function preloadDemoCover(theme: ThemeRecipe) {
   if (!source) return;
   const image = new Image();
   image.src = source;
-  void image.decode().catch(() => {});
+  return image.decode().catch(() => {});
 }
 
-export function Cover({ theme, preview }: { theme: string; preview?: string }) {
+export function Cover({ theme, preview, aspectRatio }: { theme: string; preview?: string; aspectRatio?: number }) {
   const src = preview ?? localAsset(`cover-${theme}.png`);
-  return <span className="demo-cover" data-cover={theme} aria-hidden="true">
+  return <span className="demo-cover" data-cover={theme} data-local-cover={Boolean(preview) || undefined}
+    aria-hidden="true" style={aspectRatio ? { aspectRatio } : undefined}>
     {src && <img src={src} alt="" width="228" height="228" />}
   </span>;
 }
@@ -89,5 +90,6 @@ export function FullscreenMotif({ theme }: { theme: ThemeRecipe }) {
 
 export function ExpandIcon() {
   const src = localAsset("chromo-expand-20.svg");
-  return src ? <img src={src} width={20} height={20} alt="" /> : <span aria-hidden="true">⛶</span>;
+  return src ? <span className="demo-asset-icon" aria-hidden="true"
+    style={{ maskImage: `url("${src}")` }} /> : <span aria-hidden="true">⛶</span>;
 }

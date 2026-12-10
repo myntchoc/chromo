@@ -34,6 +34,7 @@ test("keyboard users can bypass the shared navigation on Studio routes", async (
     await page.goto(path);
     const originalUrl = page.url();
     const skip = page.getByRole("link", { name: "Skip to main content" });
+    await expect(skip, `Skip link on ${path}`).toBeAttached();
     await page.keyboard.press(nextItem);
     await expect(skip).toBeFocused();
     await expect(skip).toBeInViewport({ ratio: 1 });

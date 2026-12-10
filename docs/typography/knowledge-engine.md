@@ -144,20 +144,22 @@ checks so a missing source cannot leave derived OCR data available. The
 regression test exercises adding and then withdrawing an artist claim and
 confirms that the same artist-only job returns to `pending`.
 
-The focused final verification on the current commit passed all 18 typography
-integration tests, TypeScript, Drizzle migration consistency and Biome lint:
+The final verification on the current commit passed all 239 TypeScript tests,
+including the 18 typography integration tests, type checking, Drizzle migration
+consistency, Biome lint and the production build:
 
 ```sh
-rtk bypass npx vitest run tests/typography.integration.test.ts
+rtk bypass npm run test
 npm run typecheck
 npm run db:check
 rtk bypass npm run lint
+rtk bypass npm run build
 ```
 
-The broader regression before the focused follow-up passed 238 TypeScript tests,
-50 Python tests, type checking, lint, migration consistency and production
-build. The build emitted the existing large JavaScript chunk warning. Chromium
-and WebKit desktop/mobile review is documented in the
+The 50 Python tests passed on `954229f3`; the final environment did not have
+`pytest`, so they were not repeated. No Python files changed in the follow-up.
+The production build emits the existing large JavaScript chunk warning.
+Chromium and WebKit desktop/mobile review is documented in the
 [implementation checklist](implementation.md); this follow-up changes server
 queue handling only and does not alter rendered UI. The visual artifact remains
 at `/Users/mynt/.codex/visualizations/2026/12/10/01a25f91-495e-7342-b114-47cae8b24661/typography/typography-review.html`.

@@ -321,17 +321,19 @@ export function useReadingFonts(lyrics: Lyrics, title: string) {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(9_000)]);
     const releases: (() => void)[] = [];
-    void Promise.all(Array.from(needed, async ([id, { script, adjacent }]) => {
-      try {
+    for (const [id, { script, adjacent }] of needed) {
+      async function load() {
         const asset = fontPayload.parse(await typographyJson(`font?id=${id}`, signal)).font;
-        if (signal.aborted || !fontCovers(asset, Array.from(script).join(""))) return;
-        const covered = [...script, ...Array.from(adjacent).filter((char) => fontCovers(asset, char))].join("");
+        const coveredScript = [...script].filter((char) => fontCovers(asset, char));
+        if (signal.aborted || !coveredScript.length) return;
+        const covered = [...coveredScript, ...[...adjacent].filter((char) => fontCovers(asset, char))].join("");
         const face = await loadPreferredFont(asset, preferredFontHash(asset, covered), releases, controller.signal);
-        return { id, name: face.family };
-      } catch { return; }
-    })).then((results) => {
-      if (!controller.signal.aborted) setLoaded({ samples, fonts: results.filter((result) => result !== undefined) });
-    });
+        if (!controller.signal.aborted) setLoaded((before) => ({
+          samples, fonts: [...(before?.samples === samples ? before.fonts : []), { id, name: face.family }],
+        }));
+      }
+      void load().catch(() => {});
+    }
     return () => {
       controller.abort();
       for (const release of releases) release();
@@ -340,6 +342,7 @@ export function useReadingFonts(lyrics: Lyrics, title: string) {
   const loaded = current?.samples === samples ? current.fonts : [];
   const readingStyle: Record<`--${string}`, string> = {};
   const general = loaded.filter(({ id }) => id !== "notosanssc.regular" && id !== "notosanstc.regular")
+    .sort((a, b) => a.id.localeCompare(b.id))
     .map(({ name }) => `"${name}"`);
   if (general.length) readingStyle["--additional-reading-fonts"] = general.join(", ");
   for (const { id, name } of loaded) {

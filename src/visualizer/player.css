@@ -482,10 +482,10 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
   font-family: var(--role-family, var(--lyric-reading-family));
   font-size-adjust: from-font;
 }
-:is(.lyric-stage, .demo-transcript) p[lang]:lang(zh, zh-Hans, zh-CN, zh-SG) {
+:is(.lyric-stage, .demo-transcript) p[lang]:lang(zh) {
   font-family: var(--role-family, var(--reading-zh-hans, system-ui), var(--lyric-reading-family));
 }
-:is(.lyric-stage, .demo-transcript) p[lang]:lang(zh-Hant, zh-TW, zh-HK, zh-MO) {
+:is(.lyric-stage, .demo-transcript) p[lang]:is(:lang(zh-Hant), :lang(zh-TW), :lang(zh-HK), :lang(zh-MO)) {
   font-family: var(--role-family, var(--reading-zh-hant, system-ui), var(--lyric-reading-family));
 }
 :is(.lyric-stage, .demo-transcript) p[lang]:lang(ja) {

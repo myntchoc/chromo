@@ -127,14 +127,22 @@ timed parts that cut through a decomposed Latin accent, an English word with
 an `ffi` sequence, an Arabic phrase containing Latin text, a Myanmar conjunct,
 and a Hangul syllable written as jamo. The player keeps one paragraph of
 uninterrupted text active over each pair of timestamps. Imported TTML with
-word boundaries still advances the highlight based on the media clock.
+word boundaries and Chinese cues timed at whole grapheme boundaries still
+advance the highlight based on the media clock.
 
 The main player and YouTube player share reading font selection for timed
 lyrics, untimed transcripts and translations. The browser tests exercise a
 `zh-Hans-SG` lyric with failed subset and full-font downloads, and a
 `zh-Hant-TW` YouTube translation that falls back when its catalog lookup
 fails. These checks verify the font request sequence, readable layout and
-timing on test devices. Cross-platform glyph coverage remains open.
+timing on test devices. A separate test with the pinned catalog held the
+Simplified Chinese subset response open. The Thai font rendered while that
+response was pending. Chromium attributed all five Chinese glyphs to the
+downloaded subset after release. Over two engines and two viewport sizes,
+Thai and Chinese text widths changed by up to 11.5 CSS pixels, line box
+heights changed by less than 0.02 CSS pixels, and the tested lines fit
+horizontally. These measurements cover two short cues, with broader
+cross-platform glyph coverage and layout stability still open.
 
 The catalog has 21 WOFF2 files totaling 23,909,768 bytes. The largest face is
 7,781,144 bytes, which remains a risk on a slow connection even though it is

@@ -88,8 +88,10 @@ def run(root, output, fresh=False):
     evaluation_catalog["version"] = digest(canonical(evaluation_catalog["fonts"]))
     scratch = output / "worker"
     scratch.mkdir(exist_ok=True)
-    if not (scratch / "private").is_symlink():
-        (scratch / "private").symlink_to(root / "private", target_is_directory=True)
+    for directory in ("private", "delivery"):
+        link = scratch / directory
+        if not link.is_symlink():
+            link.symlink_to((root / directory).resolve(), target_is_directory=True)
     write_atomic(scratch / "registry.json", canonical(evaluation_catalog))
 
     results = []

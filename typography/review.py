@@ -10,6 +10,8 @@ from urllib.parse import quote, urlsplit
 
 from catalog import canonical, digest, write_atomic
 from evaluate_corpus import CONFIDENT_TITLE_OCR, overlaps, title_regions, validate_cases
+from recognize import specimen_text
+from review_specimens import approved_specimen, specimen_catalogs
 
 FILTERS = {
     "method": "Resolution",
@@ -49,24 +51,49 @@ def bounds_style(region):
     return f"left:{left:.2%};top:{top:.2%};width:{right-left:.2%};height:{bottom-top:.2%}"
 
 
-def evidence(regions):
+def candidate_images(root, catalog, regions, title):
+    if catalog is None:
+        return {}
+    images = {}
+    for index, region in enumerate(regions):
+        if region["role"] != "album-title":
+            continue
+        text = region["text"]
+        if set(region["scripts"]) - {"Latn", "Grek", "Cyrl"}:
+            text = specimen_text(text, title, region["scripts"])
+        for candidate in region["candidates"][:3]:
+            path = approved_specimen(root, catalog, text, candidate)
+            if path is not None:
+                images[index, candidate["fontId"]] = quote(path.relative_to(root).as_posix())
+    return images
+
+
+def evidence(regions, images):
     if not regions:
         return "<p>No OCR regions.</p>"
     rows = []
-    for region in regions:
-        candidates = "".join(f"<li>{escape(item['fontId'])} · {item['similarity']:.3f} · retrieval rank "
-                             f"{item['retrievalRank']}</li>" for item in region["candidates"])
+    for index, region in enumerate(regions):
+        candidates = []
+        for item in region["candidates"]:
+            font_id = item["fontId"]
+            candidate = f"{escape(font_id)} · {item['similarity']:.3f} · retrieval rank {item['retrievalRank']}"
+            if ref := images.get((index, font_id)):
+                axes = " · ".join(f"{escape(tag)} {value:g}" for tag, value in sorted(item["axes"].items()))
+                if axes:
+                    candidate += f" · {axes}"
+                candidate += f'<img loading="lazy" src="{ref}" alt="Candidate specimen for {escape(font_id)}" width="640" height="120">'
+            candidates.append(f"<li>{candidate}</li>")
         coordinates = ", ".join(f"{value:.3f}" for value in region["bounds"])
         rows.append(f"<li><strong dir='auto'>{escape(region['text'])}</strong> · {escape(region['role'])} · "
                     f"{region['ocrConfidence']:.0%} OCR · {escape(region['classification'])}"
                     f"{' · ' + escape(region['association']) if region.get('association') else ''}"
                     f"<br>Bounds {coordinates} · {region['orientation']}°"
                     + (f"<br>Accepted {escape(region['match'])}" if region["match"] else "")
-                    + (f"<ul>{candidates}</ul>" if candidates else "") + "</li>")
+                    + (f"<ul>{''.join(candidates)}</ul>" if candidates else "") + "</li>")
     return f"<details><summary>OCR regions and candidate rankings ({len(rows)})</summary><ol>{''.join(rows)}</ol></details>"
 
 
-def article(title, origin, regions, profile, defects, content):
+def article(title, origin, regions, profile, defects, content, images=None):
     titles = title_regions(regions)
     score = max((region["ocrConfidence"] for region in titles), default=None)
     role = profile["roles"].get("album-title", {}) if profile else {}
@@ -90,7 +117,7 @@ def article(title, origin, regions, profile, defects, content):
     return (facets, f"""<article {attrs}>
       <header><p class="origin">{escape(origin)}</p><h2 dir="auto">{escape(title)}</h2><p>{escape(method.replace('-', ' '))}</p></header>
       {content}{direction}{f'<ul class="findings">{findings}</ul>' if findings else ''}
-      {evidence(regions)}</article>""")
+      {evidence(regions, images or {})}</article>""")
 
 
 def read_json(path):
@@ -114,10 +141,10 @@ def load_corpus_reports(inputs):
     for manifest_path, report_path in inputs:
         corpus = read_json(report_path)
         model = corpus["model"]
-        cases.extend((case, model) for case in licensed_cases(corpus, read_json(manifest_path)))
+        cases.extend((case, model, corpus["catalogVersion"]) for case in licensed_cases(corpus, read_json(manifest_path)))
         if model not in models:
             models.append(model)
-    validate_cases([case for case, _ in cases])
+    validate_cases([case for case, _, _ in cases])
     return cases, models
 
 
@@ -143,7 +170,7 @@ def corpus_findings(case):
 
 
 def licensed_comparisons(root, paths, cases, profiles):
-    by_id = {case["id"]: case for case, _ in cases}
+    by_id = {case["id"]: case for case, _, _ in cases}
     comparisons = {}
     for report_path in paths:
         views = read_json(report_path)
@@ -209,7 +236,7 @@ def player_comparison(root, captures, licensed=False):
             f'<div class="views">{"".join(views)}</div></details>', defects)
 
 
-def generate(root, recognition_path, corpus_path, profile_paths, additional_corpora=(), licensed_captures=()):
+def generate(root, recognition_path, corpus_path, profile_paths, additional_corpora=(), licensed_captures=(), catalog_roots=()):
     recognition = read_json(recognition_path)
     manifest = Path(__file__).with_name("corpus-independent.json")
     cases, models = load_corpus_reports([(manifest, corpus_path), *additional_corpora])
@@ -222,6 +249,8 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
             raise ValueError("Supply at most one persisted profile per artwork hash")
         profiles[checksum] = profile
     comparisons = licensed_comparisons(root, licensed_captures, cases, profiles)
+    catalogs = specimen_catalogs(catalog_roots)
+    controlled_catalog = catalogs.get(recognition["summary"]["catalog"])
     controls = {item["id"]: item for item in recognition["cases"]}
     articles = []
     for fixture in dict.fromkeys(view["fixture"] for view in captures):
@@ -248,8 +277,9 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
         comparison, clipping = player_comparison(root, [(view, root) for view in fixture_views])
         defects.extend(clipping)
         articles.append(article(fixture_views[0]["album"], "Generated player fixture", regions, profiles.get(checksum),
-                                defects, f'<div class="artwork-pair">{artwork}</div>{comparison}'))
-    for case, model in cases:
+                                defects, f'<div class="artwork-pair">{artwork}</div>{comparison}',
+                                candidate_images(root, controlled_catalog, regions, item["title"])))
+    for case, model, version in cases:
         profile = profiles.get(case["artwork"]["sha256"])
         context = f'<p>{licensed_reference(case["artwork"])}</p>'
         if edition := case.get("edition"):
@@ -264,7 +294,8 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
             comparison, clipping = player_comparison(root, comparisons[case["id"]], licensed=True)
             context += comparison
             defects.extend(clipping)
-        articles.append(article(case["title"], origin, case["regions"], profile, defects, context))
+        images = candidate_images(root, catalogs.get(version), case["regions"], case["title"])
+        articles.append(article(case["title"], origin, case["regions"], profile, defects, context, images))
     model_description = ", ".join(dict.fromkeys([recognition["summary"]["model"], *models]))
     return render(articles, model_description)
 
@@ -291,7 +322,10 @@ if __name__ == "__main__":
                         metavar=("MANIFEST", "REPORT"), help="Add a benchmark and its reviewed manifest")
     parser.add_argument("--licensed-comparisons", action="append", type=Path, default=[],
                         help="Add masked player screenshots from a licensed capture manifest")
+    parser.add_argument("--specimen-catalog", action="append", type=Path, default=[],
+                        help="Use this catalog version for approved raster comparisons")
     args = parser.parse_intermixed_args()
     root = args.root.resolve(strict=True)
     write_atomic(root / "typography-review.html",
-                 generate(root, args.recognition, args.corpus, args.profiles, args.additional_corpus, args.licensed_comparisons).encode())
+                 generate(root, args.recognition, args.corpus, args.profiles, args.additional_corpus,
+                          args.licensed_comparisons, args.specimen_catalog).encode())

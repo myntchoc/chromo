@@ -205,11 +205,21 @@ path/to/report.json`. Repeat this option for each benchmark. The generator
 verifies each report against its manifest and checks for duplicate covers or
 split conflicts across the combined inputs.
 
+To show same-text candidate specimens, pass the corresponding catalog with
+`--specimen-catalog /tmp/chromo-catalog`. For the controlled benchmark, pass
+`--specimen-catalog /tmp/chromo-review/recognition/worker`. Repeat the option for
+each distinct catalog version. Keep the private source and delivery notice
+directories available while generating the review. The report shows PNGs for
+up to three candidates per title region when their catalog version, font
+source, notice, delivery permissions, glyph coverage and axis values can be
+verified.
+
 Open `/tmp/chromo-review/typography-review.html` in a browser. Keep the generated
 PNGs and their relative paths alongside the HTML. The report checks attribution
 and recorded artwork hashes against the checked-in manifest. It links
 to the cited artwork revisions without embedding corpus images or font files.
-The player previews show the three generated cases. Captured CSS describes the
+The player previews cover three generated cases and any supplied licensed
+comparisons. Captured CSS describes the
 track title, and any supplied profile describes the album title. OCR confidence
 and candidate similarities describe the benchmark run. Use the
 [visual rubric](implementation.md#visual-quality-rubric) to record human ratings.

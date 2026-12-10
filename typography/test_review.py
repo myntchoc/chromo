@@ -59,7 +59,7 @@ class ReviewTest(unittest.TestCase):
             root = Path(directory)
 
             def write_report(manifest, filename):
-                report = {"model": "v11", "manifestSha256": digest(canonical(manifest)),
+                report = {"model": "v11", "catalogVersion": "b" * 64, "manifestSha256": digest(canonical(manifest)),
                           "cases": [dict(case, regions=[], durationMs=12) for case in manifest["cases"]]}
                 report_path = root / filename
                 report_path.write_bytes(canonical(report))
@@ -106,7 +106,7 @@ class ReviewTest(unittest.TestCase):
             root = Path(directory).resolve()
             report = root / "compare.json"
             artwork_hash = "a" * 64
-            cases = [({"id": "sample", "title": "Album", "artwork": {"sha256": artwork_hash}}, "v12")]
+            cases = [({"id": "sample", "title": "Album", "artwork": {"sha256": artwork_hash}}, "v12", "b" * 64)]
             profiles = {artwork_hash: {"id": "profile", "status": "resolved", "roles": {"album-title": {"method": "neutral-fallback"}}}}
             views = []
             for device in ("desktop", "mobile"):

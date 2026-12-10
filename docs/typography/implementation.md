@@ -523,10 +523,16 @@ neutral fallback. The captions show the captured track and album heading
 fonts and styles. The displayed treatments still reflect local artwork
 direction, with metal and neon materials in these captures.
 
+The OCR disclosures include 24 same-text PNG specimens from the top three
+recorded candidates per title region where the exact benchmark catalog permits
+delivery and the font covers the text. Each specimen uses the recorded axis
+settings. The candidate ranks describe OCR evidence. The player captions
+describe the rendered choices.
+
 The rendered review passed at 1440 × 900 and 390 × 844 in both Chromium and
-WebKit. Each run decoded 29 local PNGs after opening the licensed comparisons,
-counted 48 cases and 45 credited source links, and exercised the five filters,
-keyboard disclosure and reset. None had horizontal page overflow or script
+WebKit. Each run decoded 53 local PNGs after opening the comparisons and OCR
+disclosures, counted 48 cases and 45 credited source links, and exercised the
+five filters, keyboard disclosure and reset. None had horizontal page overflow or script
 errors. These checks cover the review interface. The player screenshots use
 Chromium. The licensed comparison covers three of the 45 licensed cases.
 

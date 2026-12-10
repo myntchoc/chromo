@@ -8,10 +8,44 @@ from PIL import Image
 
 from catalog import digest
 from lettering import normalize
-from recognize import approved_artwork, role_of, select_match, specimen_text
+from recognize import DetectedLine, approved_artwork, role_of, select_match, specimen_text, title_fragments
 
 
 class RecognitionTest(unittest.TestCase):
+    def test_split_title_requires_a_single_ordered_reading(self):
+        image = Image.new("RGB", (300, 300))
+        first = DetectedLine("THE WINTER", .94, [48, 15, 242, 45], image)
+        last = DetectedLine("GARDEN LIGHTS", .96, [38, 245, 261, 277], image)
+        repeat = DetectedLine(last.text, .90, [39, 246, 262, 278], image)
+        artist = DetectedLine("FIXTURE ARTIST", .99, [92, 100, 211, 119], image)
+        title = "The Winter Garden Lights"
+        self.assertEqual(title_fragments([last, first, repeat, artist], title, artist.text), {0, 1})
+        wrong_order = DetectedLine(last.text, .97, [38, 0, 261, 12], image)
+        self.assertEqual(title_fragments([first, wrong_order], title, artist.text), set())
+        self.assertEqual(title_fragments([first, last], title, first.text), set())
+        duplicate_heading = DetectedLine(first.text, .93, [48, 65, 242, 95], image)
+        self.assertEqual(title_fragments([first, last, duplicate_heading], title, artist.text), set())
+        other_frame = DetectedLine(last.text, .96, last.rect, image.copy())
+        self.assertEqual(title_fragments([first, other_frame], title, artist.text), set())
+
+    def test_fragment_evidence_keeps_ocr_text_and_skips_font_matching(self):
+        from recognize import analyze
+
+        image = Image.new("RGB", (300, 300))
+        lines = [DetectedLine("FIELD NOTES", .95, [30, 20, 270, 55], image),
+                 DetectedLine("AT DAWN", .94, [58, 230, 244, 260], image)]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "registry.json").write_text('{"version":"fixture","fonts":{}}')
+            with (patch("recognize.approved_artwork", return_value=image),
+                  patch("recognize.detect_lines", return_value=lines),
+                  patch("recognize.rank_candidates") as rank):
+                result = analyze({"sha256": "fixture"}, root, root, "Field Notes at Dawn", "Fixture Artist")
+            self.assertEqual([entry["text"] for entry in result["regions"]], ["FIELD NOTES", "AT DAWN"])
+            self.assertTrue(all(entry["role"] == "album-title" and entry["association"] == "title-fragment"
+                                and entry["match"] is None and not entry["candidates"] for entry in result["regions"]))
+            rank.assert_not_called()
+
     def test_role_resolution_excludes_artist_wordmarks_and_ambiguous_metadata(self):
         self.assertEqual(role_of("FIXTURE ARTIST", "Field Notes", "Fixture Artist"), "artist-name")
         self.assertEqual(role_of("共同", "共同", "共同"), "ambiguous")

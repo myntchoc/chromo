@@ -11,6 +11,7 @@ import time
 import unicodedata as ud
 from collections import defaultdict
 from dataclasses import dataclass
+from itertools import combinations, pairwise
 from pathlib import Path
 from statistics import median
 
@@ -20,7 +21,7 @@ from PIL import Image, ImageFont, ImageOps, features
 from catalog import ASSET_ID, canonical, digest, read_local, specimen_mask, write_atomic
 from ocr_models import language_names, verify_packs
 
-MODEL = "tesseract-glyph-shape-v7"
+MODEL = "tesseract-glyph-shape-v8"
 MAX_ARTWORK_BYTES = 16 * 1024 * 1024
 MAX_PIXELS = 12_000_000
 MAX_REGIONS = 12
@@ -240,6 +241,45 @@ def original_bounds(line, size):
     xs, ys = zip(*points)
     return [round(max(0, min(1, value / length)), 5)
             for value, length in zip((min(xs), min(ys), max(xs), max(ys)), (width, height) * 2)]
+
+
+def title_fragments(lines, title, artist):
+    """Associate distinct OCR rows without inventing a single font specimen."""
+    expected, artist_key = text_key(title), text_key(artist)
+    if not expected or expected == artist_key:
+        return set()
+    keys = [text_key(line.text) for line in lines]
+    if expected in keys:
+        return set()
+
+    def same_reading(first, second):
+        a, b, c, d = lines[first].rect
+        x, y, right, bottom = lines[second].rect
+        overlap = max(0, min(c, right) - max(a, x)) * max(0, min(d, bottom) - max(b, y))
+        return (keys[first] == keys[second] and lines[first].normalized is lines[second].normalized
+                and overlap >= .8 * max((c - a) * (d - b), (right - x) * (bottom - y)))
+
+    def rows_align(first, second):
+        a, b, c, d = lines[first].rect
+        x, y, right, bottom = lines[second].rect
+        return (lines[first].normalized is lines[second].normalized and d <= y
+                and min(c, right) - max(a, x) >= .25 * min(c - a, right - x)
+                and max(d - b, bottom - y) <= 3 * min(d - b, bottom - y))
+
+    candidates = []
+    for index in sorted(range(len(lines)), key=lambda index: -lines[index].confidence):
+        key = keys[index]
+        if (lines[index].confidence >= .80 and len(key) >= 4 and key != artist_key and key in expected
+                and not any(same_reading(index, earlier) for earlier in candidates)):
+            candidates.append(index)
+    candidates.sort(key=lambda index: lines[index].rect[1])
+    matches = []
+    for count in (2, 3):
+        for sequence in combinations(candidates, count):
+            if ("".join(keys[index] for index in sequence) == expected
+                    and all(rows_align(first, second) for first, second in pairwise(sequence))):
+                matches.append(sequence)
+    return set(matches[0]) if len(matches) == 1 else set()
 
 
 def estimated_rotation(mask):
@@ -537,7 +577,9 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng"):
     fonts = registry["fonts"]
     descriptors = index_catalog(registry_root, registry)
     regions = []
-    for line in detect_lines(image, languages, title, artist):
+    lines = detect_lines(image, languages, title, artist)
+    fragments = title_fragments(lines, title, artist)
+    for index, line in enumerate(lines):
         text = line.text
         role = role_of(text, title, artist)
         scripts = sorted({unicodedata.script(char) for char in text} - {"Zyyy", "Zinh", "Zzzz"})
@@ -545,7 +587,9 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng"):
                       role=role, orientation=line.orientation, classification="unclassified",
                       scripts=scripts, candidates=[], match=None)
         eligible = line.confidence >= .80 and len(text_key(text)) >= 3
-        if eligible and role in ("album-title", "artist-name"):
+        if index in fragments:
+            region.update(role="album-title", association="title-fragment", classification="unresolved-lettering")
+        elif eligible and role in ("album-title", "artist-name"):
             observed = observed_mask(line.normalized, line.rect)
             if observed is not None:
                 uppercase_latin = scripts == ["Latn"] and text.isupper()

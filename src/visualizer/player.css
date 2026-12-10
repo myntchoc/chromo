@@ -253,6 +253,7 @@ body:has(.chromo-demo) { margin: 0; }
         var(--lyric-muted) var(--word-progress));
       background-clip: text;
       color: transparent;
+      filter: drop-shadow(0 0 .12em color-mix(in oklab, var(--lyric-accent) 28%, transparent));
     }
     :is(.lyric-active, .lyric-parallel) [data-active="true"][style*="--word-progress"]:dir(rtl) {
       --word-direction: to left;

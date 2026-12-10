@@ -29,6 +29,11 @@ publishing. Only run these commands against the selected isolated environment.
 
 ## Rights and ingestion
 
+Provider modes, the current source-by-source access boundary, and the missing
+shared rate-limit dependency are documented in the
+[knowledge provider registry](knowledge-provider-registry.md). No external
+metadata provider is enabled for automatic discovery.
+
 - The pinned starter file has source and notice hashes for 21 OFL faces. The
   bootstrap fetches only from the pinned Google Fonts revision. Additional
   independent, commercial and user-authorized files use the same manifest

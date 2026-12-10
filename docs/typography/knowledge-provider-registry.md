@@ -1,0 +1,80 @@
+# Typography knowledge provider registry
+
+## Purpose
+
+Keep release metadata and typography evidence sources behind a reviewed policy
+boundary. The registry is descriptive. It does not fetch source pages, scrape
+restricted websites, or enable a provider by itself.
+
+The shared source policy is in
+[`shared/typography-providers.ts`](../../shared/typography-providers.ts).
+Runtime provider contracts and the safe discovery wrapper are in
+[`server/typography-knowledge-providers.ts`](../../server/typography-knowledge-providers.ts).
+
+## Current source state
+
+| Provider | Capabilities | Access mode | Automated access | Current status |
+| --- | --- | --- | --- | --- |
+| Reviewed local manifest | Import, provenance, validation | `manual-only` | Off | Existing CLI pathway |
+| Fonts In Use | Attribution discovery, provenance | `manual-only` | Off | Requires permission review before automation |
+| Font Meme | Attribution discovery, provenance | `manual-only` | Off | No automated permission verified |
+| Official designer, foundry, artist and label sources | Attribution, provenance, validation | `manual-only` | Off | Human-reviewed citations only |
+| MusicBrainz | Release lookup, provenance | `disabled` | Off | No adapter; terms, shared rate gate and live response unresolved |
+| Cover Art Archive | Release lookup, provenance | `disabled` | Off | No adapter or artwork-analysis grant |
+| Discogs | Release lookup, provenance | `disabled` | Off | No credentials or policy review |
+| Google Fonts | Font catalog, import, validation | `licensed-dataset` | Off in this registry | Existing pinned font-catalog bootstrap remains separate |
+| Community submissions | Proposed evidence, provenance | `manual-only` | Off | Shared moderation flow is not implemented |
+
+`enabled` defaults to false. Automatic discovery is allowed only for a reviewed
+`approved-api`, `licensed-dataset`, or `approved-automated` policy. `manual-only`
+and `disabled` policies cannot be made automatic by runtime configuration.
+External provider results must use `proposed` claim status. Different font IDs
+for the same role return a conflict without selecting a winner.
+
+## Runtime contract
+
+An adapter identifies its capabilities, access policy, health check, and
+optional release discovery method. `checkTypographyProviderHealth` does not
+contact a policy-disabled adapter. `discoverTypography` returns typed outcomes
+for a policy block, unsupported capability, no result, proposed evidence,
+conflicting evidence, timeout, provider error, or invalid response. Failures
+never contain untrusted provider response text.
+
+Discovery uses the provider's bounded timeout and exponential retry policy. If
+the policy requires a minimum interval, the caller must supply a rate-limit
+gate; absence of that gate blocks the call. This repository does not yet have
+the shared rate-limit implementation required to run such an adapter across
+multiple Cloudflare isolates. No external adapter is enabled in the registry.
+
+The operator import remains local and reviewed:
+
+```sh
+npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db import \
+  typography/knowledge/charli-xcx-brat-2024.json
+npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db inspect apple 1739079976
+```
+
+On 2026-12-11, the BRAT manifest imported into a fresh PGlite database and the
+Apple Music reference returned the documented Arial-family claim with its
+source, evidence note, edition and non-delivery status intact. This is a real
+reviewed manifest import; it is not evidence of live provider integration.
+
+## External permission and service limits
+
+MusicBrainz describes its web API as free for non-commercial use and directs
+commercial users to its commercial plans. It requires a meaningful User-Agent
+and limits each client application to one request per second. Chromo's
+applicable service terms are not yet established, so the adapter remains
+disabled. The [MusicBrainz API documentation](https://musicbrainz.org/doc/MusicBrainz_API)
+and [API rate-limiting rules](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting)
+are the source of these requirements.
+
+The recorded first live BRAT lookup returned HTTP 503 and was not retried. The
+service has not been live-verified. Do not interpret that response as a
+successful integration or as proof of a persistent outage.
+
+Fonts In Use and Font Meme remain manual-review sources. Do not infer an API,
+automated extraction permission, or a right to retain source page content.
+Every imported attribution still needs a source URL, evidence summary, exact
+edition scope, reviewer and retention decision before the claim model is
+considered complete.

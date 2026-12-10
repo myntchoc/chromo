@@ -17,7 +17,7 @@ model or add another database or job queue.
 
 | Phase | Existing behavior | Remaining work |
 | --- | --- | --- |
-| 7A Providers | Claims can be imported from reviewed JSON manifests. | A provider registry with declared capabilities and access rules, bounded discovery, typed failures, budgets, and a permitted live metadata adapter. |
+| 7A Providers | Code-defined source registry, reviewed access policies, typed discovery outcomes, bounded calls, retry backoff and an injected rate-limit gate. Mock tests cover success, failures, timeout, review bypass, conflict and disabled access. | A permitted live metadata adapter, shared rate-limit implementation, request budget, and live verification. No external adapter is enabled. |
 | 7B Identity | Operator imports link Spotify, Apple, YouTube, artwork hashes, and canonical MusicBrainz/Discogs release identifiers, validated UPC/EANs and local-audio hashes to a distinct edition key. Hash-bound local metadata accepts track title, ISRC, disc/track numbers and duration. | Automated metadata disambiguation, persisted resolution evidence and conflict status. MusicBrainz release-group IDs are metadata only and cannot resolve an edition by themselves. |
 | 7C Acquisition | Claims have role, font ID, optional variant, source URL, evidence tier, status and note. | Richer provenance and permissions, provider proposals, a separately moderated community submission path, and a legitimately sourced evaluation cohort. |
 | 7D Evidence | Claims can remain visible when a font is not deliverable. Different reviewed font IDs surface a conflict. | Reviewer and revision history, independent-source checks, family alias normalization, edition and role scope checks, withdrawn-claim invalidation, and policy-backed verification. |
@@ -55,6 +55,12 @@ The first live BRAT lookup returned HTTP 503. The API was not retried. This
 does not establish whether the cause was this request, the shared host rate
 limit, or service load. The provider is not verified against a live response.
 
+The new [provider registry record](knowledge-provider-registry.md) keeps all
+external metadata adapters disabled until their access policy and runtime
+controls are complete. The existing reviewed local manifest path remains
+usable. A fresh local PGlite import and profile read verified the BRAT record;
+that verifies curated ingestion only, not a provider API.
+
 Sources: [MusicBrainz API](https://musicbrainz.org/doc/MusicBrainz_API),
 [MusicBrainz rate limiting](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting),
 [MusicBrainz database license](https://musicbrainz.org/doc/MusicBrainz_Database/License).
@@ -67,3 +73,15 @@ distinct exact aliases. Local track metadata must carry the same audio hash as
 the alias. A release-group ID belongs to edition metadata and cannot
 independently resolve a profile. Operator-reviewed aliases link exact-release
 references to their edition.
+
+## Provider architecture slice
+
+The shared registry records each source's capabilities, access mode, policy
+review, enablement, retention, timeout, retry count, and minimum request
+interval. Runtime adapters implement health and optional discovery methods.
+The runner blocks unreviewed or disabled providers, returns only proposed
+claims, preserves conflicting claims, and bounds provider work. A provider
+with a request interval must be given a rate-limit gate before it can run.
+Chromo does not yet have a shared gate or a live metadata adapter, so this
+contract currently prevents those calls instead of approximating service
+limits with a per-process counter.

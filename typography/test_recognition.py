@@ -22,8 +22,10 @@ class RecognitionTest(unittest.TestCase):
         ImageDraw.Draw(mask).text((85, 225), title, font=ImageFont.load_default(size=35), fill=255)
         blank = image.convert("RGB")
         image.paste(image.point(lambda value: value + 4), mask=mask)
-        lines = detect_lines(image.convert("RGB"), "eng", title, "Fixture Artist")
+        source = image.convert("RGB")
+        lines = detect_lines(source, "eng", title, "Fixture Artist")
         [recovery] = [line for line in lines if getattr(line, "association", None) == "contrast-recovery"]
+        self.assertIs(recovery.normalized, source)
         self.assertEqual(recovery.text, title)
         self.assertEqual(recovery.orientation, 0)
         self.assertGreaterEqual(recovery.confidence, .90)
@@ -31,6 +33,32 @@ class RecognitionTest(unittest.TestCase):
         self.assertLess(abs(recovery.rect[3] - mask.getbbox()[3]), 5)
         self.assertFalse(any(role_of(line.text, title, "Fixture Artist") == "album-title"
                              for line in detect_lines(blank, "eng", title, "Fixture Artist")))
+
+    def test_deskew_timeouts_leave_one_bounded_contrast_attempt(self):
+        from subprocess import TimeoutExpired
+
+        image = Image.new("RGB", (300, 300), "white")
+        image.putpixel((100, 100), (0, 0, 0))
+        enhanced = image.convert("L")
+        elapsed = 0.0
+
+        def ocr(frame, languages, segmentation=11, timeout=20):
+            nonlocal elapsed
+            if timeout == 20:
+                elapsed += 11
+                return []
+            elapsed += timeout
+            if frame is enhanced:
+                return [ocr_line([("TITLE", 96, (30, 50, 115, 74))])]
+            raise TimeoutExpired("tesseract", timeout)
+
+        with (patch("recognize.time.monotonic", side_effect=lambda: elapsed),
+              patch("recognize.tesseract", side_effect=ocr),
+              patch("recognize.flat_lettering_regions", return_value=[(20, 20, 120, 50), (30, 100, 130, 130)]),
+              patch("recognize.local_contrast", return_value=enhanced)):
+            [recovery] = detect_lines(image, "eng", "Title", "Fixture Artist")
+        self.assertEqual(recovery.association, "contrast-recovery")
+        self.assertEqual(elapsed, 32)
 
     def test_shared_credit_line_recovers_title_and_artist_word_bounds(self):
         header = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"

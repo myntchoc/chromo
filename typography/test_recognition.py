@@ -1,3 +1,4 @@
+from statistics import median
 import tempfile
 import unittest
 from pathlib import Path
@@ -161,3 +162,20 @@ class GeometryTest(unittest.TestCase):
         for x, height in enumerate((15, 60, 20, 53, 15, 47, 20, 33)):
             draw.rectangle((x * 38, 30 - height // 2, x * 38 + 14, 30 + height // 2), fill=255)
         self.assertIsNone(normalize_perspective(mask))
+
+    def test_perspective_normalization_preserves_ink_outside_the_fitted_envelopes(self):
+        from PIL import ImageDraw
+        from evaluate_perspective import project
+        from recognize import glyph_bands, normalize_perspective
+
+        mask = Image.new("L", (340, 94))
+        draw = ImageDraw.Draw(mask)
+        for x in range(0, 340, 38):
+            draw.rectangle((x, 24, x + 18, 83), fill=255)
+        draw.rectangle((77, 2, 91, 16), fill=255)
+        projected = project(mask, .65)
+        result = normalize_perspective(projected.crop(projected.getbbox()))
+        self.assertIsNotNone(result)
+        corrected, _ = result
+        caps = [top for _, top, _ in glyph_bands(corrected)]
+        self.assertGreater(median(caps) - min(caps), 14)

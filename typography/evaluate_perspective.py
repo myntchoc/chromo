@@ -3,6 +3,7 @@
 import argparse
 import html
 import json
+from itertools import product
 from pathlib import Path
 
 from PIL import Image
@@ -26,22 +27,30 @@ def project(mask, scale):
                            change / width, 0), resample=Image.Resampling.BICUBIC)
 
 
-def run(root, output):
+def run(root, output, validation=False):
     output.mkdir(parents=True, exist_ok=True)
     original = json.loads((root / "registry.json").read_bytes())
     fonts = original["fonts"]
-    renderable = {key: font for key, font in fonts.items()
-                  if font["classification"] != "reading" and font["familyId"] not in UNKNOWN}
+    indexed = ("orbitron", "bungee", "atkinsonhyperlegible", "caveat") if validation else FACES
+    withheld = ("spacemono", "instrumentserif") if validation else UNKNOWN
+    renderable = {key: font for key, font in fonts.items() if font["familyId"] not in withheld and
+                  (font["classification"] != "reading" or font["familyId"] in indexed)}
     scratch = output / "worker"
     scratch.mkdir(exist_ok=True)
-    if not (scratch / "private").exists():
-        (scratch / "private").symlink_to(root / "private", target_is_directory=True)
+    linked_assets = scratch / "private"
+    assets = root / "private"
+    if linked_assets.is_symlink() and linked_assets.resolve() != assets:
+        raise ValueError("Evaluation output is already linked to another catalog")
+    if not linked_assets.is_symlink():
+        linked_assets.symlink_to(assets, target_is_directory=True)
     write_atomic(scratch / "registry.json", canonical(dict(original, fonts=renderable, version=digest(canonical(renderable)))))
     results = []
-    for face in (*FACES, *UNKNOWN):
+    specimens = (tuple(product(("RIVER ORBIT", "PAPER MONUMENT", "TIDE TABLE"), SCALES))
+                 if validation else tuple(zip(LABELS, SCALES)))
+    for face in (*indexed, *withheld):
         key = face + ".regular"
         font = (root / "private" / fonts[key]["analysis"]["file"]).read_bytes()
-        for index, (label, scale) in enumerate(zip(LABELS, SCALES)):
+        for index, (label, scale) in enumerate(specimens):
             mask = specimen_mask(font, label)
             mask.thumbnail((660, 72), Image.Resampling.LANCZOS)
             warped = project(mask, scale)
@@ -53,14 +62,15 @@ def run(root, output):
                          evidence="Generated cover with pinned OFL face", analyze=True)
             regions = analyze(grant, output, scratch, label, "Fixture Artist")["regions"]
             titles = [region for region in regions if region["role"] == "album-title"]
-            selected = next((region["match"] for region in titles if region["match"]), None)
-            expected = key if face not in UNKNOWN else None
+            matches = {region["match"] for region in titles if region["match"]}
+            selected = next(iter(matches)) if len(matches) == 1 else None
+            expected = key if face not in withheld else None
             results.append(dict(image=path.name, font=key, title=label, rightScale=scale, expected=expected,
                                 selected=selected, passMatch=selected == expected,
                                 topCandidate=next((region["candidates"][0]["fontId"] for region in titles
                                                    if region["candidates"]), None), regions=titles))
 
-    report = {"model": MODEL, "results": results, "groups": {}}
+    report = {"model": MODEL, "suite": "validation" if validation else "controlled", "results": results, "groups": {}}
     for group, cases in (
         ("upright", [case for case in results if case["expected"] and case["rightScale"] == 1]),
         ("perspective", [case for case in results if case["expected"] and case["rightScale"] != 1]),
@@ -69,8 +79,13 @@ def run(root, output):
         report["groups"][group] = {"correct": sum(case["passMatch"] for case in cases), "total": len(cases),
                                    "corrections": sum(any(region.get("perspective") for region in case["regions"])
                                                       for case in cases)}
+        report["groups"][group]["detected"] = sum(bool(case["regions"]) for case in cases)
+        report["groups"][group]["ranked"] = sum(case["topCandidate"] is not None for case in cases)
         if group != "unknown":
-            report["groups"][group]["first_candidate_correct"] = sum(case["topCandidate"] == case["expected"] for case in cases)
+            report["groups"][group]["reranked_first_correct"] = sum(case["topCandidate"] == case["expected"] for case in cases)
+            report["groups"][group]["retrieved_top_five"] = sum(any(
+                candidate["fontId"] == case["expected"] and candidate["retrievalRank"] <= 5
+                for region in case["regions"] for candidate in region["candidates"]) for case in cases)
     write_atomic(output / "perspective.json", canonical(report))
     write_atomic(output / "perspective.html", review(report).encode())
     return report
@@ -103,6 +118,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("registry", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--validation", action="store_true", help="Cross new labels with all ratios and different families")
     options = parser.parse_args()
-    result = run(options.registry.resolve(), options.output.resolve())
+    result = run(options.registry.resolve(), options.output.resolve(), options.validation)
     print(json.dumps({"model": result["model"], "groups": result["groups"]}, indent=2))

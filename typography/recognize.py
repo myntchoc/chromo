@@ -362,10 +362,13 @@ def normalize_perspective(mask):
 
     scale = left_height / right_height
     height = round((left_height + right_height) / 2)
-    padding = max(2, round(height * .09))
-    corrected = mask.transform((mask.width, height + 2 * padding), Image.Transform.PERSPECTIVE, (
+    # The fitted edges can exclude accents. Bound the output using all four input corners.
+    first_row = math.floor(min(-top_left / left_height, -top_right / right_height) * height) - 1
+    last_row = math.ceil(max((mask.height - top_left) / left_height,
+                             (mask.height - top_right) / right_height) * height) + 1
+    corrected = mask.transform((mask.width, last_row - first_row), Image.Transform.PERSPECTIVE, (
         scale, 0, 0, (top_right * scale - top_left) / mask.width, left_height / height,
-        top_left - padding * left_height / height, (scale - 1) / mask.width, 0,
+        top_left + first_row * left_height / height, (scale - 1) / mask.width, 0,
     ), resample=Image.Resampling.BILINEAR)
     bounds = corrected.getbbox()
     if bounds:

@@ -176,7 +176,10 @@ of 9/9. A separate seven-cover stress set recovered all four known faces at
 15°, −15°, 30° and 90°. The joined display face was withheld, the artist
 label was recovered at −90° in the artist role, and the out-of-catalog
 rotated face was rejected. All seven expected outcomes and orientations
-passed the executable stress-set check. The stress set uses original flat-background Latin specimens from
+passed the executable stress-set check. The same check scored v3 at 0/7.
+V3 missed all four transformed indexed titles and accepted the joined
+display lettering as Oswald. The v4 model also processed an approved job
+through the local database and returned Archivo via the profile resolver. The stress set uses original flat-background Latin specimens from
 pinned fonts. Broader background styles, perspective, handwriting, curved
 lettering and multilingual OCR remain unverified.
 

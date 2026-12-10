@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Preferences } from "../../shared/contracts";
 import { lrclibLookupResponse, type LyricLookupRequest } from "../../shared/lyric-lookup";
-import { neutralDirection } from "../../shared/typography";
 import { type Lyrics, lyricsTier, lyricsWithDisplayEnds } from "../../shared/lyric-timeline";
 import { readSessionToken } from "../session-token";
 import { LyricStage } from "../visualizer/LyricStage";
@@ -11,7 +10,7 @@ import { useLyricAccess } from "../visualizer/remote-lyrics";
 import { tierLabels } from "../visualizer/SourcePanel";
 import { TypographyInspector } from "../visualizer/TypographyInspector";
 import { TypographyTitle } from "../visualizer/TypographyTitle";
-import { typographyPresentation, useSelectedFont, useTypographyFont, useTypographyPreference, useTypographyProfile } from "../visualizer/typography";
+import { typographyPresentation, useLyricRoleFonts, useSelectedFont, useTypographyFont, useTypographyPreference, useTypographyProfile } from "../visualizer/typography";
 import { atLyricBoundary } from "../visualizer/sources";
 import { maxTimingOffsetMs } from "../visualizer/source-options";
 
@@ -91,7 +90,8 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
     [font, preference.value, profile]);
   const { family } = useTypographyFont(selected.font, album);
   const [showTypography, setShowTypography] = useState(false);
-  const trackDirection = profile?.direction ?? neutralDirection;
+  const track = useMemo(() => typographyPresentation(profile, "track-title", undefined, null, undefined), [profile]);
+  const trackFamily = useTypographyFont(track.font, title).family;
   const [offsetOverride, setOffsetOverride] = useState<number>();
   const offsetMs = offsetOverride ?? preferences.manualLyricOffsetMs;
   const [system, setSystem] = useState(systemAccessibility);
@@ -110,7 +110,8 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
   const durationMs = recording?.durationMs;
   const timedStage = useMemo(() => lyrics && durationMs !== undefined ? lyricsWithDisplayEnds(lyrics, durationMs) : lyrics,
     [lyrics, durationMs]);
-  const visual = useMemo(() => ({ selected, family, trackDirection }), [selected, family, trackDirection]);
+  const roleFonts = useLyricRoleFonts(lyrics ?? noLyrics, profile, preferences.preferReadingFont);
+  const visual = useMemo(() => ({ selected, family, track, trackFamily, roleFonts }), [selected, family, track, trackFamily, roleFonts]);
   const [shown, setShown] = useState(visual);
   const previousClock = useRef(position);
   useLayoutEffect(() => {
@@ -299,7 +300,7 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
   }
 
   const synced = timedStage && position !== undefined;
-  return <div className="studio-youtube-layout">
+  return <div className="studio-youtube-layout" style={shown.roleFonts}>
     <div className="studio-youtube-video" ref={host} />
     <div className="studio-youtube-details">
       {(canLookUp || lyrics) && <section className="studio-youtube-lyrics" aria-label={synced ? "Synced lyrics" : "Lyrics"}
@@ -314,7 +315,8 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
           </header>
           <LyricStage lyrics={synced ? timedStage : noLyrics} positionMs={(position ?? 0) + offsetMs}
             title={title} recordingId={id} fullscreen={false}
-            titlePresentation={profile ? <TypographyTitle text={title} direction={shown.trackDirection} /> : undefined}
+            titlePresentation={profile ? <TypographyTitle text={title} direction={shown.track.direction}
+              face={shown.track.font} family={shown.trackFamily} axes={shown.track.axes} /> : undefined}
             reducedMotion={preferences.reducedMotion || system.reducedMotion} readingFont={readingFont}
             empty={{ artist: recording?.artist }} />
           <footer>

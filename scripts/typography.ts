@@ -13,7 +13,7 @@ import { drizzle as pgliteDrizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
 import { assetHash, edition, fontId, knowledgeClaim, letteringAsset, recognition, releaseReference, renderingFont } from "../shared/typography";
-import { typographyAssets, typographyJobs, typographyKnowledge, typographyLettering } from "../server/db/schema";
+import { typographyAssets, typographyJobs } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
 import { parseDatabaseEnv } from "../server/env";
@@ -24,7 +24,8 @@ const digest = (data: string | Uint8Array) => createHash("sha256").update(data).
 const log = (data: object) => process.stdout.write(`${JSON.stringify(data)}\n`);
 
 const grant = z.object({
-  source: z.enum(["owned", "licensed"]), analyze: z.literal(true), sha256: assetHash,
+  source: z.enum(["owned", "licensed"]), analyze: z.literal(true), retainDerived: z.literal(true),
+  publishEvidence: z.boolean().default(false), sha256: assetHash,
   file: z.string().min(1).max(300), evidence: z.string().min(1).max(1000),
   languages: z.string().regex(/^[a-z0-9_]+(?:\+[a-z0-9_]+){0,3}$/).default("eng"),
 });
@@ -131,27 +132,10 @@ async function importRelease(db: Db, path: string) {
     return `${provider}:${id}`;
   }))];
   if (release.artworkHash) keys.push(`artwork:${release.artworkHash}`);
-  await db.execute(sql`
-    with keys as (select distinct jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb) as key),
-    saved as (
-      insert into typography_editions (key, release, artwork_grant, active)
-      values (${release.key}, ${JSON.stringify(release)}::jsonb, ${artwork ? JSON.stringify(artwork) : null}::jsonb, true)
-      on conflict (key) do update set release = excluded.release, artwork_grant = excluded.artwork_grant, active = true
-      returning key
-    ), retired as (
-      delete from typography_references where edition_key = ${release.key} and key not in (select key from keys)
-    )
-    insert into typography_references (key, edition_key)
-    select keys.key, saved.key from keys cross join saved
-    on conflict (key) do update set edition_key = case
-      when typography_references.edition_key = excluded.edition_key then excluded.edition_key
-      else null end
-  `);
-  for (const { id, claim } of config.knowledge) {
-    await db.insert(typographyKnowledge).values({ id: `${release.key}/${id}`, editionKey: release.key, claim })
-      .onConflictDoUpdate({ target: typographyKnowledge.id, set: { claim } });
-  }
-  const imported = [];
+  const claims = config.knowledge.map(({ id, claim }) => ({
+    id: `${release.key}/${id}/${digest(JSON.stringify(claim))}`, claim,
+  }));
+  const imported: { id: string; hash: string; lettering: z.infer<typeof letteringAsset> }[] = [];
   for (const { asset, file, rendition } of config.lettering) {
     const source = await localPath(folder, file);
     const temporary = await mkdtemp(join(tmpdir(), "chromo-lettering-"));
@@ -167,15 +151,45 @@ async function importRelease(db: Db, path: string) {
       if (asset.hash !== hash) throw new Error("Normalized lettering hash differs from the approved rendition");
       await storeAsset(db, hash, renditionMetadata.contentType, bytes);
       const id = `${release.key}/${asset.id}/${asset.version}`;
-      imported.push(id);
-      await db.insert(typographyLettering).values({ id, editionKey: release.key, hash, lettering: data })
-        .onConflictDoUpdate({ target: typographyLettering.id, set: { hash, lettering: data, active: true } });
+      imported.push({ id, hash, lettering: data });
     } finally {
       await rm(temporary, { recursive: true, force: true });
     }
   }
-  await db.execute(sql`update typography_lettering set active = false where edition_key = ${release.key}
-    and id not in (select jsonb_array_elements_text(${JSON.stringify(imported)}::jsonb))`);
+  await db.execute(sql`
+    with keys as (select distinct jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb) as key),
+    incoming_claims as (
+      select * from jsonb_to_recordset(${JSON.stringify(claims)}::jsonb) as x(id text, claim jsonb)
+    ), incoming_marks as (
+      select * from jsonb_to_recordset(${JSON.stringify(imported)}::jsonb) as x(id text, hash text, lettering jsonb)
+    ), saved as (
+      insert into typography_editions (key, release, artwork_grant, active)
+      values (${release.key}, ${JSON.stringify(release)}::jsonb, ${artwork ? JSON.stringify(artwork) : null}::jsonb, true)
+      on conflict (key) do update set release = excluded.release, artwork_grant = excluded.artwork_grant, active = true
+      returning key
+    ), retired_aliases as (
+      delete from typography_references where edition_key = ${release.key} and key not in (select key from keys)
+    ), saved_aliases as (
+      insert into typography_references (key, edition_key)
+      select keys.key, saved.key from keys cross join saved
+      on conflict (key) do update set edition_key = case
+        when typography_references.edition_key = excluded.edition_key then excluded.edition_key
+        else null end
+    ), retired_claims as (
+      update typography_knowledge set active = false where edition_key = ${release.key}
+      and id not in (select id from incoming_claims) and active
+    ), saved_claims as (
+      insert into typography_knowledge (id, edition_key, claim, active)
+      select incoming_claims.id, saved.key, incoming_claims.claim, true from incoming_claims cross join saved
+      on conflict (id) do update set active = true
+    ), retired_lettering as (
+      update typography_lettering set active = false where edition_key = ${release.key}
+      and id not in (select id from incoming_marks) and active
+    )
+    insert into typography_lettering (id, edition_key, hash, lettering, active)
+    select incoming_marks.id, saved.key, incoming_marks.hash, incoming_marks.lettering, true from incoming_marks cross join saved
+    on conflict (id) do update set hash = excluded.hash, lettering = excluded.lettering, active = true
+  `);
   log({ event: "typography_release_imported", release: release.key, references: new Set(keys).size });
 }
 
@@ -192,7 +206,8 @@ export async function enqueueTypography(db: Db, catalogVersion: string) {
     insert into typography_jobs (id, edition_key, artwork_hash, catalog_version, model_version, status)
     select ${typographyJobId(catalogVersion)},
       e.key, e.release->>'artworkHash', ${catalogVersion}, ${modelVersion},
-      case when artwork_grant->>'analyze' = 'true' and artwork_grant->>'sha256' = release->>'artworkHash'
+      case when artwork_grant->>'analyze' = 'true' and artwork_grant->>'retainDerived' = 'true'
+        and artwork_grant->>'sha256' = release->>'artworkHash'
         and artwork_grant->>'source' in ('owned', 'licensed') then 'pending' else 'restricted' end
     from typography_editions e where active and release->>'artworkHash' is not null
     on conflict (id) do update set status = excluded.status, attempts = 0, result = null, lease = null,

@@ -230,7 +230,7 @@ body:has(.chromo-demo) { margin: 0; }
 
 .lyric-active {
   --lyric-size: clamp(2.55rem, 6.8vw, 6.75rem);
-  font: var(--cue-style) 600 var(--lyric-fit, var(--lyric-size)) / var(--cue-leading) var(--cue-family);
+  font: var(--cue-style) 600 var(--lyric-fit, var(--lyric-size)) / var(--cue-leading) var(--role-family, var(--cue-family));
   color: var(--lyric-accent);
   text-wrap: balance;
   text-align: start;
@@ -270,7 +270,7 @@ body:has(.chromo-demo) { margin: 0; }
   display: grid;
   gap: .5em;
   color: var(--lyric-muted);
-  font: 400 clamp(1.25rem, 1rem + 1.9vw, 2.75rem) / 1.25 var(--cue-family);
+  font: 400 clamp(1.25rem, 1rem + 1.9vw, 2.75rem) / 1.25 var(--role-family, var(--cue-family));
 }
 .lyric-stage[data-parallel] { gap: clamp(.65rem, 2vw, 1.4rem); }
 .lyric-lane-label {
@@ -286,7 +286,7 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
 .lyric-nearby {
   block-size: 2lh;
   color: var(--lyric-muted);
-  font: var(--cue-style) 400 clamp(1.3rem, 2.3vw, 2rem) / 1.2 var(--cue-family);
+  font: var(--cue-style) 400 clamp(1.3rem, 2.3vw, 2rem) / 1.2 var(--role-family, var(--cue-family));
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -475,18 +475,21 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
   --lyric-reading-family: "Noto Sans", "Noto Sans Arabic",
     var(--additional-reading-fonts, system-ui), system-ui, sans-serif;
 }
+.demo-transcript p[data-reading-role] {
+  font-family: var(--role-family, inherit);
+}
 .demo-transcript p[data-lyric-font="reading"] {
-  font-family: var(--lyric-reading-family);
+  font-family: var(--role-family, var(--lyric-reading-family));
   font-size-adjust: from-font;
 }
 :is(.lyric-stage, .demo-transcript) p[lang]:lang(zh, zh-Hans, zh-CN, zh-SG) {
-  font-family: var(--reading-zh-hans, system-ui), var(--lyric-reading-family);
+  font-family: var(--role-family, var(--reading-zh-hans, system-ui), var(--lyric-reading-family));
 }
 :is(.lyric-stage, .demo-transcript) p[lang]:lang(zh-Hant, zh-TW, zh-HK, zh-MO) {
-  font-family: var(--reading-zh-hant, system-ui), var(--lyric-reading-family);
+  font-family: var(--role-family, var(--reading-zh-hant, system-ui), var(--lyric-reading-family));
 }
 :is(.lyric-stage, .demo-transcript) p[lang]:lang(ja) {
-  font-family: "Noto Sans JP", var(--lyric-reading-family);
+  font-family: var(--role-family, "Noto Sans JP", var(--lyric-reading-family));
   font-style: normal;
   font-size-adjust: from-font;
 }
@@ -765,4 +768,17 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
     background: Highlight;
     text-decoration: underline;
   }
+}
+
+:where(.lyric-stage, .demo-transcript) p[data-reading-role="vocal"] {
+  --role-family: var(--vocal-role-font);
+}
+:where(.lyric-stage, .demo-transcript) p[data-reading-role="background"] {
+  --role-family: var(--background-role-font);
+}
+:where(.lyric-stage, .demo-transcript) p[data-reading-role="translation"] {
+  --role-family: var(--translation-role-font);
+}
+:where(.lyric-stage, .demo-transcript) p[data-reading-role="romanization"] {
+  --role-family: var(--romanization-role-font);
 }

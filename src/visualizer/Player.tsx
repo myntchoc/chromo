@@ -23,7 +23,7 @@ import { lyricLanguage, needsReadingFont, needsReadingFontForText } from "./lyri
 import { type ArtworkCache, artworkFont, useLocalArtwork } from "./local-artwork";
 import { listeningColors, type ThemeRecipe } from "./palette";
 import { TypographyTitle } from "./TypographyTitle";
-import { typographyPresentation, useCatalogReadingFonts, useLocalTypographyRelease, useSelectedFont, useTypographyFont,
+import { typographyPresentation, useCatalogReadingFonts, useLocalTypographyRelease, useLyricRoleFonts, useSelectedFont, useTypographyFont,
   useTypographyPreference, useTypographyProfile } from "./typography";
 import "./typography.css";
 import { formatTime } from "./media-time";
@@ -42,6 +42,7 @@ const demoLight: Record<ThemeRecipe, string> = { "blue-hour": "#455474", "paper-
 type AlbumLayout = {
   font: AlbumFont;
   recipe: ThemeRecipe;
+  roleFonts?: ReturnType<typeof useLyricRoleFonts>;
   display?: { album: TitlePresentation; track: TitlePresentation; artist: TitlePresentation };
   treatment?: NonNullable<ReturnType<typeof useLocalArtwork>["artwork"]>["treatment"];
 };
@@ -234,12 +235,14 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   const [lookupApproved, setLookupApproved] = useState(false);
   const typography = useTypographyProfile(lookupApproved && localRelease.hash ? { provider: "artwork", id: localRelease.hash } :
     localTrack?.artwork || embedded.media?.cover || embedded.reading ? undefined : localTrack?.providerTypography);
-  const typographyKey = localTrack ? typography?.edition.key ?? localRelease.key : undefined;
+  const providerEdition = localTrack?.providerTypography && !artwork?.file ? typography?.edition.key : undefined;
+  const typographyKey = localTrack ? providerEdition ?? localRelease.key : undefined;
   const albumPreference = useTypographyPreference(typographyKey, "album-title", getToken);
   const trackPreference = useTypographyPreference(typographyKey, "track-title", getToken);
   const chosenAlbum = useSelectedFont(albumPreference.value?.fontId);
   const chosenTrack = useSelectedFont(trackPreference.value?.fontId);
   const provisional = options.theme ? undefined : artwork?.direction;
+  const roleFonts = useLyricRoleFonts(lyrics, typography, preferences.preferReadingFont);
   const albumDirection = useMemo(() => typographyPresentation(typography, "album-title", provisional, albumPreference.value, chosenAlbum),
     [albumPreference.value, chosenAlbum, provisional, typography]);
   const trackDirection = useMemo(() => typographyPresentation(typography, "track-title", provisional, trackPreference.value, chosenTrack),
@@ -251,13 +254,13 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   const artistFace = useTypographyFont(artistDirection.font, artist);
   const sample = useMemo(() => albumFontSample(track.title, noLyrics), [track.title]);
   const layout = useMemo<AlbumLayout>(() => ({
-    font: fontId, recipe, treatment: artwork?.treatment,
+    font: fontId, recipe, treatment: artwork?.treatment, roleFonts,
     display: localTrack ? {
       album: { ...albumDirection, family: albumFace.family },
       track: { ...trackDirection, family: trackFace.family },
       artist: { ...artistDirection, family: artistFace.family },
     } : undefined,
-  }), [albumDirection, albumFace.family, artistDirection, artistFace.family, artwork?.treatment, fontId, localTrack, recipe, trackDirection, trackFace.family]);
+  }), [albumDirection, albumFace.family, artistDirection, artistFace.family, artwork?.treatment, fontId, localTrack, recipe, roleFonts, trackDirection, trackFace.family]);
   const activeLayout = useAlbumLayout(layout, displayLyrics, positionMs, sample, playing);
   const display = activeLayout.display;
   const font = albumFonts[activeLayout.font];
@@ -503,7 +506,7 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
       canLookup={Boolean(localRelease.hash) && !lookupApproved} onLookup={() => setLookupApproved(true)}
       onBack={() => setInspecting(false)} />}
     <section ref={playerRef} className="demo-player"
-      style={readingStyle} aria-labelledby="track-title" hidden={inspecting}
+      style={{ ...readingStyle, ...activeLayout.roleFonts }} aria-labelledby="track-title" hidden={inspecting}
       data-fullscreen={fullscreen.active ? fullscreen.mode : undefined} data-reduce-motion={reducedMotion}
       data-high-contrast={contrast || undefined}>
       {/* biome-ignore lint/a11y/useMediaCaption: The visualizer provides the selected lyric transcript below. */}

@@ -62,7 +62,7 @@ beforeAll(async () => {
     { hash: withheld, contentType: "font/woff2", bytesBase64: "d09GMg==" },
   ]);
   await db.insert(typographyEditions).values([
-    { key: release.key, release, artworkGrant: { sha256: artwork, source: "owned", analyze: true } },
+    { key: release.key, release, artworkGrant: { sha256: artwork, source: "owned", analyze: true, retainDerived: true } },
     { key: "field-notes.alternate", release: { ...release, key: "field-notes.alternate", artworkHash: withheld, references: [] } },
   ]);
   await db.insert(typographyReferences).values([

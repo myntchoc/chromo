@@ -29,8 +29,8 @@ rights-cleared font specimens and original synthetic covers for recognition test
 | 2. Detection and retrieval | Blocked | `typography/recognize.py` detects real title regions and rejects uncertain matches. V3 indexed retrieval was 14/15, short of 95%. A broader independently rights-cleared corpus and evaluation of generalization across scripts, perspective and stylization remain open. |
 | 3. Reranking | Complete with documented limitations | Same-text overlap and nine or fewer variable-axis specimens per candidate. V3 controlled top-five after reranking was 15/15. No broad independent evaluation of transforms, typography scripts, or variable axes. |
 | 4. Procedural typography | Blocked | `TypographyTitle.tsx`, `typography.css`, the existing palette and lyric stage produce procedural lighting, texture, sizing, alignment and motion effects. Synthetic screen captures are available. Discovery rights and human fidelity rubric remain open. |
-| 5. Profiles and jobs | Complete with documented limitations | Migration `0005`, Pages routes, isolated worker, alias and profile tests, deduplication and lease recovery. A local run persisted a resolved profile. Hosted migration, operating budgets and cache latency at load remain unmeasured. |
-| 6. Shaping | Blocked | Browser shaping, system and on-demand catalog fallback plus phrase-level complex-script protection. Existing Japanese and Arabic cases run in the player. Complete glyph and shaping evidence across all requested scripts, browser hosts and language subsets remains open. |
+| 5. Profiles and jobs | Complete with documented limitations | Migrations `0005` and `0006`, Pages routes, isolated worker, alias and profile tests, deduplication and lease recovery. A local run persisted a resolved profile. Hosted migration, operating budgets and cache latency at load remain unmeasured. |
+| 6. Shaping | Blocked | Browser shaping, system and on-demand catalog fallback plus phrase-level complex-script protection. Eleven script samples ran in the player. The Arabic fixture retained one shaped line across a timed split. Complete glyph and shaping evidence across all requested scripts, browser hosts and language subsets remains open. |
 | 7. Verified knowledge | Complete with documented limitations | Reviewed source records, conflicts, provenance and independent delivery gating. Tested that a verified restricted face retains its attribution and is not served. No new commercial attributions were asserted. |
 | 8. Custom lettering | Complete with documented limitations | Reviewed, hash-bound transparent raster and restricted SVG path formats. Tests reject external SVG resources. Official assets require an appropriate grant and have not been obtained. |
 | 9. Corrections and preferences | Complete with documented limitations | Device and Clerk-scoped versioned choices, preview and reset, plus separate factual and quality reports. Tests cover isolation and persistence. Broader cross-release preference learning and moderation tooling remain open. |
@@ -42,8 +42,8 @@ artwork bytes to the worker input. The worker builds model-specific descriptors,
 records OCR bounds, retrieves eligible catalog variants, reranks with same-text
 specimens and stores the pool with its model and catalog versions. Pages resolves
 a profile from that result, verified attributions and authorized lettering.
-Profiles are content-addressed snapshots. The public font and asset routes use the
-active catalog. Account routes apply a Clerk owner to personal adjustments and
+Profiles are content-addressed snapshots. Approved edition lookups can enqueue one job per input version. The public font
+and asset routes use the active catalog. Account routes apply a Clerk owner to personal adjustments and
 feedback. The player applies typography after the face loads and at a lyric
 boundary when playback is active. The local player can start from a neutral or
 artwork-inspired profile while the optional catalog request runs.

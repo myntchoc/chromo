@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import {
   type AlbumTypographyProfile, type ReleaseReference, type RenderingFont,
   type TypographyDirection, type TypographyOverride, type TypographyRole,
   fontCovers, neutralDirection, profileResponse, renderingFont, typographyOverride,
 } from "../../shared/typography";
+import { lineText, type Lyrics } from "../../shared/lyric-timeline";
 import { readSessionToken } from "../session-token";
 import type { CoverComposition } from "./cover-composition";
 
@@ -148,22 +149,24 @@ export function useSelectedFont(id: string | undefined) {
 
 export function useTypographyPreference(release: string | undefined, role: TypographyRole, getToken?: () => Promise<string | null>) {
   const key = release ? `chromo-typography-1:${release}:${role}` : undefined;
-  const [saved, setSaved] = useState<{ key: string; value: TypographyOverride | null }>();
+  const [saved, setSaved] = useState<{ key: string; account?: typeof getToken; version: number; value: TypographyOverride | null }>();
   useEffect(() => {
     if (!key || !release) return;
     const controller = new AbortController();
     if (!getToken) {
       try {
         const parsed = typographyOverride.nullable().safeParse(JSON.parse(localStorage.getItem(key) ?? "null"));
-        setSaved({ key, value: parsed.success ? parsed.data : null });
-      } catch { setSaved({ key, value: null }); }
+        setSaved({ key, version: 0, value: parsed.success ? parsed.data : null });
+      } catch { setSaved({ key, version: 0, value: null }); }
     } else {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]);
       void readSessionToken(getToken, signal).then(async (token) => {
         if (!token) return;
         const path = `override?${new URLSearchParams({ release, role })}`;
-        const { value } = overridePayload.parse(await typographyJson(path, signal, { headers: { authorization: `Bearer ${token}` } }));
-        if (!controller.signal.aborted) setSaved({ key, value });
+        const result = overridePayload.parse(await typographyJson(path, signal, { headers: { authorization: `Bearer ${token}` } }));
+        if (!controller.signal.aborted) setSaved((previous) =>
+          previous?.key === key && previous.account === getToken && previous.version > result.version ?
+            previous : { key, account: getToken, ...result });
       }).catch(() => {});
     }
     return () => controller.abort();
@@ -181,17 +184,18 @@ export function useTypographyPreference(release: string | undefined, role: Typog
           method: "PATCH", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
           body: JSON.stringify({ release, role, value: parsed }),
         }));
-        setSaved({ key, value: result.value });
+        setSaved((previous) => previous?.key === key && previous.account === getToken && previous.version > result.version ?
+          previous : { key, account: getToken, ...result });
       } else {
         if (parsed) localStorage.setItem(key, JSON.stringify(parsed));
         else localStorage.removeItem(key);
-        setSaved({ key, value: parsed });
+        setSaved({ key, version: 0, value: parsed });
       }
       return true;
     } catch { return false; }
   }
 
-  return { value: key && saved?.key === key ? saved.value : null, save, release };
+  return { value: key && saved?.key === key && saved.account === getToken ? saved.value : null, save, release };
 }
 
 export function artworkDirection(composition: CoverComposition): TypographyDirection {
@@ -315,4 +319,32 @@ export function useCatalogReadingFonts(samples: readonly { text: string; languag
     if (id === "notosanstc.regular") readingStyle["--reading-zh-hant"] = `"${name}"`;
   }
   return readingStyle;
+}
+
+
+export function useLyricRoleFonts(lyrics: Lyrics, profile: AlbumTypographyProfile | null | undefined, forceReading: boolean) {
+  const samples = useMemo(() => {
+    const groups = { vocal: "", background: "", translation: "", romanization: "" };
+    if (lyrics.kind === "none") return groups;
+    for (const line of lyrics.lines) {
+      groups[line.lane?.kind ?? "vocal"] += "kind" in line ? lineText(line) : line.text;
+    }
+    return groups;
+  }, [lyrics]);
+  const readingFace = (role: TypographyRole, text: string) => {
+    const font = profile?.roles[role]?.font;
+    return font && text && !forceReading && ["reading", "sans", "serif"].includes(font.classification) ? font : undefined;
+  };
+  const vocal = useTypographyFont(readingFace("primary-lyrics", samples.vocal), samples.vocal).family;
+  const background = useTypographyFont(readingFace("secondary-lyrics", samples.background), samples.background).family;
+  const translation = useTypographyFont(readingFace("translation", samples.translation), samples.translation).family;
+  const romanization = useTypographyFont(readingFace("romanization", samples.romanization), samples.romanization).family;
+  return useMemo(() => {
+    const style: Record<`--${string}`, string> = {};
+    if (vocal) style["--vocal-role-font"] = `"${vocal}", var(--lyric-reading-family)`;
+    if (background) style["--background-role-font"] = `"${background}", var(--lyric-reading-family)`;
+    if (translation) style["--translation-role-font"] = `"${translation}", var(--lyric-reading-family)`;
+    if (romanization) style["--romanization-role-font"] = `"${romanization}", var(--lyric-reading-family)`;
+    return style;
+  }, [background, romanization, translation, vocal]);
 }

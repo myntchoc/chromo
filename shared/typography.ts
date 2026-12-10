@@ -116,7 +116,7 @@ export const feedbackRequest = z.object({
 export type TypographyFeedback = z.infer<typeof feedbackRequest>;
 
 export function fontCovers(font: RenderingFont, text: string) {
-  return Array.from(text).every((char) => {
+  return Array.from(new Set(text)).every((char) => {
     if (/^\p{Default_Ignorable_Code_Point}$/u.test(char)) return true;
     const code = char.codePointAt(0) ?? 0;
     return font.coverage.some(([start, end]) => start <= code && code <= end);

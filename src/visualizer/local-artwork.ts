@@ -79,7 +79,7 @@ export function createArtworkCache() {
       };
       const title = albumTitle(track.album);
       const artist = albumTitle(track.artist);
-      const match = title && artist && [...entries].find(([other, value]) =>
+      const match = title && [...entries].find(([other, value]) =>
         other !== track && title === albumTitle(other.album) && artist === albumTitle(other.artist) &&
         value.snapshot && sameArtwork(snapshot, value.snapshot));
       const shared = match ? match[1].snapshot : undefined;
@@ -99,7 +99,7 @@ export function createArtworkCache() {
   function equivalent(first: LocalTrack, second: LocalTrack) {
     const title = albumTitle(first.album);
     const artist = albumTitle(first.artist);
-    if (!title || title !== albumTitle(second.album) || !artist || artist !== albumTitle(second.artist)) return false;
+    if (!title || title !== albumTitle(second.album) || artist !== albumTitle(second.artist)) return false;
     const a = entries.get(first)?.snapshot;
     const b = entries.get(second)?.snapshot;
     return Boolean(a && b && sameArtwork(a, b));

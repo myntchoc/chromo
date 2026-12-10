@@ -117,6 +117,7 @@ export const typographyKnowledge = pgTable("typography_knowledge", {
   id: text().primaryKey(),
   editionKey: text("edition_key").notNull().references(() => typographyEditions.key, { onDelete: "cascade" }),
   claim: jsonb().$type<KnowledgeClaim>().notNull(),
+  active: boolean().notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index("typography_knowledge_edition").on(table.editionKey)]);
 

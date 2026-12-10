@@ -32,6 +32,7 @@ export function TypographyInspector({ text, profile, titleRole = "album-title", 
   const selected = useSelectedFont(choice?.fontId);
   const display = typographyPresentation(profile, titleRole, provisional, choice, selected);
   const loaded = useTypographyFont(display.font, text);
+  const selectedReady = selected?.id === draft.fontId && Boolean(loaded.family) && !loaded.failed;
   const alternatives = profile?.roles[titleRole]?.alternatives ?? [];
   const identification = profile?.roles[titleRole]?.identification;
 
@@ -98,7 +99,7 @@ export function TypographyInspector({ text, profile, titleRole = "album-title", 
         value={draft.texture ?? display.direction.texture}
         onChange={(event) => setDraft({ ...draft, texture: event.currentTarget.valueAsNumber })} /></label>
       <div className="studio-actions">
-        <button type="button" disabled={Boolean(draft.fontId && (!loaded.family || loaded.failed))}
+        <button type="button" disabled={Boolean(draft.fontId && !selectedReady)}
           onClick={() => { void save(draft); }}>Save typography</button>
         <button type="button" onClick={() => { void save(null); }}>Restore automatic typography</button>
         <button type="button" onClick={() => setEditing(false)}>Cancel</button>

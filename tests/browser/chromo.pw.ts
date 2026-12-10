@@ -1032,7 +1032,7 @@ test("an album material override previews, survives reload and restores the artw
 
   await openEdition();
   await page.getByRole("button", { name: "Customize album typography" }).click();
-  await page.getByLabel("Material", { exact: true }).selectOption("chrome");
+  await page.getByRole("combobox", { name: "Material", exact: true }).selectOption("chrome");
   await expect(page.locator(".album-typography-preview [data-material=chrome]")).toBeVisible();
   await page.getByRole("button", { name: "Save typography", exact: true }).click();
   await expect(page.getByText("Typography saved.", { exact: true })).toBeVisible();

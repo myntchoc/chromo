@@ -4,7 +4,7 @@ The web application runs on Cloudflare Pages. Typography metadata, release alias
 published assets and account preferences use the same isolated Neon PostgreSQL
 environment as Chromo. Use a dedicated operator database role for publishing and
 processing. The Pages role should only read catalog, assets, editions, claims and jobs,
-and write profile snapshots and authenticated preference and feedback records.
+and write profile snapshots, approved edition job requests, and authenticated preference and feedback records.
 
 ## Local setup
 
@@ -49,9 +49,9 @@ publishing. Only run these commands against the selected isolated environment.
   corresponding release identifier is available. Artwork aliases are exact bytes,
   so re-encoded covers need an explicit reviewed mapping. A conflict aborts import.
 - Supply cover bytes from an owned or individually licensed source. A grant records
-  the file under the private artwork root, its SHA-256, evidence string, and installed
+  the file under the private artwork root, its SHA-256, evidence string, explicit `analyze` and `retainDerived` grants, and installed
   Tesseract languages such as `eng+jpn`. The worker checks rights before opening
-  the image. Spotify, Apple Music and YouTube provider artwork stays out of analysis
+  the image. Enable `publishEvidence` only if the grant permits public OCR and region evidence. Spotify, Apple Music and YouTube provider artwork stays out of analysis
   by default. The local inspector can read approved artwork on-device and only
   sends its hash to the catalog when the listener requests that lookup.
 - Claims use independent `id` values and `reviewed`, `proposed`, or `withdrawn`
@@ -90,8 +90,8 @@ TYPOGRAPHY_PYTHON=/tmp/chromo-typography-python/bin/python \
 npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db inspect youtube fixture_video
 ```
 
-An album profile request only reads or materializes a profile from existing
-inputs. Each worker run enqueues currently reviewed editions and handles a
+An album profile request can queue an existing edition with a valid artwork and derived-data grant.
+Each worker run also enqueues currently reviewed editions and handles a
 bounded number of jobs. No user request enqueues an external URL or paid work.
 For a hosted deployment, run the worker periodically with a read-only artwork
 mount, a writable directory for the catalog descriptors, an isolated restricted

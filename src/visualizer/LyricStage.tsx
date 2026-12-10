@@ -158,7 +158,7 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
       // biome-ignore lint/a11y/noNoninteractiveTabindex: This named, scrollable region must be reachable by keyboard.
       <section className="lyric-stage lyric-plain" aria-label="Untimed lyrics" tabIndex={0}
         data-lyric-font={readingFont ? "reading" : undefined}>
-        {lyrics.lines.map(({ id, text: content, lane, language }) => <p key={id} dir="auto" lang={lyricLanguage(content, language)}>
+        {lyrics.lines.map(({ id, text: content, lane, language }) => <p key={id} dir="auto" lang={lyricLanguage(content, language)} data-reading-role={lane?.kind ?? "vocal"}>
           {lane && lane.kind !== "vocal" && <small className="lyric-lane-label" dir="ltr" lang="en">{lyricLaneLabels[lane.kind]}</small>}
           {content}
         </p>)}
@@ -167,7 +167,7 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
   }
 
   const phrase = <p ref={line} className={density === "dense" ? "lyric-active lyric-dense" : "lyric-active"}
-    dir="auto" lang={lyricLanguage(text, active?.language)} data-title={!active || undefined} data-cue-kind={active?.kind === "words" && joinedOrComplex.test(text) ? "line" : active?.kind}>
+    dir="auto" data-reading-role={active?.lane?.kind ?? (active ? "vocal" : undefined)} lang={lyricLanguage(text, active?.language)} data-title={!active || undefined} data-cue-kind={active?.kind === "words" && joinedOrComplex.test(text) ? "line" : active?.kind}>
     {active ? cueText(active, positionMs, activeWord, reducedMotion) : titlePresentation ?? text}
   </p>;
   const timed = lyrics.kind === "timed";
@@ -189,7 +189,7 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
       {empty.message && <p className="lyric-unavailable-help" role="status">{empty.message}</p>}
     </div>}
     {simultaneous.length > 1 && <div className="lyric-parallel" aria-hidden="true">
-      {simultaneous.slice(1).map(({ cue }) => <p key={cue.id} dir="auto" lang={lyricLanguage(lineText(cue), cue.language)}>
+      {simultaneous.slice(1).map(({ cue }) => <p key={cue.id} dir="auto" data-reading-role={cue.lane?.kind ?? "vocal"} lang={lyricLanguage(lineText(cue), cue.language)}>
         {cueText(cue, positionMs, activeWordIndex(cue, positionMs), reducedMotion)}
       </p>)}
     </div>}

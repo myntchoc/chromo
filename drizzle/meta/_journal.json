@@ -43,6 +43,13 @@
       "when": 1796899984821,
       "tag": "0005_album_typography",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796901218254,
+      "tag": "0006_typography_knowledge_revisions",
+      "breakpoints": true
     }
   ]
 }

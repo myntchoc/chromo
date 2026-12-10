@@ -92,8 +92,17 @@ def run(root, output):
                 region = next((region for region in evidence["regions"] if region["role"] == "album-title"), None)
                 candidates = region["candidates"] if region else []
                 selected = region["match"] if region else None
+                specimen = None
+                if selected:
+                    specimen = case + "-specimen.png"
+                    source = root / "private" / fonts[selected]["analysis"]["file"]
+                    reference = specimen_mask(source.read_bytes(), label)
+                    reference.thumbnail((650, 110))
+                    sample = Image.new("RGB", (680, 140), "#131b29")
+                    sample.paste("#f0f3fa", (15, 15), reference)
+                    sample.save(output / specimen)
                 results.append({"id": case, "split": split, "title": label, "font": f"{face}.regular" if face else None,
-                                "image": path.name, "titleRegion": region, "candidates": candidates, "selected": selected, "ms": duration,
+                                "image": path.name, "titleRegion": region, "candidates": candidates, "selected": selected, "specimen": specimen, "ms": duration,
                                 "expect": "blank" if not face else "unknown" if face in UNKNOWN else "indexed"})
     summary = {
         "model": "tesseract-glyph-shape-v3", "catalog": evaluation_catalog["version"],
@@ -116,12 +125,18 @@ def review(results, summary):
             left, top, right, bottom = (100 * number for number in bounds)
             overlay = f'<span class="bounds" style="left:{left}%;top:{top}%;width:{right-left}%;height:{bottom-top}%"></span>'
         candidates = ", ".join(f'{item["fontId"]} ({item["similarity"]:.2f})' for item in entry["candidates"][:5]) or "None"
+        classification = region["classification"] if region else "no-title-region"
+        confidence = "strong" if region and region["ocrConfidence"] >= .80 else "weak" if region else "absent"
+        specimen = (f'<img src="{entry["specimen"]}" alt="Rendered specimen for {html.escape(entry["selected"])}" width="680" height="140">'
+                    if entry["specimen"] else "")
         row = f"""<article data-result="{html.escape('visual-match' if entry['selected'] else 'neutral-fallback')}"
             data-script="{('Latin' if region else 'Unknown')}" data-split="{entry['split']}"
+            data-confidence="{confidence}" data-classification="{classification}"
             data-failure="{str(entry['expect'] == 'indexed' and entry['font'] != entry['selected']).lower()}">
         <h2>{html.escape(entry['title'])}</h2><figure><img src="{entry['image']}" alt="Generated artwork for {html.escape(entry['title'])}" width="800" height="600">{overlay}</figure>
-        <dl><dt>Source face</dt><dd>{html.escape(entry['font'] or 'No lettering')}</dd>
+        {specimen}<dl><dt>Source face</dt><dd>{html.escape(entry['font'] or 'No lettering')}</dd>
         <dt>Selected candidate</dt><dd>{html.escape(entry['selected'] or 'Rejected')}</dd>
+        <dt>Lettering evidence</dt><dd>{classification} · {confidence} OCR</dd>
         <dt>Ranked candidates and similarities</dt><dd>{html.escape(candidates)}</dd>
         <dt>Worker duration</dt><dd>{entry['ms']} ms</dd></dl></article>"""
         rows.append(row)
@@ -138,9 +153,11 @@ def review(results, summary):
         """<p><label>Resolution <select id="resultFilter"><option value="">All</option><option>visual-match</option><option>neutral-fallback</option></select></label>
         <label>Split <select id="splitFilter"><option value="">All</option><option>calibration</option><option>evaluation</option></select></label>
         <label>Script <select id="scriptFilter"><option value="">All</option><option>Latin</option><option>Unknown</option></select></label>
+        <label>OCR confidence <select id="confidenceFilter"><option value="">All</option><option>strong</option><option>weak</option><option>absent</option></select></label>
+        <label>Lettering <select id="classificationFilter"><option value="">All</option><option>typeface-like</option><option>unresolved-lettering</option><option>unclassified</option><option>no-title-region</option></select></label>
         <label><input type="checkbox" id="failures">Show misses</label></p>
         <main id="cases">""" + "".join(rows) + """</main><script>
-        const filters = Object.fromEntries(["result","split","script"].map(key=>[key,document.getElementById(key+"Filter")]));
+        const filters = Object.fromEntries(["result","split","script","confidence","classification"].map(key=>[key,document.getElementById(key+"Filter")]));
         const failures = document.getElementById("failures");
         document.querySelectorAll("select,input").forEach(control=>control.addEventListener("change",()=>{
           document.querySelectorAll("article").forEach(card=>{card.hidden = Object.entries(filters).some(([key,input])=>

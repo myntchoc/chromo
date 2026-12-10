@@ -17,7 +17,7 @@ export const LyricTranscript = memo(function LyricTranscript({ lyrics, readingFo
       const label = kind && kind !== "vocal" ? lyricLaneLabels[kind] : vocalLabels.get(lyricLaneKey(line));
       const text = "kind" in line ? lineText(line) : line.text;
       return <p key={line.id} dir="auto" lang={lyricLanguage(text, line.language)}
-        data-lyric-font={readingFont || needsReadingFontForText(text) ? "reading" : undefined}>
+        data-reading-role={kind ?? "vocal"} data-lyric-font={readingFont || needsReadingFontForText(text) ? "reading" : undefined}>
         {label && <small className="lyric-lane-label" dir="ltr" lang="en">{label}</small>}
         {text}
       </p>;

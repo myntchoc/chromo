@@ -8,10 +8,44 @@ from PIL import Image
 
 from catalog import digest
 from lettering import normalize
-from recognize import DetectedLine, approved_artwork, detect_lines, role_of, select_match, specimen_text, title_fragments
+from recognize import DetectedLine, approved_artwork, detect_lines, ocr_line, parse_ocr_lines, role_of, select_match, specimen_text, split_shared_credit, title_fragments
 
 
 class RecognitionTest(unittest.TestCase):
+    def test_shared_credit_line_recovers_title_and_artist_word_bounds(self):
+        header = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"
+        rows = [
+            "5\t1\t1\t1\t1\t1\t20\t90\t70\t30\t98\tFIXTURE",
+            "5\t1\t1\t1\t1\t2\t99\t90\t64\t30\t97\tARTIST",
+            "5\t1\t1\t1\t1\t3\t165\t90\t60\t30\t96\tFIELD",
+            "5\t1\t1\t1\t1\t4\t233\t90\t55\t30\t95\tNOTES",
+        ]
+        image = Image.new("RGB", (320, 200), "white")
+        reading = parse_ocr_lines("\n".join([header, *rows]), image.size)
+        with patch("recognize.tesseract", return_value=reading), patch("recognize.estimated_rotation", return_value=0):
+            lines = detect_lines(image, "eng", "Field Notes", "Fixture Artist")
+        self.assertEqual([(line.text, line.rect, line.association) for line in lines], [
+            ("FIXTURE ARTIST", [20, 90, 163, 120], "shared-ocr-line"),
+            ("FIELD NOTES", [165, 90, 288, 120], "shared-ocr-line"),
+        ])
+        self.assertAlmostEqual(lines[1].confidence, .955)
+
+    def test_shared_credit_requires_complete_distinct_roles_and_separate_boxes(self):
+        title = ("TITLE", 98, (20, 20, 96, 50))
+        delimiter = ("|", 91, (99, 20, 102, 50))
+        artist = ("ARTIST", 96, (104, 20, 170, 50))
+        groups = split_shared_credit(ocr_line([title, delimiter, artist]), "Title", "Artist")
+        self.assertEqual([(item["text"], item["rect"]) for item in groups],
+                         [("TITLE", [20, 20, 96, 50]), ("ARTIST", [104, 20, 170, 50])])
+        for queue, album, performer in (
+            ([title, ("OTHER", 90, (98, 20, 140, 50)), artist], "Title", "Artist"),
+            ([title, ("ARTIST", 99, (92, 20, 170, 50))], "Title", "Artist"),
+            ([title, ("ARTIST", 79, artist[2])], "Title", "Artist"),
+            ([title, title], "Title", "Title"),
+        ):
+            with self.subTest(queue=queue):
+                self.assertEqual(split_shared_credit(ocr_line(queue), album, performer), ())
+
     def test_split_title_requires_a_single_ordered_reading(self):
         image = Image.new("RGB", (300, 300))
         first = DetectedLine("THE WINTER", .94, [48, 15, 242, 45], image)

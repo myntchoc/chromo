@@ -21,7 +21,7 @@ from PIL import Image, ImageFont, ImageOps, features
 from catalog import ASSET_ID, canonical, digest, read_local, specimen_mask, write_atomic
 from ocr_models import language_names, verify_packs
 
-MODEL = "tesseract-glyph-shape-v8"
+MODEL = "tesseract-glyph-shape-v9"
 MAX_ARTWORK_BYTES = 16 * 1024 * 1024
 MAX_PIXELS = 12_000_000
 MAX_REGIONS = 12
@@ -64,6 +64,14 @@ def tesseract(image, languages, segmentation=11, timeout=20):
     return parse_ocr_lines(result.stdout.decode("utf-8"), image.size)
 
 
+def ocr_line(words):
+    boxes = [box for _, _, box in words]
+    return dict(text=" ".join(text for text, _, _ in words),
+                ocrConfidence=sum(confidence for _, confidence, _ in words) / (100 * len(words)),
+                rect=[min(box[0] for box in boxes), min(box[1] for box in boxes),
+                      max(box[2] for box in boxes), max(box[3] for box in boxes)], words=words)
+
+
 def parse_ocr_lines(tsv, size):
     words = defaultdict(list)
     for row in csv.DictReader(io.StringIO(tsv), delimiter="\t", quoting=csv.QUOTE_NONE):
@@ -90,14 +98,9 @@ def parse_ocr_lines(tsv, size):
                 and box[2] - box[0] <= (bottom - top) * .12
                 and box[1] <= top - excess and box[3] >= bottom + excess
             )]
-        text = " ".join(word[0] for word in line)
-        if len(text) > 100:
-            continue
-        boxes = [word[2] for word in line]
-        rect = [min(box[0] for box in boxes), min(box[1] for box in boxes),
-                max(box[2] for box in boxes), max(box[3] for box in boxes)]
-        confidence = sum(word[1] for word in line) / (100 * len(line))
-        lines.append({"text": text, "ocrConfidence": confidence, "rect": rect})
+        reading = ocr_line(line)
+        if len(reading["text"]) <= 100:
+            lines.append(reading)
     return sorted(lines, key=lambda line: -line["ocrConfidence"])[:MAX_REGIONS]
 
 
@@ -147,8 +150,8 @@ def retry_lines(image, languages, deadline):
         x, y = max(0, left - padding), max(0, top - padding)
         crop = image.crop((x, y, min(image.width, right + padding), min(image.height, bottom + padding)))
         for line in bounded_ocr(crop, languages, deadline, 7):
-            line["rect"] = [value + offset for value, offset in zip(line["rect"], (x, y, x, y))]
-            retries.append(line)
+            retries.append(ocr_line([(text, confidence, (a + x, b + y, c + x, d + y))
+                                     for text, confidence, (a, b, c, d) in line["words"]]))
     return retries
 
 
@@ -165,6 +168,28 @@ def role_of(text, title, artist):
     if key == text_key(title):
         return "album-title"
     return "other"
+
+
+def split_shared_credit(row, title, artist):
+    title_key, artist_key = text_key(title), text_key(artist)
+    if (min(len(title_key), len(artist_key)) < 3 or title_key == artist_key
+            or text_key(row["text"]) not in (title_key + artist_key, artist_key + title_key)):
+        return ()
+    words = row.get("words", ())
+    keys = [text_key(word[0]) for word in words]
+    for cut in range(1, len(words)):
+        if not keys[cut]:
+            continue
+        left_key, right_key = "".join(keys[:cut]), "".join(keys[cut:])
+        if {left_key, right_key} != {title_key, artist_key}:
+            continue
+        end = max(index for index in range(cut) if keys[index]) + 1
+        first, second = ocr_line(words[:end]), ocr_line(words[cut:])
+        a, b = first["rect"], second["rect"]
+        if (min(first["ocrConfidence"], second["ocrConfidence"]) >= .80
+                and (a[2] <= b[0] or b[2] <= a[0])):
+            return first, second
+    return ()
 
 
 UNSPACED_SCRIPTS = {"Hani", "Hira", "Kana", "Thai"}
@@ -188,11 +213,12 @@ def specimen_text(text, reference, scripts):
     return reference if comparable(text) == comparable(reference) else text
 
 
-def observed_mask(image, rect):
+def observed_mask(image, rect, tight_horizontal=False):
     left, top, right, bottom = rect
     padding = max(2, (bottom - top) // 7)
-    crop = ImageOps.grayscale(image.crop((max(0, left - padding), max(0, top - padding),
-                                         min(image.width, right + padding), min(image.height, bottom + padding))))
+    side = 0 if tight_horizontal else padding
+    crop = ImageOps.grayscale(image.crop((max(0, left - side), max(0, top - padding),
+                                         min(image.width, right + side), min(image.height, bottom + padding))))
     width, height = crop.size
     edges = [crop.getpixel((x, y)) for x, y in
              [(x, y) for x in range(width) for y in (0, height - 1)] +
@@ -221,6 +247,7 @@ class DetectedLine:
     rect: list[int]
     normalized: Image.Image
     correction: int = 0
+    association: str | None = None
 
     @property
     def orientation(self):
@@ -308,7 +335,13 @@ def detect_lines(image, languages, title, artist):
         return line.confidence >= .80 and role_of(line.text, title, artist) == "album-title"
 
     def reading(rows, normalized, angle=0):
-        return [DetectedLine(row["text"], row["ocrConfidence"], row["rect"], normalized, angle) for row in rows]
+        detected = []
+        for row in rows:
+            segments = split_shared_credit(row, title, artist)
+            for segment in segments or (row,):
+                detected.append(DetectedLine(segment["text"], segment["ocrConfidence"], segment["rect"], normalized,
+                                             angle, "shared-ocr-line" if segments else None))
+        return detected[:MAX_REGIONS]
 
     lines = reading(tesseract(image, languages), image)
     first = next((line for line in lines if is_title(line)), None)
@@ -319,7 +352,7 @@ def detect_lines(image, languages, title, artist):
         first = next((line for line in lines if is_title(line)), None)
 
     if first is not None:
-        ink = observed_mask(image, first.rect)
+        ink = observed_mask(image, first.rect, tight_horizontal=first.association == "shared-ocr-line")
         angle = estimated_rotation(ink) if ink is not None else 0
         angles = (angle,) if angle else ()
     else:
@@ -597,11 +630,13 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng"):
         region = dict(text=text, ocrConfidence=line.confidence, bounds=original_bounds(line, image.size),
                       role=role, orientation=line.orientation, classification="unclassified",
                       scripts=scripts, candidates=[], match=None)
+        if line.association:
+            region["association"] = line.association
         eligible = line.confidence >= .80 and len(text_key(text)) >= 3
         if index in fragments:
             region.update(role="album-title", association="title-fragment", classification="unresolved-lettering")
         elif eligible and role in ("album-title", "artist-name"):
-            observed = observed_mask(line.normalized, line.rect)
+            observed = observed_mask(line.normalized, line.rect, tight_horizontal=line.association == "shared-ocr-line")
             if observed is not None:
                 uppercase_latin = scripts == ["Latn"] and text.isupper()
                 geometry = normalize_perspective(observed) if uppercase_latin else None

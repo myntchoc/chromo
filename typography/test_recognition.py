@@ -217,6 +217,31 @@ class RecognitionTest(unittest.TestCase):
                                 and entry["match"] is None and not entry["candidates"] for entry in result["regions"]))
             rank.assert_not_called()
 
+    def test_artist_scoped_analysis_keeps_artist_font_evidence_without_title_regions(self):
+        from recognize import analyze
+
+        image = Image.new("RGB", (300, 300))
+        lines = [DetectedLine("REVIEWED TITLE", .99, [30, 20, 270, 55], image),
+                 DetectedLine("FIXTURE ARTIST", .99, [30, 230, 270, 260], image)]
+        candidate = {"fontId": "fixture.regular", "familyId": "fixture", "similarity": .99,
+                     "retrievalRank": 1, "axes": {}, "joinedRun": 0}
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "registry.json").write_text('{"version":"fixture","fonts":{}}')
+            with (patch("recognize.approved_artwork", return_value=image),
+                  patch("recognize.detect_lines", return_value=lines),
+                  patch("recognize.observed_mask", return_value=Image.new("L", (120, 24), 255)),
+                  patch("recognize.longest_joined_run", return_value=1),
+                  patch("recognize.rank_candidates", return_value=[candidate]),
+                  patch("recognize.select_match", return_value="fixture.regular")):
+                result = analyze({"sha256": "fixture"}, root, root, "Reviewed Title", "Fixture Artist",
+                                 roles=("artist-name",))
+
+        self.assertEqual([region["role"] for region in result["regions"]], ["artist-name"])
+        self.assertEqual(result["regions"][0]["text"], "FIXTURE ARTIST")
+        self.assertEqual(result["regions"][0]["match"], "fixture.regular")
+        self.assertEqual(result["regions"][0]["candidates"], [candidate])
+
     def test_local_retry_requires_source_grounding_and_a_unique_title_pair(self):
         image = Image.new("RGB", (400, 397), "#aaaaaa")
         anchor = ocr_line([("MEMORIES", 94, (261, 347, 379, 369))])

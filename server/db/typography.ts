@@ -1,5 +1,5 @@
 import { neon } from "@neondatabase/serverless";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-http";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { z } from "zod";
@@ -7,7 +7,7 @@ import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
   type ReleaseEdition, type ReleaseReference, type RenderingFont, type TypographyFeedback, type TypographyOverride,
-  type TypographyRole, assetHash, catalogFont, fontCovers, hasConflictingTypefaceClaims, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyRoles,
+  type TypographyRole, assetHash, catalogFont, fontCovers, hasConflictingTypefaceClaims, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyRecognitionRoles, typographyRoles,
 } from "../../shared/typography";
 import {
   profiles, typographyAssets, typographyCatalog, typographyEditions, typographyFeedback,
@@ -129,17 +129,48 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       let analysis: Recognition | null = null;
       if (release.artworkHash && catalogVersion && grant?.analyze === true && grant.retainDerived === true &&
           grant.sha256 === release.artworkHash && (grant.source === "owned" || grant.source === "licensed")) {
-        const [job] = await db.select({ result: typographyJobs.result }).from(typographyJobs).where(and(
-          eq(typographyJobs.editionKey, release.key), eq(typographyJobs.status, "completed"),
-          sql`${typographyJobs.id} = (select ${typographyJobId(catalogVersion)} from typography_editions e
-            where e.key = ${release.key} and e.active)`,
-        )).limit(1);
-        analysis = job?.result ?? null;
-        if (!analysis && !hasReviewedOriginalTypeface(claims, "album-title")) {
+        const currentIds = [undefined, ...typographyRecognitionRoles.map((role) => [role] as const)].map((scope) =>
+          sql`(select ${typographyJobId(catalogVersion, scope)} from typography_editions e
+            where e.key = ${release.key} and e.active)`);
+        const currentIdsSql = sql.join(currentIds, sql`, `);
+        for (const role of typographyRecognitionRoles) {
+          if (!hasReviewedOriginalTypeface(claims, role)) continue;
           await db.execute(sql`
-            insert into typography_jobs (id, edition_key, artwork_hash, catalog_version, model_version, status)
-            select ${typographyJobId(catalogVersion)}, e.key, e.release->>'artworkHash', ${catalogVersion},
-              ${typographyModelVersion}, 'pending'
+            update typography_jobs j set status = 'stale', lease = null, updated_at = now()
+            from typography_editions e where e.key = ${release.key} and e.active and j.edition_key = e.key
+              and j.status in ('pending', 'processing', 'retryable')
+              and j.role_scope @> ARRAY[${role}]::text[] and j.id in (${currentIdsSql})
+          `);
+        }
+        const jobs = await db.select({
+          id: typographyJobs.id, status: typographyJobs.status, roleScope: typographyJobs.roleScope,
+          result: typographyJobs.result, updatedAt: typographyJobs.updatedAt,
+        }).from(typographyJobs).where(and(eq(typographyJobs.editionKey, release.key), or(
+          ...currentIds.map((id) => eq(typographyJobs.id, id)),
+        )));
+        const completed = jobs.filter((job) => job.status === "completed" && job.result !== null);
+        const latestResult = [...completed].sort((first, second) => second.updatedAt.getTime() - first.updatedAt.getTime())[0]?.result;
+        if (latestResult) {
+          const regions = new Map<string, Recognition["regions"][number]>();
+          for (const role of typographyRecognitionRoles) {
+            const source = completed.filter((job) => job.roleScope.includes(role))
+              .sort((first, second) => second.updatedAt.getTime() - first.updatedAt.getTime())[0]?.result;
+            for (const region of source?.regions.filter((item) => item.role === role) ?? []) {
+              regions.set(JSON.stringify([region.role, region.text, region.bounds, region.orientation]), region);
+            }
+          }
+          analysis = { ...latestResult, regions: [...regions.values()] };
+        }
+
+        const requested = typographyRecognitionRoles.filter((role) => !hasReviewedOriginalTypeface(claims, role));
+        const missing = requested.filter((role) => !jobs.some((job) => job.roleScope.includes(role) &&
+          ["pending", "processing", "retryable", "completed"].includes(job.status)));
+        if (missing.length) {
+          const roleArray = sql`ARRAY[${sql.join(missing.map((role) => sql`${role}`), sql`, `)}]::text[]`;
+          await db.execute(sql`
+            insert into typography_jobs (id, edition_key, artwork_hash, catalog_version, model_version, role_scope, status)
+            select ${typographyJobId(catalogVersion, missing)}, e.key, e.release->>'artworkHash', ${catalogVersion},
+              ${typographyModelVersion}, ${roleArray}, 'pending'
             from typography_editions e where e.key = ${release.key} and e.active
               and e.artwork_grant->>'analyze' = 'true' and e.artwork_grant->>'retainDerived' = 'true'
               and e.artwork_grant->>'source' in ('owned', 'licensed')
@@ -147,6 +178,16 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
             on conflict (id) do nothing
           `);
         }
+      } else if (release.artworkHash && catalogVersion) {
+        await db.execute(sql`
+          update typography_jobs j set status = 'restricted', result = null, lease = null, updated_at = now()
+          from typography_editions e where e.key = ${release.key} and e.active and j.edition_key = e.key
+            and j.status <> 'restricted'
+            and (e.artwork_grant is null or e.artwork_grant->>'analyze' is distinct from 'true'
+              or e.artwork_grant->>'retainDerived' is distinct from 'true'
+              or e.artwork_grant->>'source' not in ('owned', 'licensed')
+              or e.artwork_grant->>'sha256' is distinct from e.release->>'artworkHash')
+        `);
       }
       const ids = [...new Set([
         ...claims.map((claim) => claim.fontId),

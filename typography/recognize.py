@@ -21,7 +21,7 @@ from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageFont, ImageOp
 from catalog import ASSET_ID, canonical, digest, read_local, specimen_mask, write_atomic
 from ocr_models import language_names, verify_packs
 
-MODEL = "tesseract-glyph-shape-v12"
+MODEL = "tesseract-glyph-shape-v13"
 MAX_ARTWORK_BYTES = 16 * 1024 * 1024
 MAX_PIXELS = 12_000_000
 MAX_REGIONS = 12
@@ -419,11 +419,17 @@ def recover_title_prefix(image, lines, languages, deadline, title, artist):
     return recovered, anchor
 
 
-def detect_lines(image, languages, title, artist):
+def detect_lines(image, languages, title, artist, roles=("album-title", "artist-name")):
+    title_requested = "album-title" in roles
+    artist_requested = "artist-name" in roles
+
     budget = time.monotonic() + 32
 
     def is_title(line):
         return line.confidence >= .80 and role_of(line.text, title, artist) == "album-title"
+
+    def is_artist(line):
+        return line.confidence >= .80 and role_of(line.text, title, artist) == "artist-name"
 
     def reading(rows, normalized, angle=0):
         paired, standalone = [], []
@@ -436,21 +442,25 @@ def detect_lines(image, languages, title, artist):
                 standalone.append(DetectedLine(row["text"], row["ocrConfidence"], row["rect"], normalized, angle))
         if not paired:
             return standalone
-        complete = [line for line in standalone if is_title(line)]
+        complete = [line for line in standalone if title_requested and is_title(line)]
         retained = complete[:MAX_REGIONS]
         slots = MAX_REGIONS - len(retained)
         retained.extend(paired[:slots - slots % 2])
         return [*retained, *(line for line in standalone if not is_title(line))][:MAX_REGIONS]
 
     lines = reading(tesseract(image, languages), image)
-    first = next((line for line in lines if is_title(line)), None)
+    first = next((line for line in lines if is_title(line)), None) if title_requested else None
+    if first is None and not title_requested and artist_requested:
+        first = next((line for line in lines if is_artist(line)), None)
     if first is None:
         retries = reading(retry_lines(image, languages, budget), image)
         distinct = {(line.text, tuple(line.rect)): line for line in [*lines, *retries]}
         lines = sorted(distinct.values(), key=lambda line: (
             line.association != "shared-ocr-line", 0 if line.association else -line.confidence,
         ))[:MAX_REGIONS]
-        first = next((line for line in lines if is_title(line)), None)
+        first = next((line for line in lines if is_title(line)), None) if title_requested else None
+        if first is None and not title_requested and artist_requested:
+            first = next((line for line in lines if is_artist(line)), None)
 
     if first is not None:
         ink = observed_mask(image, first.rect, tight_horizontal=first.association == "shared-ocr-line")
@@ -472,18 +482,19 @@ def detect_lines(image, languages, title, artist):
     fill = tuple(int(median(channel)) for channel in zip(*corners))
     recovered_artist = []
     recovered_fragments = []
-    upright_fragments = title_fragments(lines, title, artist)
-    enhanced = local_contrast(gray) if first is None and not upright_fragments and budget - time.monotonic() >= .4 else None
+    upright_fragments = title_fragments(lines, title, artist) if title_requested else set()
+    enhanced = local_contrast(gray) if title_requested and first is None and not upright_fragments and budget - time.monotonic() >= .4 else None
     # Preserve a bounded contrast attempt even when several deskew calls time out.
     rotation_budget = budget - 4 if enhanced is not None else budget
-    upright_artist = any(line.confidence >= .80 and role_of(line.text, title, artist) == "artist-name"
-                         for line in lines)
+    upright_artist = artist_requested and any(is_artist(line) for line in lines)
     for angle in angles:
         if rotation_budget - time.monotonic() < .4:
             break
         normalized = image.rotate(angle, expand=True, resample=Image.Resampling.BICUBIC, fillcolor=fill)
         candidates = reading(bounded_ocr(normalized, languages, rotation_budget), normalized, angle)
-        found = next((line for line in candidates if is_title(line)), None)
+        found = next((line for line in candidates if is_title(line)), None) if title_requested else None
+        if found is None and not title_requested and artist_requested:
+            found = next((line for line in candidates if is_artist(line)), None)
         if found is not None:
             distinct = {text_key(found.text): found}
             for candidate in sorted([*lines, *candidates], key=lambda line: (
@@ -491,13 +502,13 @@ def detect_lines(image, languages, title, artist):
             )):
                 distinct.setdefault(text_key(candidate.text), candidate)
             return list(distinct.values())[:MAX_REGIONS]
-        if not upright_fragments and not recovered_fragments:
+        if title_requested and not upright_fragments and not recovered_fragments:
             fragments = title_fragments(candidates, title, artist)
             recovered_fragments = [candidate for index, candidate in enumerate(candidates) if index in fragments]
-        if not upright_artist and not recovered_artist:
+        if artist_requested and not upright_artist and not recovered_artist:
             recovered_artist = [line for line in candidates if line.confidence >= .80 and
                                 role_of(line.text, title, artist) == "artist-name"][:1]
-    if first is None and not upright_fragments and not recovered_fragments:
+    if title_requested and first is None and not upright_fragments and not recovered_fragments:
         if enhanced is not None:
             recovered = recover_enhanced_title(enhanced, image, languages, budget, title, artist, "contrast-recovery")
             if recovered:
@@ -736,17 +747,22 @@ def select_match(candidates):
     return None
 
 
-def analyze(record, source_root, registry_root, title, artist, languages="eng"):
+def analyze(record, source_root, registry_root, title, artist, languages="eng", roles=("album-title", "artist-name")):
     image = approved_artwork(record, source_root)
     registry = json.loads((registry_root / "registry.json").read_bytes())
     fonts = registry["fonts"]
     descriptors = index_catalog(registry_root, registry)
     regions = []
-    lines = detect_lines(image, languages, title, artist)
-    fragments = title_fragments(lines, title, artist)
+    roles = tuple(roles)
+    if not roles or any(role not in ("album-title", "artist-name") for role in roles):
+        raise ValueError("Recognition scope must contain album-title or artist-name")
+    lines = detect_lines(image, languages, title, artist, roles)
+    fragments = title_fragments(lines, title, artist) if "album-title" in roles else set()
     for index, line in enumerate(lines):
         text = line.text
         role = role_of(text, title, artist)
+        if index not in fragments and role not in roles:
+            continue
         scripts = sorted({unicodedata.script(char) for char in text} - {"Zyyy", "Zinh", "Zzzz"})
         region = dict(text=text, ocrConfidence=line.confidence, bounds=original_bounds(line, image.size),
                       role=role, orientation=line.orientation, classification="unclassified",
@@ -757,7 +773,7 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng"):
         if index in fragments:
             association = "title-fragment-crop" if line.association == "title-fragment-crop" else "title-fragment"
             region.update(role="album-title", association=association, classification="unresolved-lettering")
-        elif eligible and role in ("album-title", "artist-name"):
+        elif eligible and role in roles:
             observed = observed_mask(line.normalized, line.rect, tight_horizontal=line.association == "shared-ocr-line")
             if observed is not None:
                 uppercase_latin = scripts == ["Latn"] and text.isupper()
@@ -771,11 +787,10 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng"):
                 closest = candidates[0]["joinedRun"] if candidates else 0
                 suspicious = joined >= 2.6 and joined > closest + 1.0
                 region["classification"] = "connected-lettering" if suspicious else "unresolved-lettering"
-                if role == "album-title":
-                    region["candidates"] = candidates
-                    region["match"] = None if suspicious else select_match(candidates)
-                    if region["match"]:
-                        region["classification"] = "typeface-like"
+                region["candidates"] = candidates
+                region["match"] = None if suspicious else select_match(candidates)
+                if region["match"]:
+                    region["classification"] = "typeface-like"
         regions.append(region)
 
     model = MODEL if os.environ.get("TYPOGRAPHY_TESSDATA_DIR") else MODEL + "-system-packs"
@@ -789,6 +804,8 @@ if __name__ == "__main__":
     parser.add_argument("--title", required=True)
     parser.add_argument("--artist", required=True)
     parser.add_argument("--languages", default="eng")
+    parser.add_argument("--roles", nargs="+", choices=("album-title", "artist-name"),
+                        default=("album-title", "artist-name"))
     args = parser.parse_args()
     print(json.dumps(analyze(json.loads(args.artwork_grant.read_bytes()), args.artwork_grant.parent,
-                             args.registry, args.title, args.artist, args.languages), ensure_ascii=False))
+                             args.registry, args.title, args.artist, args.languages, args.roles), ensure_ascii=False))

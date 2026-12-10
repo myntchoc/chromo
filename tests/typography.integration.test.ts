@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { claimTypography, enqueueTypography, importRelease } from "../scripts/typography";
+import { claimTypography, consumeTypography, enqueueTypography, importRelease } from "../scripts/typography";
 import { handleApi, type ApiServices } from "../server/api";
 import { createRepository } from "../server/db/repository";
 import {
@@ -202,7 +202,7 @@ it("reads current profile inputs together before reusing the persisted snapshot"
   const previous = await instrumented.profile(reference);
   statements.length = 0;
   expect(await instrumented.profile(reference)).toEqual(previous);
-  expect(statements).toHaveLength(2);
+  expect(statements).toHaveLength(3);
 
   await db.update(typographyCatalog).set({ catalogVersion: "b".repeat(64) })
     .where(eq(typographyCatalog.key, "closed.regular"));
@@ -321,12 +321,19 @@ it("deduplicates jobs, restricts unapproved art, and recovers an expired lease",
     await enqueueTypography(db, catalog);
     const jobs = await db.select().from(typographyJobs).where(inArray(typographyJobs.editionKey,
       [queueKey, "field-notes.alternate"]));
-    expect(jobs.map(({ status }) => status).sort()).toEqual(["pending", "restricted"]);
-    const [one, two] = await Promise.all([claimTypography(db, catalog), claimTypography(db, catalog)]);
-    const working = one ?? two;
-    expect([one, two].filter(Boolean)).toHaveLength(1);
+    expect(jobs).toHaveLength(2);
+    expect(jobs.find(({ editionKey }) => editionKey === queueKey)).toMatchObject({
+      status: "pending", roleScope: ["album-title", "artist-name"],
+    });
+    expect(jobs.find(({ editionKey }) => editionKey === "field-notes.alternate")).toMatchObject({
+      status: "restricted", roleScope: ["album-title", "artist-name"],
+    });
+    await db.update(typographyJobs).set({ availableAt: sql`now() - interval '1 minute'` })
+      .where(eq(typographyJobs.editionKey, queueKey));
+    const working = await claimTypography(db, catalog);
     if (!working) throw new Error("The queue fixture should be claimable");
     expect(working.editionKey).toBe(queueKey);
+    expect(working.roleScope).toEqual(["album-title", "artist-name"]);
     expect(working.attempts).toBe(1);
     await db.update(typographyJobs).set({ availableAt: sql`now() - interval '1 second'` }).where(eq(typographyJobs.id, working.id));
     const recovered = await claimTypography(db, catalog);
@@ -381,17 +388,194 @@ it("skips title OCR for reviewed editions and still queues unknown editions", as
       .map(({ status }) => status)).toEqual(["completed"]);
 
     await repo.profile({ provider: "spotify", id: "knowledge-first-unknown" });
-    expect((await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, unknownKey)))
-      .map(({ status }) => status)).toEqual(["pending"]);
+    const unknownJobs = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, unknownKey));
+    expect(unknownJobs).toHaveLength(1);
+    expect(unknownJobs[0]).toMatchObject({ status: "pending", roleScope: ["album-title", "artist-name"] });
 
     await db.update(typographyJobs).set({ status: "pending" }).where(eq(typographyJobs.editionKey, knownKey));
     await enqueueTypography(db, catalog);
-    expect((await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, knownKey)))
-      .map(({ status }) => status)).toEqual(["stale"]);
+    const knownJobs = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, knownKey));
+    expect(knownJobs.map(({ roleScope, status }) => [roleScope, status])).toEqual(expect.arrayContaining([
+      [["album-title", "artist-name"], "stale"], [["artist-name"], "pending"],
+    ]));
     expect((await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, unknownKey)))
       .map(({ status }) => status)).toEqual(["pending"]);
   } finally {
     await db.delete(typographyEditions).where(inArray(typographyEditions.key, [knownKey, unknownKey]));
+  }
+});
+
+it("recognizes an unresolved artist role when a reviewed title no longer needs OCR", async () => {
+  const key = "role-scope.reviewed-title";
+  const artworkHash = "6".repeat(64);
+  const scopedRelease: ReleaseEdition = {
+    key, title: "Reviewed Title", artist: "Fixture Artist", edition: "Original", artworkHash,
+    references: [{ provider: "spotify", id: "role-scope-reviewed-title" }], evidence: "Scoped OCR fixture.",
+  };
+  try {
+    await db.insert(typographyEditions).values({ key, release: scopedRelease, artworkGrant: {
+      sha256: artworkHash, source: "owned", analyze: true, retainDerived: true,
+    } });
+    await db.insert(typographyReferences).values({ key: "spotify:role-scope-reviewed-title", editionKey: key });
+    await db.insert(typographyKnowledge).values({ id: "role-scope-reviewed-title-claim", editionKey: key, claim: {
+      role: "album-title", fontId: "closed.regular", source: "https://foundry.example/reviewed-title",
+      citedOn: "2026-12-11", tier: "official", status: "reviewed", customModification: false,
+      letteringTreatment: "typeface", claimVersion: 1, note: "The source names the album-title typeface.",
+    } });
+    await db.execute(sql`insert into typography_jobs (id, edition_key, artwork_hash, catalog_version,
+      model_version, status) select ${typographyJobId(catalog)}, e.key, e.release->>'artworkHash',
+      ${catalog}, ${typographyModelVersion}, 'pending' from typography_editions e where e.key = ${key}`);
+
+    await repo.profile({ provider: "spotify", id: "role-scope-reviewed-title" });
+    const pendingJobs = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
+    expect(pendingJobs.map(({ roleScope, status }) => [roleScope, status])).toEqual(expect.arrayContaining([
+      [["album-title", "artist-name"], "stale"], [["artist-name"], "pending"],
+    ]));
+    const job = pendingJobs.find(({ roleScope }) => roleScope.join() === "artist-name");
+    if (!job) throw new Error("The artist-only job should have been queued");
+    expect(job).toMatchObject({ status: "pending", roleScope: ["artist-name"] });
+
+    await db.update(typographyJobs).set({ status: "completed", result: {
+      model: typographyModelVersion, catalogVersion: catalog, artworkHash, regions: [{
+        text: "Fixture Artist", ocrConfidence: 0.99, bounds: [0.1, 0.1, 0.8, 0.12], orientation: 0,
+        role: "artist-name", classification: "typeface-like", scripts: ["Latn"], match: "open.regular",
+        candidates: [{ fontId: "open.regular", familyId: "open.regular", similarity: 0.99,
+          retrievalRank: 1, axes: {} }],
+      }],
+    } }).where(eq(typographyJobs.id, job.id));
+
+    const profile = await repo.profile({ provider: "spotify", id: "role-scope-reviewed-title" });
+    expect(profile?.roles["album-title"]?.identification).toMatchObject({ status: "verified", fontId: "closed.regular" });
+    expect(profile?.roles["artist-name"]?.method).toBe("visual-match");
+    expect((await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key)))
+      .map(({ roleScope, status }) => [roleScope, status])).toEqual(expect.arrayContaining([
+      [["album-title", "artist-name"], "stale"], [["artist-name"], "completed"],
+    ]));
+  } finally {
+    await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
+  }
+});
+
+it("passes the queued role scope through the isolated recognition worker", async () => {
+  const key = "role-scope.worker-artist";
+  const root = await mkdtemp(join(tmpdir(), "chromo-role-worker-"));
+  const artworkRoot = join(root, "artwork");
+  const catalogRoot = join(root, "catalog");
+  const bytes = Buffer.from("authorized worker fixture image bytes");
+  const artworkHash = createHash("sha256").update(bytes).digest("hex");
+  const worker = join(root, "fake-python");
+  const previousPython = process.env.TYPOGRAPHY_PYTHON;
+  try {
+    await mkdir(artworkRoot);
+    await mkdir(catalogRoot);
+    await writeFile(join(artworkRoot, "cover.bin"), bytes);
+    await writeFile(join(catalogRoot, "registry.json"), JSON.stringify({ version: catalog }));
+    await writeFile(worker, `#!/usr/bin/env node
+const { readFileSync } = require("node:fs");
+const args = process.argv.slice(3);
+const scopeIndex = args.indexOf("--roles");
+if (scopeIndex < 0 || args.slice(scopeIndex + 1).join(",") !== "artist-name") process.exit(7);
+const grant = JSON.parse(readFileSync(args[0], "utf8"));
+const registry = JSON.parse(readFileSync(args[1] + "/registry.json", "utf8"));
+process.stdout.write(JSON.stringify({ model: "${typographyModelVersion}", catalogVersion: registry.version,
+  artworkHash: grant.sha256, regions: [] }));
+`, { mode: 0o755 });
+    const release: ReleaseEdition = {
+      key, title: "Role Scoped", artist: "Fixture Artist", edition: "Original", artworkHash,
+      references: [], evidence: "Authorized worker fixture.",
+    };
+    await db.insert(typographyEditions).values({ key, release, artworkGrant: {
+      source: "owned", analyze: true, retainDerived: true, sha256: artworkHash, file: "cover.bin",
+      evidence: "Locally created worker fixture.", languages: "eng",
+    } });
+    await db.execute(sql`insert into typography_jobs (id, edition_key, artwork_hash, catalog_version,
+      model_version, role_scope, status, available_at) select ${typographyJobId(catalog, ["artist-name"])}, e.key,
+      e.release->>'artworkHash', ${catalog}, ${typographyModelVersion}, ARRAY['artist-name']::text[],
+      'pending', now() - interval '1 minute'
+      from typography_editions e where e.key = ${key}`);
+    process.env.TYPOGRAPHY_PYTHON = worker;
+
+    await consumeTypography(db, catalogRoot, catalog, artworkRoot, 1);
+
+    const [job] = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
+    expect(job).toMatchObject({ status: "completed", roleScope: ["artist-name"], attempts: 1,
+      result: { model: typographyModelVersion, catalogVersion: catalog, artworkHash, regions: [] },
+    });
+  } finally {
+    if (previousPython === undefined) delete process.env.TYPOGRAPHY_PYTHON;
+    else process.env.TYPOGRAPHY_PYTHON = previousPython;
+    await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("merges completed recognition results from partial role scopes", async () => {
+  const key = "role-scope.partial-results";
+  const artworkHash = "7".repeat(64);
+  const scopedRelease: ReleaseEdition = {
+    key, title: "Partial Results", artist: "Fixture Artist", edition: "Original", artworkHash,
+    references: [{ provider: "spotify", id: "role-scope-partial-results" }], evidence: "Partial role fixture.",
+  };
+  try {
+    await db.insert(typographyEditions).values({ key, release: scopedRelease, artworkGrant: {
+      sha256: artworkHash, source: "owned", analyze: true, retainDerived: true,
+    } });
+    await db.insert(typographyReferences).values({ key: "spotify:role-scope-partial-results", editionKey: key });
+    for (const [role, text] of [["album-title", scopedRelease.title], ["artist-name", scopedRelease.artist]] as const) {
+      const result = {
+        model: typographyModelVersion, catalogVersion: catalog, artworkHash, regions: [{
+          text, ocrConfidence: 0.99, bounds: [0.1, 0.1, 0.8, 0.12], orientation: 0, role,
+          classification: "typeface-like", scripts: ["Latn"], match: "open.regular",
+          candidates: [{ fontId: "open.regular", familyId: "open.regular", similarity: 0.99,
+            retrievalRank: 1, axes: {} }],
+        }],
+      };
+      await db.execute(sql`insert into typography_jobs (id, edition_key, artwork_hash, catalog_version,
+        model_version, role_scope, status, result) select ${typographyJobId(catalog, [role])}, e.key,
+        e.release->>'artworkHash', ${catalog}, ${typographyModelVersion}, ARRAY[${role}]::text[],
+        'completed', ${JSON.stringify(result)}::jsonb from typography_editions e where e.key = ${key}`);
+    }
+
+    const profile = await repo.profile({ provider: "spotify", id: "role-scope-partial-results" });
+    expect(profile?.roles["album-title"]?.method).toBe("visual-match");
+    expect(profile?.roles["artist-name"]?.method).toBe("visual-match");
+    expect((await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key)))
+      .map(({ roleScope }) => roleScope)).toEqual([["album-title"], ["artist-name"]]);
+  } finally {
+    await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
+  }
+});
+
+it("clears cached OCR results when artwork analysis permission is withdrawn", async () => {
+  const key = "role-scope.withdrawn-artwork";
+  const artworkHash = "8".repeat(64);
+  const scopedRelease: ReleaseEdition = {
+    key, title: "Withdrawn Artwork", artist: "Fixture Artist", edition: "Original", artworkHash,
+    references: [{ provider: "spotify", id: "role-scope-withdrawn-artwork" }], evidence: "Permission fixture.",
+  };
+  try {
+    await db.insert(typographyEditions).values({ key, release: scopedRelease, artworkGrant: {
+      sha256: artworkHash, source: "owned", analyze: false, retainDerived: false,
+    } });
+    await db.insert(typographyReferences).values({ key: "spotify:role-scope-withdrawn-artwork", editionKey: key });
+    await db.execute(sql`insert into typography_jobs (id, edition_key, artwork_hash, catalog_version,
+      model_version, status, result) select ${typographyJobId(catalog)}, e.key, e.release->>'artworkHash',
+      ${catalog}, ${typographyModelVersion}, 'completed', ${JSON.stringify({
+        model: typographyModelVersion, catalogVersion: catalog, artworkHash, regions: [],
+      })}::jsonb from typography_editions e where e.key = ${key}`);
+    await enqueueTypography(db, catalog);
+    const [scheduledJob] = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
+    expect(scheduledJob).toMatchObject({ status: "restricted", result: null });
+    await db.update(typographyJobs).set({ status: "completed", result: {
+      model: typographyModelVersion, catalogVersion: catalog, artworkHash, regions: [],
+    } }).where(eq(typographyJobs.editionKey, key));
+
+    const profile = await repo.profile({ provider: "spotify", id: "role-scope-withdrawn-artwork" });
+    const [job] = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
+    expect(profile?.roles["artist-name"]?.method).toBe("neutral-fallback");
+    expect(job).toMatchObject({ status: "restricted", result: null, lease: null });
+  } finally {
+    await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
   }
 });
 

@@ -12,7 +12,7 @@ identifier work are tracked in the
 
 | Acceptance area | Current evidence |
 | --- | --- |
-| Real-cover recognition | 45 licensed covers across five manifests. V12 associated 10/43 printed titles, including 2/16 held-out titles. The target is 500 releases. |
+| Real-cover recognition | 45 licensed covers across five manifests. V12 associated 10/43 printed titles, including 2/16 held-out titles. V13 role-scoped recognition is unevaluated. The target is 500 releases. |
 | Typeface accuracy | The licensed covers lack independent typeface labels. The real-cover recall, match precision and rejection targets remain unevaluated. Controlled results and their caveats are in the [recognition study](#recognition-study). |
 | Review and rendering | The review has 48 cases and 101 local PNGs, including 48 selected player title specimens. Desktop and mobile Chromium and WebKit passed image loading, filter and keyboard checks. The 12 masked licensed player captures cover three albums and had zero measured horizontal clipping. |
 | Human fidelity | No human compatibility or overall visual rubric score has been recorded. See the [rubric](#visual-quality-rubric). |

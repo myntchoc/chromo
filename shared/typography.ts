@@ -6,6 +6,8 @@ const label = z.string().trim().min(1).max(180);
 export const typographyRoles = ["album-title", "track-title", "artist-name", "primary-lyrics", "secondary-lyrics", "translation", "romanization"] as const;
 export const typographyRole = z.enum(typographyRoles);
 export type TypographyRole = z.infer<typeof typographyRole>;
+export const typographyRecognitionRoles = ["album-title", "artist-name"] as const;
+export type TypographyRecognitionRole = (typeof typographyRecognitionRoles)[number];
 
 const providerReference = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const musicBrainzId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)

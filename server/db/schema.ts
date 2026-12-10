@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { defaultPreferences, type Preferences } from "../../shared/contracts";
 import type { SongOverrideValues } from "../../shared/song-overrides";
-import type { AlbumTypographyProfile, KnowledgeClaim, LetteringAsset, Recognition, ReleaseEdition, TypographyFeedback, TypographyOverride, TypographyRole } from "../../shared/typography";
+import type { AlbumTypographyProfile, KnowledgeClaim, LetteringAsset, Recognition, ReleaseEdition, TypographyFeedback, TypographyOverride, TypographyRecognitionRole, TypographyRole } from "../../shared/typography";
 
 export const profiles = pgTable("user_profiles", {
   clerkUserId: text("clerk_user_id").primaryKey(),
@@ -98,6 +98,8 @@ export const typographyJobs = pgTable("typography_jobs", {
   id: text().primaryKey(),
   editionKey: text("edition_key").notNull().references(() => typographyEditions.key, { onDelete: "cascade" }),
   artworkHash: text("artwork_hash").notNull(),
+  roleScope: text("role_scope").array().$type<TypographyRecognitionRole[]>().notNull()
+    .default(sql`ARRAY['album-title', 'artist-name']::text[]`),
   modelVersion: text("model_version").notNull(),
   catalogVersion: text("catalog_version").notNull(),
   status: text({ enum: ["pending", "processing", "completed", "failed", "retryable", "unsupported", "restricted", "stale"] }).notNull(),
@@ -110,6 +112,8 @@ export const typographyJobs = pgTable("typography_jobs", {
   index("typography_jobs_queue").on(table.status, table.availableAt),
   index("typography_jobs_edition").on(table.editionKey, table.updatedAt),
   check("typography_job_attempts", sql`${table.attempts} between 0 and 3`),
+  check("typography_job_role_scope", sql`cardinality(${table.roleScope}) between 1 and 2
+    and ${table.roleScope} <@ ARRAY['album-title', 'artist-name']::text[]`),
   check("typography_job_status", sql`${table.status} in ('pending', 'processing', 'completed', 'failed', 'retryable', 'unsupported', 'restricted', 'stale')`),
 ]);
 

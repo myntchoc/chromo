@@ -121,8 +121,8 @@ TYPOGRAPHY_PYTHON=/tmp/chromo-typography-python/bin/python \
 npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db inspect youtube fixture_video
 ```
 
-An album profile request can queue an existing edition with a valid artwork and derived-data grant when it lacks a reviewed, unambiguous title attribution. If a reviewed official or documented title claim exists, profile lookup skips starting OCR. It still reuses completed recognition for other roles. The scheduled worker marks pending or retryable title jobs stale and does not recreate them.
-Recognition jobs currently cover the whole artwork. Skipping title OCR can therefore defer recognition for an unresolved artist name or another role until role-scoped jobs are available.
+An album profile request can queue an existing edition with a valid artwork and derived-data grant for OCR-supported roles that lack a reviewed, unambiguous attribution. A reviewed claim skips work for its own role, while completed recognition is reused per role. Pending work that includes a newly resolved role is marked stale and replaced with a job for the still-uncovered roles. The same rule applies when the scheduled worker enqueues reviewed editions.
+Every job still makes one base OCR pass over the authorized cover so it can locate its requested text. Artist-only work skips title-specific recovery and matching. If both title and artist remain unresolved, they share one job and one scan.
 For a metadata-only example, import
 [`charli-xcx-brat-2024.json`](../../typography/knowledge/charli-xcx-brat-2024.json)
 and inspect `apple 1739079976`. This edition documents the Arial family and

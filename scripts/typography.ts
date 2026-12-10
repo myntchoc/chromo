@@ -12,7 +12,7 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { drizzle as pgliteDrizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
-import { assetHash, edition, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, recognition, releaseReference, renderingFont, sourceBackedKnowledgeClaim, type KnowledgeClaim } from "../shared/typography";
+import { assetHash, edition, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, recognition, releaseReference, renderingFont, sourceBackedKnowledgeClaim, typographyRecognitionRoles, type KnowledgeClaim } from "../shared/typography";
 import { typographyAssets, typographyEditions, typographyJobs, typographyKnowledge } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
@@ -255,34 +255,88 @@ export async function enqueueTypography(db: Db, catalogVersion: string) {
     claims.push(knowledgeClaim.parse(row.claim));
     claimsByEdition.set(row.editionKey, claims);
   }
-  const resolvedTitleEditions = [...claimsByEdition].filter(([, claims]) =>
-    hasReviewedOriginalTypeface(claims, "album-title"),
-  ).map(([editionKey]) => editionKey);
+  const currentScopes = [typographyRecognitionRoles, ...typographyRecognitionRoles.map((role) => [role] as const)];
+  const currentIds = currentScopes.map((scope) => typographyJobId(catalogVersion, scope));
+  const currentIdsSql = sql.join(currentIds, sql`, `);
+  await db.execute(sql`
+    update typography_jobs j set status = 'restricted', result = null, lease = null, updated_at = now()
+    from typography_editions e where j.edition_key = e.key and e.active and j.status <> 'restricted'
+      and (e.artwork_grant is null or e.artwork_grant->>'analyze' is distinct from 'true'
+        or e.artwork_grant->>'retainDerived' is distinct from 'true'
+        or e.artwork_grant->>'source' not in ('owned', 'licensed')
+        or e.artwork_grant->>'sha256' is distinct from e.release->>'artworkHash')
+  `);
   await db.execute(sql`
     update typography_jobs j set status = 'stale', lease = null, updated_at = now()
     from typography_editions e where j.edition_key = e.key and j.status in ('pending', 'processing', 'retryable')
       and (not e.active or j.artwork_hash is distinct from e.release->>'artworkHash'
         or j.catalog_version <> ${catalogVersion} or j.model_version <> ${modelVersion}
-        or j.id <> ${typographyJobId(catalogVersion)}
-        or e.artwork_grant is null
-        or (j.status in ('pending', 'retryable') and j.edition_key in (
-          select jsonb_array_elements_text(${JSON.stringify(resolvedTitleEditions)}::jsonb)
-        )))
+        or j.id not in (${currentIdsSql}) or e.artwork_grant is null)
   `);
-  await db.execute(sql`
-    insert into typography_jobs (id, edition_key, artwork_hash, catalog_version, model_version, status)
-    select ${typographyJobId(catalogVersion)},
-      e.key, e.release->>'artworkHash', ${catalogVersion}, ${modelVersion},
-      case when artwork_grant->>'analyze' = 'true' and artwork_grant->>'retainDerived' = 'true'
-        and artwork_grant->>'sha256' = release->>'artworkHash'
-        and artwork_grant->>'source' in ('owned', 'licensed') then 'pending' else 'restricted' end
-    from typography_editions e where active and release->>'artworkHash' is not null
-      and e.key not in (select jsonb_array_elements_text(${JSON.stringify(resolvedTitleEditions)}::jsonb))
-    on conflict (id) do update set status = excluded.status, attempts = 0, result = null, lease = null,
-      updated_at = now(), available_at = now()
-    where (typography_jobs.status in ('restricted', 'stale') and excluded.status = 'pending')
-      or (typography_jobs.status <> 'restricted' and excluded.status = 'restricted')
+  const resolvedEditionsByRole = new Map(typographyRecognitionRoles.map((role) => [role,
+    [...claimsByEdition].filter(([, claims]) => hasReviewedOriginalTypeface(claims, role))
+      .map(([editionKey]) => editionKey),
+  ]));
+  for (const role of typographyRecognitionRoles) {
+    const resolvedEditions = resolvedEditionsByRole.get(role) ?? [];
+    await db.execute(sql`
+      update typography_jobs j set status = 'stale', lease = null, updated_at = now()
+      where j.status in ('pending', 'processing', 'retryable')
+        and j.role_scope @> ARRAY[${role}]::text[]
+        and j.edition_key in (select jsonb_array_elements_text(${JSON.stringify(resolvedEditions)}::jsonb))
+    `);
+  }
+
+  const currentJobsResult = await db.execute(sql`
+    select j.edition_key, j.role_scope from typography_jobs j
+    inner join typography_editions e on e.key = j.edition_key
+    where e.active and j.catalog_version = ${catalogVersion} and j.model_version = ${modelVersion}
+      and j.status in ('pending', 'processing', 'retryable', 'completed')
+      and j.artwork_hash = e.release->>'artworkHash'
+      and j.id in (${currentIdsSql})
   `);
+  const currentJobsRows = z.union([z.object({ rows: z.array(z.unknown()) }).transform(({ rows }) => rows),
+    z.array(z.unknown())]).parse(currentJobsResult);
+  const currentJobs = z.array(z.object({ edition_key: z.string(),
+    role_scope: z.array(z.enum(typographyRecognitionRoles)), })).parse(currentJobsRows);
+  const coveredRoles = new Map<string, Set<string>>();
+  for (const job of currentJobs) {
+    const covered = coveredRoles.get(job.edition_key) ?? new Set<string>();
+    for (const role of job.role_scope) covered.add(role);
+    coveredRoles.set(job.edition_key, covered);
+  }
+  const editions = await db.select({ key: typographyEditions.key, release: typographyEditions.release })
+    .from(typographyEditions).where(eq(typographyEditions.active, true));
+  const jobsByScope = new Map<string, { roles: (typeof typographyRecognitionRoles)[number][]; editions: string[] }>();
+  for (const { key, release } of editions) {
+    if (!release.artworkHash) continue;
+    const claims = claimsByEdition.get(key) ?? [];
+    const unresolved = typographyRecognitionRoles.filter((role) => !hasReviewedOriginalTypeface(claims, role));
+    const alreadyCovered = coveredRoles.get(key) ?? new Set<string>();
+    const missing = unresolved.filter((role) => !alreadyCovered.has(role));
+    if (!missing.length) continue;
+    const scopeKey = missing.join("|");
+    const group = jobsByScope.get(scopeKey) ?? { roles: missing, editions: [] };
+    group.editions.push(key);
+    jobsByScope.set(scopeKey, group);
+  }
+  for (const { roles, editions: editionKeys } of jobsByScope.values()) {
+    const scopeSql = sql`ARRAY[${sql.join(roles.map((role) => sql`${role}`), sql`, `)}]::text[]`;
+    await db.execute(sql`
+      insert into typography_jobs (id, edition_key, artwork_hash, catalog_version, model_version, role_scope, status)
+      select ${typographyJobId(catalogVersion, roles)}, e.key, e.release->>'artworkHash', ${catalogVersion},
+        ${modelVersion}, ${scopeSql},
+        case when artwork_grant->>'analyze' = 'true' and artwork_grant->>'retainDerived' = 'true'
+          and artwork_grant->>'sha256' = release->>'artworkHash'
+          and artwork_grant->>'source' in ('owned', 'licensed') then 'pending' else 'restricted' end
+      from typography_editions e where e.active and e.release->>'artworkHash' is not null
+        and e.key in (select jsonb_array_elements_text(${JSON.stringify(editionKeys)}::jsonb))
+      on conflict (id) do update set status = excluded.status, attempts = 0, result = null, lease = null,
+        updated_at = now(), available_at = now()
+      where (typography_jobs.status in ('restricted', 'stale') and excluded.status = 'pending')
+        or (typography_jobs.status <> 'restricted' and excluded.status = 'restricted')
+    `);
+  }
 }
 
 export async function claimTypography(db: Db, catalogVersion: string) {
@@ -303,7 +357,7 @@ export async function claimTypography(db: Db, catalogVersion: string) {
   return job;
 }
 
-async function consume(db: Db, catalog: string, catalogVersion: string, artworkRoot: string, limit: number) {
+export async function consumeTypography(db: Db, catalog: string, catalogVersion: string, artworkRoot: string, limit: number) {
   for (let count = 0; count < limit; count += 1) {
     const job = await claimTypography(db, catalogVersion);
     if (!job?.lease) return;
@@ -334,7 +388,8 @@ async function consume(db: Db, catalog: string, catalogVersion: string, artworkR
       const manifest = join(temporary, "grant.json");
       await writeFile(manifest, JSON.stringify({ ...artwork, file: "source" }));
       const { stdout } = await runPython("recognize.py", [manifest, catalog, "--title", release.title,
-        "--artist", release.artist, "--languages", [...new Set(artwork.languages.split("+"))].join("+")]);
+        "--artist", release.artist, "--languages", [...new Set(artwork.languages.split("+"))].join("+"),
+        "--roles", ...job.roleScope]);
       const result = recognition.parse(JSON.parse(stdout));
       if (result.artworkHash !== job.artworkHash || result.catalogVersion !== job.catalogVersion || result.model !== modelVersion) {
         throw new Error("Analysis returned a different input version");
@@ -384,7 +439,7 @@ async function main() {
       const rows = z.union([z.object({ rows: z.array(z.unknown()) }).transform((value) => value.rows), z.array(z.unknown())]).parse(result);
       if (!rows.length) throw new Error("Publish the matching catalog before processing");
       await enqueueTypography(db, catalogVersion);
-      await consume(db, resolve(source), catalogVersion, resolve(extra), limit);
+      await consumeTypography(db, resolve(source), catalogVersion, resolve(extra), limit);
     } else throw new Error("Unknown typography command or missing artwork root");
   } finally {
     await local?.close();

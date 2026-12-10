@@ -22,8 +22,8 @@ model or add another database or job queue.
 | 7C Acquisition | Reviewed imports require source type, retrieval date, evidence summary, lettering treatment, access and retention status, and a review mechanism/date. Provider results require equivalent provenance and stay proposed. | A separately moderated community submission path and a legitimately sourced evaluation cohort. |
 | 7D Evidence | Imports preserve immutable claim rows, increment revisions and link superseded claims. Official or documented identity stays verified even when the cover treatment is modified; rendering authorization remains separate. | Independent-source checks, family alias normalization, richer conflict resolution, role/edition scope enforcement, and withdrawal invalidation tests. |
 | 7E Substitutes | The resolver serves an authorized documented original, custom lettering or visual candidate. | Reviewed original-to-substitute relationships, a stored reason, license checks, coverage checks, and measurable human comparison. |
-| 7F Resolution | Profile reads reuse completed recognition for unresolved roles and skip new whole-artwork OCR when an active, unambiguous reviewed album-title attribution exists. Scheduled pending/retryable work for those editions becomes stale; unknown editions still queue. Personal overrides stay separate. | Recognition jobs are still whole-artwork jobs: skipping a resolved title can defer OCR for an unresolved artist-name or other role. Role-scoped jobs, safe profile upgrades at playback boundaries, and warm-cache discovery guarantees remain open. |
-| 7G Persistence | Editions, references, knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. | Claim history, source access policy, negative discovery caching, discovery budgets, and invalidation tests for knowledge and license changes. |
+| 7F Resolution | Profile reads reuse completed recognition per role. A reviewed album-title attribution skips new title work without blocking an unresolved artist-name role. New jobs cover the exact set of missing roles; legacy jobs cover both. Personal overrides stay separate. | Safe profile upgrades at playback boundaries and warm-cache discovery guarantees remain open. |
+| 7G Persistence | Editions, references, versioned knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. Withdrawing an artwork analysis grant restricts queued and completed jobs and clears derived recognition results. | Negative discovery caching, provider request budgets, a complete source policy audit, and invalidation tests for knowledge withdrawal and substitute changes. |
 | 7H Corrections | The inspector exposes evidence and accepts rate-limited visual feedback and personal overrides. | Inaccurate-attribution reports, evidence submissions, moderation, audit and rollback, plus a clear original-versus-rendered substitute explanation. |
 | 7I Evaluation | A 45-cover, five-manifest licensed OCR set and masked player comparisons are available. | Independent typeface labels and held-out knowledge cases, cohort metrics, all ten end-to-end scenarios, hosted rehearsal and an honest production-readiness report. |
 
@@ -108,17 +108,27 @@ official or documented family attribution remains verified when the designer
 also used rasterization or another modified treatment. The resolver still
 serves only an authorized font, lettering asset, or fallback.
 
-## Knowledge-first recognition guard
+## Role-scoped recognition
 
-The profile and scheduled-worker paths use one shared rule: a single reviewed
-official or documented album-title family attribution, without a conflicting
-reviewed family, resolves the title identity. New OCR is not queued for that
-edition. Existing completed recognition remains available to resolve other
-roles, and editions without such a claim continue to use the recognition
-queue. Pending and retryable title jobs are made stale when the scheduled
-worker observes the reviewed claim.
+Recognition jobs record their role scope. New jobs are keyed to the exact set
+of uncovered OCR-supported roles: album title, artist name, or both. A
+reviewed official or documented claim resolves only its own role, provided
+reviewed sources do not conflict. When a profile read or scheduled worker sees
+such a claim, pending work that includes that role is made stale and a new job
+is queued only for roles still uncovered.
 
-Recognition is still keyed to the entire artwork. Therefore a reviewed title
-can defer recognition that might have found the artist name or another role.
-The queue does not yet express missing roles, so this is a known limitation;
-the current behavior prioritizes zero redundant OCR for resolved titles.
+The additive migration gives existing jobs both roles as their scope, so
+completed results stay reusable. Profile reads merge the newest result for
+each role and enqueue only roles that no current job covers. A combined job
+avoids scanning the same cover twice when both roles are unresolved. The
+worker passes each job's scope to the recognizer. Artist-only analysis keeps
+artist evidence and skips title-specific recovery and matching. The initial
+OCR read still scans the whole authorized cover to locate the artist; the
+recognizer does not repeat title-focused enhancement passes or return title
+regions for an artist-only job.
+
+Typeface candidates and matches are now retained for both supported roles.
+Older v12 results are not treated as coverage for the v13 recognizer, so the
+new artist matching behavior can be generated rather than hidden by a legacy
+completed job. Current v13 cohort accuracy and workload metrics remain
+unmeasured.

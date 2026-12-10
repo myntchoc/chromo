@@ -361,6 +361,25 @@ test("demo playback follows the media clock and preserves per-track choices", as
   await expect(playMode).toHaveText("Word by word");
 });
 
+test("Horizon uses the reading font for its fallback title when enabled", async ({ page }) => {
+  await page.goto("/player?track=horizon");
+  const title = page.locator(".lyric-stage").getByText("Horizon", { exact: true });
+  await expect(title).toBeVisible();
+  await expect(title).toHaveCSS("font-family", /Instrument Serif/);
+
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByText("Font fallback", { exact: true }).click();
+  await page.getByRole("checkbox", { name: /Use a reading font for all lyrics/ }).check();
+  const save = page.getByRole("button", { name: "Save settings" });
+  await save.click();
+  await expect(save).toBeDisabled();
+
+  await page.goto("/player?track=horizon");
+  await expect(title).toBeVisible();
+  await expect(title).toHaveCSS("font-family", /^"?Noto Sans"?,/);
+  await expect(title).toHaveCSS("font-style", "normal");
+});
+
 test("the recording picker keeps the current recording or switches to an explicitly chosen demo", async ({ page }) => {
   await page.goto("/player");
   const audio = page.locator("audio");

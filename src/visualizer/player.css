@@ -236,10 +236,11 @@ body:has(.chromo-demo) { margin: 0; }
   text-align: start;
 }
 
-.lyric-active[data-title] {
+.lyric-active[data-title] { font-weight: 400; }
+
+.lyric-stage:not([data-lyric-font="reading"]) .lyric-active[data-title] {
   --cue-family: var(--display, var(--reading-family));
   --cue-style: var(--display-style, normal);
-  font-weight: 400;
 }
 
 .lyric-active[data-cue-kind="words"] { color: var(--lyric-muted); }
@@ -492,7 +493,7 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
 .demo-transcript { border-top: 1px solid var(--studio-border); margin: 1rem 0; color: var(--muted); }
 .demo-transcript summary { cursor: pointer; padding: .75rem .3rem; }
 .demo-transcript p { margin-block: .35rem; overflow-wrap: anywhere; }
-.chromo-demo { --lyric-reading-family: "Noto Sans", "Noto Sans Arabic", system-ui, sans-serif; }
+:is(.chromo-demo, .studio-youtube-lyrics) { --lyric-reading-family: "Noto Sans", "Noto Sans Arabic", system-ui, sans-serif; }
 .demo-transcript p[data-lyric-font="reading"] {
   font-family: var(--lyric-reading-family);
   font-size-adjust: from-font;

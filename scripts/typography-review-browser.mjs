@@ -27,6 +27,17 @@ for (const browserType of [chromium, webkit]) {
       await page.keyboard.press("Space");
       assert.equal(await page.locator("details > summary:focus").evaluate((item) => item.parentElement.open), true);
 
+      const specimens = page.getByText("Selected player font specimens", { exact: true });
+      for (const summary of await specimens.all()) {
+        await summary.evaluate((item) => {
+          const comparison = item.parentElement.parentElement;
+          comparison.open = true;
+          item.parentElement.open = false;
+        });
+        await summary.focus();
+        await page.keyboard.press("Space");
+        assert.equal(await summary.evaluate((item) => item.parentElement.open), true);
+      }
       const images = page.locator("img");
       const imageCount = await images.count();
       assert.ok(imageCount > 0, "The report must contain images");

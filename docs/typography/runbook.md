@@ -206,7 +206,9 @@ python typography/review.py /tmp/chromo-review \
 node scripts/typography-review-browser.mjs /tmp/chromo-review/typography-review.html
 ```
 
-Set `baseline_url` and `candidate_url` to running local builds. The comparison
+Set `baseline_url` and `candidate_url` to running local builds. Use
+`--generated-comparisons path/to/player-comparisons.json` when saving a new
+capture run alongside an earlier one. The comparison
 expects the isolated database to contain the generated Signal Room fixture's
 processed Archivo profile. Append saved profile responses from the local
 typography API as optional JSON arguments. Use one snapshot per artwork hash.
@@ -260,8 +262,9 @@ The player uses the exact approved artwork bytes with generated audio. The
 screenshots mask visible cover imagery and retain the typography, surrounding
 palette and layout. The unified report checks the artwork and screenshot hashes
 and the updated player’s returned profile ID before embedding the PNGs.
-The selected-font specimens crop track and album title text from those
-hash-checked, masked screenshots using bounds recorded by Chromium.
+The selected-font specimens crop track and album title text using bounds
+recorded by Chromium. For licensed artwork, the source is the hash-checked,
+masked screenshot.
 The crops retain the actual rendered materials and do not ship font files.
 Captures without recorded title bounds still show the full comparison.
 Licensed capture uses the pinned corpus validator and Pillow through

@@ -217,7 +217,7 @@ def player_comparison(root, captures, licensed=False):
         caption = f"{label} · {build}" if build else label
         if style:
             caption += f"<br>Track title · {style}" + (f" · {geometry}" if geometry else "")
-        if licensed and view.get("albumFont"):
+        if view.get("albumFont"):
             album = " · ".join(escape(value) for value in (view.get("albumFont"), view.get("albumMaterial")) if value)
             album_geometry = " · ".join(f"{escape(key.title())} {escape(value)}"
                                         for key, value in (view.get("albumGeometry") or {}).items() if value)
@@ -244,11 +244,13 @@ def player_comparison(root, captures, licensed=False):
             f'<div class="views">{"".join(views)}</div>{selected_fonts}</details>', defects)
 
 
-def generate(root, recognition_path, corpus_path, profile_paths, additional_corpora=(), licensed_captures=(), catalog_roots=()):
+def generate(root, recognition_path, corpus_path, profile_paths, additional_corpora=(), licensed_captures=(), catalog_roots=(),
+             generated_capture_path=None):
     recognition = read_json(recognition_path)
     manifest = Path(__file__).with_name("corpus-independent.json")
     cases, models = load_corpus_reports([(manifest, corpus_path), *additional_corpora])
-    captures = read_json(root / "player-comparisons.json")
+    generated_capture_path = generated_capture_path or root / "player-comparisons.json"
+    captures = read_json(generated_capture_path)
     profiles = {}
     for path in profile_paths:
         profile = read_json(path)["profile"]
@@ -282,7 +284,7 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
             defects.append("The recognition benchmark accepted a face on an unknown or blank control.")
         if item["expect"] == "blank" and regions:
             defects.append("OCR associated title lettering with a blank control.")
-        comparison, clipping = player_comparison(root, [(view, root) for view in fixture_views])
+        comparison, clipping = player_comparison(root, [(view, generated_capture_path.parent) for view in fixture_views])
         defects.extend(clipping)
         articles.append(article(fixture_views[0]["album"], "Generated player fixture", regions, profiles.get(checksum),
                                 defects, f'<div class="artwork-pair">{artwork}</div>{comparison}',
@@ -330,10 +332,12 @@ if __name__ == "__main__":
                         metavar=("MANIFEST", "REPORT"), help="Add a benchmark and its reviewed manifest")
     parser.add_argument("--licensed-comparisons", action="append", type=Path, default=[],
                         help="Add masked player screenshots from a licensed capture manifest")
+    parser.add_argument("--generated-comparisons", type=Path,
+                        help="Use this generated capture manifest instead of player-comparisons.json in the review root")
     parser.add_argument("--specimen-catalog", action="append", type=Path, default=[],
                         help="Use this catalog version for approved raster comparisons")
     args = parser.parse_intermixed_args()
     root = args.root.resolve(strict=True)
     write_atomic(root / "typography-review.html",
                  generate(root, args.recognition, args.corpus, args.profiles, args.additional_corpus,
-                          args.licensed_comparisons, args.specimen_catalog).encode())
+                          args.licensed_comparisons, args.specimen_catalog, args.generated_comparisons).encode())

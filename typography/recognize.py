@@ -16,12 +16,12 @@ from pathlib import Path
 from statistics import median
 
 from fontTools import unicodedata
-from PIL import Image, ImageFont, ImageOps, features
+from PIL import Image, ImageChops, ImageFilter, ImageFont, ImageOps, features
 
 from catalog import ASSET_ID, canonical, digest, read_local, specimen_mask, write_atomic
 from ocr_models import language_names, verify_packs
 
-MODEL = "tesseract-glyph-shape-v9"
+MODEL = "tesseract-glyph-shape-v10"
 MAX_ARTWORK_BYTES = 16 * 1024 * 1024
 MAX_PIXELS = 12_000_000
 MAX_REGIONS = 12
@@ -141,6 +141,15 @@ def bounded_ocr(image, languages, deadline, segmentation=11):
         return tesseract(image, languages, segmentation, min(4, remaining))
     except subprocess.TimeoutExpired:
         return []
+
+
+def local_contrast(gray):
+    background = gray.filter(ImageFilter.GaussianBlur(10))
+    detail = ImageChops.subtract(gray, background, offset=128)
+    low, high = detail.getextrema()
+    if high - low < 4:
+        return None
+    return detail.point(lambda value: min(255, max(0, 128 + (value - 128) * 5)))
 
 
 def retry_lines(image, languages, deadline):
@@ -375,9 +384,10 @@ def detect_lines(image, languages, title, artist):
     if not angles:
         return lines
     # A blank cover has no credible regions to recover in another orientation.
-    low, high = image.convert("L").getextrema()
+    gray = ImageOps.grayscale(image)
+    low, high = gray.getextrema()
     if not lines and high - low < 30:
-        return lines
+        angles = ()
     corners = [image.getpixel(position) for position in ((0, 0), (image.width - 1, 0),
                                                          (0, image.height - 1), (image.width - 1, image.height - 1))]
     fill = tuple(int(median(channel)) for channel in zip(*corners))
@@ -405,6 +415,17 @@ def detect_lines(image, languages, title, artist):
         if not upright_artist and not recovered_artist:
             recovered_artist = [line for line in candidates if line.confidence >= .80 and
                                 role_of(line.text, title, artist) == "artist-name"][:1]
+    if first is None and not upright_fragments and not recovered_fragments and budget - time.monotonic() >= .4:
+        enhanced = local_contrast(gray)
+        if enhanced is not None:
+            matches = [row for row in bounded_ocr(enhanced, languages, budget)
+                       if row["ocrConfidence"] >= .90 and len(text_key(row["text"])) >= 3
+                       and role_of(row["text"], title, artist) == "album-title"]
+            if len(matches) == 1:
+                row = matches[0]
+                recovered = DetectedLine(row["text"], row["ocrConfidence"], row["rect"], image,
+                                         association="contrast-recovery")
+                return [recovered, *recovered_artist, *lines][:MAX_REGIONS]
     return [*recovered_fragments, *recovered_artist, *lines][:MAX_REGIONS]
 
 

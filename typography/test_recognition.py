@@ -12,6 +12,26 @@ from recognize import DetectedLine, approved_artwork, detect_lines, ocr_line, pa
 
 
 class RecognitionTest(unittest.TestCase):
+    def test_faint_title_on_gradient_has_original_bounds(self):
+        from PIL import ImageDraw, ImageFont
+
+        image = Image.new("L", (640, 420))
+        image.putdata([int(86 + .16 * x + .06 * y) for y in range(420) for x in range(640)])
+        mask = Image.new("L", image.size)
+        title = "DUSK OVER WATER"
+        ImageDraw.Draw(mask).text((85, 225), title, font=ImageFont.load_default(size=35), fill=255)
+        blank = image.convert("RGB")
+        image.paste(image.point(lambda value: value + 4), mask=mask)
+        lines = detect_lines(image.convert("RGB"), "eng", title, "Fixture Artist")
+        [recovery] = [line for line in lines if getattr(line, "association", None) == "contrast-recovery"]
+        self.assertEqual(recovery.text, title)
+        self.assertEqual(recovery.orientation, 0)
+        self.assertGreaterEqual(recovery.confidence, .90)
+        self.assertLess(abs(recovery.rect[0] - mask.getbbox()[0]), 5)
+        self.assertLess(abs(recovery.rect[3] - mask.getbbox()[3]), 5)
+        self.assertFalse(any(role_of(line.text, title, "Fixture Artist") == "album-title"
+                             for line in detect_lines(blank, "eng", title, "Fixture Artist")))
+
     def test_shared_credit_line_recovers_title_and_artist_word_bounds(self):
         header = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"
         rows = [

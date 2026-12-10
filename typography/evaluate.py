@@ -10,7 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from catalog import canonical, digest, specimen_mask, write_atomic
-from recognize import analyze
+from recognize import MODEL, analyze
 
 CALIBRATION = ["archivo", "instrumentserif", "spacemono", "orbitron", "caveat"]
 HELD_OUT = ["dmsans", "oswald", "cinzel", "bungee", "atkinsonhyperlegible"]
@@ -105,7 +105,7 @@ def run(root, output):
                                 "image": path.name, "titleRegion": region, "candidates": candidates, "selected": selected, "specimen": specimen, "ms": duration,
                                 "expect": "blank" if not face else "unknown" if face in UNKNOWN else "indexed"})
     summary = {
-        "model": "tesseract-glyph-shape-v3", "catalog": evaluation_catalog["version"],
+        "model": MODEL, "catalog": evaluation_catalog["version"],
         "calibration": stats(results, "calibration"), "evaluation": stats(results, "evaluation"),
         "worker_python_peak_rss_native_units": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
         "ocr_child_peak_rss_native_units": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
@@ -154,7 +154,7 @@ def review(results, summary):
         <label>Split <select id="splitFilter"><option value="">All</option><option>calibration</option><option>evaluation</option></select></label>
         <label>Script <select id="scriptFilter"><option value="">All</option><option>Latin</option><option>Unknown</option></select></label>
         <label>OCR confidence <select id="confidenceFilter"><option value="">All</option><option>strong</option><option>weak</option><option>absent</option></select></label>
-        <label>Lettering <select id="classificationFilter"><option value="">All</option><option>typeface-like</option><option>unresolved-lettering</option><option>unclassified</option><option>no-title-region</option></select></label>
+        <label>Lettering <select id="classificationFilter"><option value="">All</option><option>typeface-like</option><option>unresolved-lettering</option><option>connected-lettering</option><option>unclassified</option><option>no-title-region</option></select></label>
         <label><input type="checkbox" id="failures">Show misses</label></p>
         <main id="cases">""" + "".join(rows) + """</main><script>
         const filters = Object.fromEntries(["result","split","script","confidence","classification"].map(key=>[key,document.getElementById(key+"Filter")]));

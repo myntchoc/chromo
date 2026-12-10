@@ -142,8 +142,7 @@ preserves the prior edition and that omitted claims retire from current resoluti
 The review found six material gaps in the first integrated commit. Follow-up
 changes added recognition-report filters and specimens, stable local override
 identity, role font consumption, approved-edition enqueueing, and procedural
-catalog candidates for curated treatments. General orientation and perspective
-estimation, independent classification of custom lettering, broader preference
+catalog candidates for curated treatments. General perspective estimation, independent classification of handwriting and decorative lettering, broader preference
 learning, and real-release recognition and fidelity validation are still open.
 
 The final two-project browser run passed 126 tests on Chromium desktop and
@@ -153,3 +152,29 @@ typecheck, lint and eight Python tests passed. The 209-test Vitest run passed
 under the default timeout once the browser run finished. An earlier concurrent
 run timed out in an existing migration fixture, and a rerun with a temporary
 20-second per-test limit passed.
+
+## Rotation and connected lettering
+
+The v4 worker projects detected bounds back onto the artwork and reports the
+original orientation in degrees counterclockwise. It tries a bounded set of
+rotations when title OCR is weak. If a flat horizontal band has credible OCR,
+it estimates small skew from the lettering mask before running another pass.
+The uppercase Latin connected-ink check can withhold a visual match when a
+long joined section has no equivalent in the best candidate. This evidence
+does not establish custom or official attribution.
+
+Re-run the controlled checks with:
+
+```sh
+python typography/evaluate.py /path/to/catalog /path/to/upright-review
+python typography/evaluate_transforms.py /path/to/catalog /path/to/transformed-review
+```
+
+V4 reproduced the 39-cover benchmark counts for V3, including held-out
+top-five retrieval of 14/15, reranking of 15/15 and unknown or blank rejection
+of 9/9. A separate seven-cover stress set recovered all four known faces at
+15°, −15°, 30° and 90°. The joined display face was withheld, the artist
+label stayed in the artist role, and the out-of-catalog rotated face was
+rejected. The stress set uses original flat-background Latin specimens from
+pinned fonts. Broader background styles, perspective, handwriting, curved
+lettering and multilingual OCR remain unverified.

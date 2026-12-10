@@ -63,3 +63,34 @@ class RecognitionTest(unittest.TestCase):
             asset = root / "mark.png"
             rgba.save(asset)
             self.assertEqual(normalize(asset, digest(asset.read_bytes()), target)["contentType"], "image/png")
+
+
+class GeometryTest(unittest.TestCase):
+    def test_rotated_title_has_original_artwork_bounds(self):
+        from PIL import ImageDraw, ImageFont
+        from recognize import detect_lines, original_bounds
+
+        image = Image.new("RGB", (480, 320), "white")
+        draw = ImageDraw.Draw(image)
+        draw.text((85, 130), "SIGNAL ROOM", font=ImageFont.load_default(size=41), fill="black")
+        rotated = image.rotate(15, fillcolor="white", resample=Image.Resampling.BICUBIC)
+        lines = detect_lines(rotated, "eng", "Signal Room", "Fixture Artist")
+        title = next(line for line in lines if role_of(line.text, "Signal Room", "Fixture Artist") == "album-title")
+        self.assertGreater(title.orientation, 5)
+        self.assertLess(title.orientation, 25)
+        bounds = original_bounds(title, rotated.size)
+        self.assertLess(bounds[0], .29)
+        self.assertGreater(bounds[2], .70)
+        self.assertGreater(bounds[3] - bounds[1], .15)
+
+    def test_connected_latin_display_letters_have_explicit_evidence(self):
+        from PIL import ImageDraw
+        from recognize import longest_joined_run
+
+        ink = Image.new("L", (140, 24))
+        draw = ImageDraw.Draw(ink)
+        for x in range(0, 140, 20):
+            draw.rectangle((x, 0, x + 12, 22), fill=255)
+        self.assertLess(longest_joined_run(ink), 1)
+        draw.line((1, 15, 132, 15), fill=255, width=3)
+        self.assertGreater(longest_joined_run(ink), 4)

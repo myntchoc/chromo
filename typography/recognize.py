@@ -8,18 +8,19 @@ import math
 import os
 import re
 import subprocess
+import time
 import unicodedata as ud
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
 
 from fontTools import unicodedata
 from PIL import Image, ImageFont, ImageOps, features
 
-
 from catalog import ASSET_ID, canonical, digest, read_local, specimen_mask, write_atomic
 
-MODEL = "tesseract-glyph-shape-v3"
+MODEL = "tesseract-glyph-shape-v4"
 MAX_ARTWORK_BYTES = 16 * 1024 * 1024
 MAX_PIXELS = 12_000_000
 MAX_REGIONS = 12
@@ -45,14 +46,14 @@ def approved_artwork(record, root):
         return Image.alpha_composite(background, rgb).convert("RGB")
 
 
-def tesseract(image, languages, segmentation=11):
+def tesseract(image, languages, segmentation=11, timeout=20):
     if not re.fullmatch(r"[a-z0-9_]+(?:\+[a-z0-9_]+){0,3}", languages):
         raise ValueError("Specify at most four installed OCR languages")
     raw = io.BytesIO()
     image.save(raw, format="PNG")
     env = dict(os.environ, OMP_THREAD_LIMIT="1")
     result = subprocess.run(["tesseract", "stdin", "stdout", "-l", languages, "--psm", str(segmentation), "tsv"],
-                            input=raw.getvalue(), check=True, timeout=20, capture_output=True, env=env)
+                            input=raw.getvalue(), check=True, timeout=timeout, capture_output=True, env=env)
     words = defaultdict(list)
     for row in csv.DictReader(io.StringIO(result.stdout.decode("utf-8")), delimiter="\t", quoting=csv.QUOTE_NONE):
         text = (row.get("text") or "").strip()
@@ -106,13 +107,22 @@ def flat_lettering_regions(image):
     return [rect for _, rect in sorted(bands, reverse=True)[:2]]
 
 
-def retry_lines(image, languages):
-    retries = tesseract(image, languages, segmentation=6)
+def retry_lines(image, languages, deadline):
+    def attempt(source, segmentation):
+        remaining = deadline - time.monotonic()
+        if remaining < .4:
+            return []
+        try:
+            return tesseract(source, languages, segmentation, min(4, remaining))
+        except subprocess.TimeoutExpired:
+            return []
+
+    retries = attempt(image, 6)
     for left, top, right, bottom in flat_lettering_regions(image):
         padding = max(7, (bottom - top) // 3)
         x, y = max(0, left - padding), max(0, top - padding)
         crop = image.crop((x, y, min(image.width, right + padding), min(image.height, bottom + padding)))
-        for line in tesseract(crop, languages, segmentation=7):
+        for line in attempt(crop, 7):
             line["rect"] = [value + offset for value, offset in zip(line["rect"], (x, y, x, y))]
             retries.append(line)
     return retries
@@ -157,6 +167,112 @@ def observed_mask(image, rect):
     if bounds is None or sum(mask.histogram()[128:]) / (width * height) > .65:
         return None
     return mask.crop(bounds)
+
+
+@dataclass
+class DetectedLine:
+    text: str
+    confidence: float
+    rect: list[int]
+    normalized: Image.Image
+    correction: int = 0
+
+    @property
+    def orientation(self):
+        return -self.correction
+
+
+def original_bounds(line, size):
+    """Project the normalized OCR rectangle back onto the source artwork."""
+    width, height = size
+    left, top, right, bottom = line.rect
+    radians = math.radians(line.correction)
+    cosine, sine = math.cos(radians), math.sin(radians)
+    points = []
+    for x, y in ((left, top), (right, top), (right, bottom), (left, bottom)):
+        x -= line.normalized.width / 2
+        y -= line.normalized.height / 2
+        points.append((width / 2 + x * cosine - y * sine, height / 2 + x * sine + y * cosine))
+    xs, ys = zip(*points)
+    return [round(max(0, min(1, value / length)), 5)
+            for value, length in zip((min(xs), min(ys), max(xs), max(ys)), (width, height) * 2)]
+
+
+def estimated_rotation(mask):
+    if mask.width < 1.7 * mask.height:
+        return 0
+    scores = {}
+    for angle in (0, -6, 6, -12, 12, -18, 18, -24, 24):
+        rotated = mask.rotate(angle, expand=True, resample=Image.Resampling.BILINEAR)
+        pixels = rotated.get_flattened_data()
+        rows = [sum(pixels[start:start + rotated.width]) for start in range(0, len(pixels), rotated.width)]
+        scores[angle] = sum(value * value for value in rows) / max(1, sum(rows) ** 2)
+    angle = max(scores, key=scores.get)
+    return angle if scores[angle] > scores[0] * 1.13 else 0
+
+
+def detect_lines(image, languages, title, artist):
+    budget = time.monotonic() + 32
+
+    def is_title(line):
+        return line.confidence >= .80 and role_of(line.text, title, artist) == "album-title"
+
+    def reading(rows, normalized, angle=0):
+        return [DetectedLine(row["text"], row["ocrConfidence"], row["rect"], normalized, angle) for row in rows]
+
+    lines = reading(tesseract(image, languages), image)
+    first = next((line for line in lines if is_title(line)), None)
+    if first is None:
+        retries = reading(retry_lines(image, languages, budget), image)
+        distinct = {(line.text, tuple(line.rect)): line for line in [*lines, *retries]}
+        lines = sorted(distinct.values(), key=lambda line: -line.confidence)[:MAX_REGIONS]
+        first = next((line for line in lines if is_title(line)), None)
+
+    if first is not None:
+        ink = observed_mask(image, first.rect)
+        angle = estimated_rotation(ink) if ink is not None else 0
+        angles = (angle,) if angle else ()
+    else:
+        # Short reads often cannot use Tesseract's script orientation model.
+        angles = (-15, 15, -30, 30, -90, 90, 180)
+
+    if not angles:
+        return lines
+    # A blank cover has no credible regions to recover in another orientation.
+    low, high = image.convert("L").getextrema()
+    if not lines and high - low < 30:
+        return lines
+    corners = [image.getpixel(position) for position in ((0, 0), (image.width - 1, 0),
+                                                         (0, image.height - 1), (image.width - 1, image.height - 1))]
+    fill = tuple(int(median(channel)) for channel in zip(*corners))
+    for angle in angles:
+        remaining = budget - time.monotonic()
+        if remaining < .4:
+            break
+        normalized = image.rotate(angle, expand=True, resample=Image.Resampling.BICUBIC, fillcolor=fill)
+        try:
+            candidates = reading(tesseract(normalized, languages, timeout=min(4, remaining)), normalized, angle)
+        except subprocess.TimeoutExpired:
+            continue
+        found = next((line for line in candidates if is_title(line)), None)
+        if found is None:
+            continue
+        # Preserve independent upright evidence for the artist and credits.
+        upright = [line for line in lines if role_of(line.text, title, artist) != "album-title"]
+        return [found, *upright][:MAX_REGIONS]
+    return lines
+
+
+def longest_joined_run(mask):
+    """Length of the longest uninterrupted span of ink relative to the cap height."""
+    width = min(mask.width, 240)
+    sample = mask.resize((width, min(mask.height, 48)), Image.Resampling.BOX)
+    columns = (sample.crop((x, 0, x + 1, sample.height)).getextrema()[1] >= 96 for x in range(width))
+    longest = run = 0
+    for ink in columns:
+        run = run + 1 if ink else 0
+        longest = max(longest, run)
+    return longest * mask.width / (width * mask.height)
 
 
 def silhouette(mask, size):
@@ -269,7 +385,8 @@ def rank_candidates(root, fonts, index, text, observed):
             if best is None or score > best["similarity"]:
                 best = dict(fontId=identifier, familyId=font["familyId"], retrievalRank=rank, similarity=score,
                             retrievalDistance=retrieval_distance, shape=shape,
-                            axes={axis["tag"]: value for axis, value in zip(font["axes"], coordinates)})
+                            axes={axis["tag"]: value for axis, value in zip(font["axes"], coordinates)},
+                            joinedRun=longest_joined_run(mask) if uppercase else 0)
         ranking.append(best)
     return sorted(ranking, key=lambda item: (-item["similarity"], item["fontId"]))
 
@@ -290,25 +407,27 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng"):
     fonts = registry["fonts"]
     descriptors = index_catalog(registry_root, registry)
     regions = []
-    lines = tesseract(image, languages)
-    if not any(role_of(line["text"], title, artist) == "album-title" and line["ocrConfidence"] >= .80 for line in lines):
-        retry = retry_lines(image, languages)
-        candidates = {(line["text"], tuple(line["rect"])): line for line in [*lines, *retry]}
-        lines = sorted(candidates.values(), key=lambda line: -line["ocrConfidence"])[:MAX_REGIONS]
-    for line in lines:
-        text = line["text"]
+    for line in detect_lines(image, languages, title, artist):
+        text = line.text
         role = role_of(text, title, artist)
-        bounds = [round(value / dimension, 5) for value, dimension in zip(line["rect"], image.size * 2)]
-        region = dict(**line, bounds=bounds, role=role, orientation=0, classification="unclassified",
-                      scripts=sorted({unicodedata.script(char) for char in text} - {"Zyyy", "Zinh", "Zzzz"}),
-                      candidates=[], match=None)
-        del region["rect"]
-        if role == "album-title" and line["ocrConfidence"] >= .80 and len(text_key(text)) >= 3:
-            observed = observed_mask(image, line["rect"])
+        scripts = sorted({unicodedata.script(char) for char in text} - {"Zyyy", "Zinh", "Zzzz"})
+        region = dict(text=text, ocrConfidence=line.confidence, bounds=original_bounds(line, image.size),
+                      role=role, orientation=line.orientation, classification="unclassified",
+                      scripts=scripts, candidates=[], match=None)
+        eligible = line.confidence >= .80 and len(text_key(text)) >= 3
+        if eligible and role in ("album-title", "artist-name"):
+            observed = observed_mask(line.normalized, line.rect)
             if observed is not None:
-                region["candidates"] = rank_candidates(registry_root, fonts, descriptors, text, observed)
-                region["match"] = select_match(region["candidates"])
-                region["classification"] = "typeface-like" if region["match"] else "unresolved-lettering"
+                candidates = rank_candidates(registry_root, fonts, descriptors, text, observed)
+                joined = longest_joined_run(observed) if scripts == ["Latn"] and text.isupper() else 0
+                closest = candidates[0]["joinedRun"] if candidates else 0
+                suspicious = joined >= 2.6 and joined > closest + 1.0
+                region["classification"] = "connected-lettering" if suspicious else "unresolved-lettering"
+                if role == "album-title":
+                    region["candidates"] = candidates
+                    region["match"] = None if suspicious else select_match(candidates)
+                    if region["match"]:
+                        region["classification"] = "typeface-like"
         regions.append(region)
 
     return {"model": MODEL, "catalogVersion": registry["version"], "artworkHash": record["sha256"], "regions": regions}

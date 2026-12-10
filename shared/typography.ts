@@ -56,7 +56,7 @@ export const recognition = z.object({
     bounds: z.tuple([fraction, fraction, fraction, fraction]),
     orientation: z.number().min(-180).max(180),
     role: z.enum(["album-title", "artist-name", "ambiguous", "other"]),
-    classification: z.enum(["unclassified", "typeface-like", "unresolved-lettering"]),
+    classification: z.enum(["unclassified", "typeface-like", "unresolved-lettering", "connected-lettering"]),
     scripts: z.array(z.string().length(4)).max(32),
     candidates: z.array(candidate).max(12), match: fontId.nullable(),
   })).max(12),

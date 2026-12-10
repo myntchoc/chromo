@@ -168,7 +168,7 @@ def licensed_comparisons(root, paths, cases, profiles):
             if view["version"] == "after":
                 profile = profiles.get(checksum)
                 method = profile["roles"].get("album-title", {}).get("method") if profile else None
-                if not profile or profile["id"] != view["profileId"] or method != view["albumMethod"]:
+                if not profile or profile.get("status") != "resolved" or profile["id"] != view["profileId"] or method != view["albumMethod"]:
                     raise ValueError(f"Capture has no matching resolved profile: {fixture}")
             comparisons.setdefault(fixture, []).append((view, report_path.parent))
     for fixture, captures in comparisons.items():

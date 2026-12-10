@@ -392,6 +392,29 @@ All ten editions resolved to distinct persisted profiles in the isolated
 database, with all seven roles and neutral album-title fallback. Processing
 the same ten jobs again added zero analysis runs.
 
+### Sain Records expansion, third batch
+
+The [third expansion manifest](../../typography/corpus-sain-expansion-3.json)
+covers the final six files in the 24-cover selection. All six were annotated
+before evaluation and passed the file locks, duplicate screens and combined
+split checks. The complete licensed set now has 45 cases across five
+manifests, with 20 development, nine calibration and 16 held-out cases.
+The Gwawr Edwards and Maldwyn Theatre releases remain grouped with their
+previous held-out cases.
+
+V12 associated none of the six titles and produced OCR regions overlapping
+four of eight annotated boxes at 0.50 intersection over union or higher.
+Across the 43 printed titles in the complete licensed set, it associated
+10 titles, including two of 16 held-out titles. The new cases add a
+blackletter artist wordmark, distressed title lettering and Welsh title
+text. All use the English OCR pack. Typeface ground truth is still missing
+for the licensed cases.
+
+The isolated database resolved all 24 Sain expansion editions into distinct
+V12 profiles. Each snapshot contained all seven typography roles and used
+neutral fallback for the album title. The final batch completed six jobs.
+Running the same job process again added zero analysis runs.
+
 ## Player and shaping measurements
 
 The [browser capture script](../../scripts/typography-visual.ts) drove the actual
@@ -474,25 +497,38 @@ require separate measurements.
 
 The [review generator](../../typography/review.py) combines 12 historical
 player screenshots across three generated covers, the controlled V12 OCR
-results, 39 covers across four independent manifests, and 23 locally
+results, 45 covers across five independent manifests, and 29 locally
 persisted profiles.
 The generated comparison includes title-region overlays, two OCR specimens,
 candidate ranks and similarities, measured horizontal clipping, and captioned
 track-title fonts and materials. The independent cases show annotated title
 transcriptions, attributed artwork references, OCR bounds, and automated
 findings. The review flags a missed title box even if an unrelated OCR region
-overlaps that box. The 22 supplied licensed-edition album-title snapshots
+overlaps that box. The 28 supplied licensed-edition album-title snapshots
 all resolved to neutral fallback. Cases without a snapshot remain
 distinguishable from a neutral decision. The archive embeds generated artwork
 and specimens.
 
+The review also pairs 12 Chromium captures for three licensed releases across
+desktop and mobile. The previous rendering uses `3d766758` and the updated
+rendering uses `3f34684c`. The local player loaded each exact licensed cover
+with generated audio and matched the updated artwork hash to its resolved
+profile. Capture checks associate the profile response with the rendered
+inspector, fingerprint the served entry bundles, and verify the mask color
+before writing each PNG. The shared images mask the cover artwork. The cases cover a
+recovered title fragment, a rotated-title miss and a long bilingual-title
+miss. The measured player and track-title boxes had no horizontal clipping
+or overflow in the 12 captures. The saved album-title profiles retained
+neutral fallback. The captions show the captured track and album heading
+fonts and styles. The displayed treatments still reflect local artwork
+direction, with metal and neon materials in these captures.
+
 The rendered review passed at 1440 × 900 and 390 × 844 in both Chromium and
-WebKit. Each run decoded 17 local PNGs after scrolling to the images, counted
-42 cases and 39 credited source links, and exercised the five filters together,
-keyboard disclosure, and reset. None had horizontal page overflow or script
-errors. These checks cover the review interface. The licensed cases lack
-player captures, and the earlier generated player screenshots do not measure
-the current WebKit player.
+WebKit. Each run decoded 29 local PNGs after opening the licensed comparisons,
+counted 48 cases and 45 credited source links, and exercised the five filters,
+keyboard disclosure and reset. None had horizontal page overflow or script
+errors. These checks cover the review interface. The player screenshots use
+Chromium. The licensed comparison covers three of the 45 licensed cases.
 
 ### Visual quality rubric
 
@@ -516,9 +552,9 @@ lyric synchronization and playback failures as independent gates.
 | Motion integration | 10% |
 | Technical rendering quality | 5% |
 
-Human scores are pending. The current screenshots support a static comparison
-for the three generated cases. They cannot establish human compatibility,
-motion integration across both builds or licensed-release fidelity.
+Human scores are pending. The screenshots support a static comparison for
+the three generated cases and three licensed cases. Human compatibility and
+motion integration across both builds remain unevaluated.
 
 ## Standards review
 

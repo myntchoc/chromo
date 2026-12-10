@@ -1,0 +1,231 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "sain-58644956",
+      "group": "crys",
+      "split": "held-out",
+      "title": "Sgrech (Casgliad O Oreuon Crys)",
+      "artist": "Crys",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "SGRECH Casgliad o Oreuon Crys",
+      "titleBounds": [
+        [
+          0.255,
+          0.665,
+          0.745,
+          0.7884
+        ],
+        [
+          0.2775,
+          0.7909,
+          0.73,
+          0.8514
+        ]
+      ],
+      "characteristics": [
+        "custom display lettering",
+        "heavy-metal artist wordmark",
+        "lightning imagery",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58644956.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/0/0e/Sgrech_%28Casgliad_O_Oreuon_Crys%29%2C_album_cover.jpg",
+        "bytes": 93408,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3ASgrech_%28Casgliad_O_Oreuon_Crys%29%2C_album_cover.jpg&oldid=1145936681",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "0b9f950ddc987aae80bee1c01beb16afd0e7ec847608cd7985e5760bb10a249d"
+      }
+    },
+    {
+      "id": "sain-58646546",
+      "group": "hogia-r-goat",
+      "split": "development",
+      "title": "Ti'n Cofio Hogia'r Goat?",
+      "artist": "Hogia'r Goat",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "Ti’n cofio Hogia’r Goat?",
+      "titleBounds": [
+        [
+          0.075,
+          0.8489,
+          0.935,
+          0.9446
+        ]
+      ],
+      "characteristics": [
+        "italic serif",
+        "sepia group photo",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58646546.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/1/10/Ti%27n_Cofio_Hogia%27r_Goat%3F%2C_album_cover.jpg",
+        "bytes": 119415,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3ATi%27n_Cofio_Hogia%27r_Goat%3F%2C_album_cover.jpg&oldid=565490153",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "db21551dc15c681c4fee300ad00388d6633c5d784e3e1fcb3fe72ebd9f12cfbc"
+      }
+    },
+    {
+      "id": "sain-58644455",
+      "group": "cor-godre-r-garth",
+      "split": "held-out",
+      "title": "Coro Angelicus",
+      "artist": "Cor Godre'r Garth",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "CORO ANGELICUS",
+      "titleBounds": [
+        [
+          0.425,
+          0.073,
+          0.5975,
+          0.1234
+        ],
+        [
+          0.3325,
+          0.1234,
+          0.895,
+          0.199
+        ]
+      ],
+      "characteristics": [
+        "stacked serif",
+        "detailed illustrated background",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58644455.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/f/fe/Coro_Angelicus%2C_album_cover.jpg",
+        "bytes": 210164,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3ACoro_Angelicus%2C_album_cover.jpg&oldid=868508300",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "6ae10c251244e7992aa0140c7b0e34a1e1a454eca878231c112a621960c82f5f"
+      }
+    },
+    {
+      "id": "sain-58645074",
+      "group": "gwawr-edwards",
+      "split": "held-out",
+      "title": "Tu Hwnt I'r Ser",
+      "artist": "Dafydd & Gwawr Edwards",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "tu hwnt i’r sêr",
+      "titleBounds": [
+        [
+          0.2025,
+          0.0705,
+          0.9625,
+          0.2141
+        ]
+      ],
+      "characteristics": [
+        "bold italic",
+        "Welsh circumflex",
+        "artist photography",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58645074.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/9/9f/Tu_Hwnt_I%27r_Ser%2C_album_cover.jpg",
+        "bytes": 129988,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3ATu_Hwnt_I%27r_Ser%2C_album_cover.jpg&oldid=935420561",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "14e493cc711d503110f3258f837eecbf134af594b62210b9135f3afc24b7dcb2"
+      }
+    },
+    {
+      "id": "sain-58640999",
+      "group": "maldwyn-theatre-company",
+      "split": "held-out",
+      "title": "Gwydion",
+      "artist": "Cwmni Theatr Maldwyn",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "GWYDION",
+      "titleBounds": [
+        [
+          0.1175,
+          0.3073,
+          0.8975,
+          0.4383
+        ]
+      ],
+      "characteristics": [
+        "distressed uppercase serif",
+        "illustration",
+        "musical theatre",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58640999.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/e/e2/Gwydion%2C_album_cover.jpg",
+        "bytes": 95832,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3AGwydion%2C_album_cover.jpg&oldid=967128950",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "0d0a5c30ef536ae790315e785df8c29ac15fc149c24ee238e60a964c68c5d8fe"
+      }
+    },
+    {
+      "id": "sain-58644798",
+      "group": "lleisiau-mignedd",
+      "split": "development",
+      "title": "Dyrchefir Fi",
+      "artist": "Lleisiau Mignedd",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "dyrchefir fi",
+      "titleBounds": [
+        [
+          0.05,
+          0.2217,
+          0.95,
+          0.3804
+        ]
+      ],
+      "characteristics": [
+        "low-contrast serif",
+        "centered title",
+        "separate artist lockup",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58644798.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/4/42/Dyrchefir_Fi%2C_album_cover.jpg",
+        "bytes": 99436,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3ADyrchefir_Fi%2C_album_cover.jpg&oldid=1216413284",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "253f5df6038d5507988d134626a0519b57982aea6e5b4ae4f7e57fe5a6920df5"
+      }
+    }
+  ]
+}

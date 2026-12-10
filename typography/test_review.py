@@ -54,6 +54,7 @@ class ReviewTest(unittest.TestCase):
         pilot = Path(__file__).with_name("corpus-sain-pilot.json")
         expansion = Path(__file__).with_name("corpus-sain-expansion-1.json")
         second_batch = Path(__file__).with_name("corpus-sain-expansion-2.json")
+        third_batch = Path(__file__).with_name("corpus-sain-expansion-3.json")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
 
@@ -65,10 +66,10 @@ class ReviewTest(unittest.TestCase):
                 return report_path
 
             inputs = []
-            for manifest_path in (base, pilot, expansion, second_batch):
+            for manifest_path in (base, pilot, expansion, second_batch, third_batch):
                 inputs.append((manifest_path, write_report(read_json(manifest_path), manifest_path.name)))
             cases, models = load_corpus_reports(inputs)
-            self.assertEqual(len(cases), 39)
+            self.assertEqual(len(cases), 45)
             self.assertEqual(models, ["v11"])
             with self.assertRaisesRegex(ValueError, "duplicate corpus case"):
                 load_corpus_reports([*inputs, inputs[1]])
@@ -106,7 +107,7 @@ class ReviewTest(unittest.TestCase):
             report = root / "compare.json"
             artwork_hash = "a" * 64
             cases = [({"id": "sample", "title": "Album", "artwork": {"sha256": artwork_hash}}, "v12")]
-            profiles = {artwork_hash: {"id": "profile", "roles": {"album-title": {"method": "neutral-fallback"}}}}
+            profiles = {artwork_hash: {"id": "profile", "status": "resolved", "roles": {"album-title": {"method": "neutral-fallback"}}}}
             views = []
             for device in ("desktop", "mobile"):
                 for version in ("before", "after"):

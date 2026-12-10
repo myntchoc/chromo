@@ -184,7 +184,7 @@ try {
             const albumTreatment = album?.querySelector(".album-typography-title");
             const clips = [title, album, document.querySelector(".lyric-active")].some((item) =>
               item instanceof HTMLElement && item.scrollWidth > item.clientWidth + 1);
-            const geometry = (node: Element | null | undefined) => {
+            const [geometry, albumGeometry] = [treatment, albumTreatment].map((node) => {
               if (!node) return null;
               const style = getComputedStyle(node);
               return {
@@ -192,11 +192,11 @@ try {
                 slant: style.getPropertyValue("--type-slant"), texture: style.getPropertyValue("--type-texture"),
                 composition: node.getAttribute("data-composition") ?? "",
               };
-            };
+            });
             return { frames, material: treatment?.getAttribute("data-material"),
-              font: title ? getComputedStyle(treatment ?? title).fontFamily : null, geometry: geometry(treatment),
+              font: title ? getComputedStyle(treatment ?? title).fontFamily : null, geometry,
               albumFont: album ? getComputedStyle(albumTreatment ?? album).fontFamily : null,
-              albumMaterial: albumTreatment?.getAttribute("data-material"), albumGeometry: geometry(albumTreatment),
+              albumMaterial: albumTreatment?.getAttribute("data-material"), albumGeometry,
               clips, overflow: document.documentElement.scrollWidth > innerWidth + 1 };
           });
           const file = `${fixture.cover}-${screen.key}-${version}.png`;

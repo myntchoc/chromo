@@ -236,3 +236,11 @@ The player uses the exact approved artwork bytes with generated audio. The
 screenshots mask visible cover imagery and retain the typography, surrounding
 palette and layout. The unified report checks the artwork and screenshot hashes
 and the updated player’s returned profile ID before embedding the PNGs.
+Licensed capture uses the pinned corpus validator and Pillow through
+`TYPOGRAPHY_PYTHON`. The capture requires loopback origins and records each
+server’s entry bundle hash alongside its supplied commit.
+
+The delivered comparison uses `sain-58644703` from
+`corpus-sain-expansion-1.json` and `sain-58646686` and `sain-58645887`
+from `corpus-sain-expansion-2.json`. Use each manifest in a separate capture
+run, or combine their unmodified case records into one version-1 manifest.

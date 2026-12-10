@@ -192,6 +192,8 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
     for case, model in cases:
         profile = profiles.get(case["artwork"]["sha256"])
         context = f'<p>{licensed_reference(case["artwork"])}</p>'
+        if edition := case.get("edition"):
+            context += f'<p>Edition <span dir="auto">{escape(edition)}</span></p>'
         if case["titleExpectation"] == "printed":
             context += f'<p>Reference title <strong dir="auto">{escape(case["printedTitle"])}</strong></p>'
         origin = f'Licensed artwork · {case["split"]}'

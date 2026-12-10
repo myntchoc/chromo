@@ -367,6 +367,31 @@ generated cases retained their V11 recognition outcomes, and all seven
 orientation and lettering stress checks passed. These runs leave the gain in
 held-out recognition unverified.
 
+### Sain Records expansion, second batch
+
+The [second expansion manifest](../../typography/corpus-sain-expansion-2.json)
+adds 10 annotated, hash-verified covers. The combined licensed corpus now
+contains 39 covers across four manifests, with 18 development, nine
+calibration and 12 held-out cases. Eighteen of the 24 selected expansion
+files have staged. Wikimedia rate-limited the remaining six.
+
+The choral releases stay in calibration. *Brothers in Harmony* links to the
+first compilation through Band Cory, and the first compilation also credits
+Côr Godre’r Aran. The separately printed volume marker on Dafydd Iwan a’r
+Band’s *Yn Fyw!* binds the case to Sain SCD2296. The annotated title region
+excludes the volume marker. [Festival credits](https://sainwales.com/products/the-london-welsh-festival-of-male-choirs-gwyl-corau-meibion-cymry-llundain-2010) · [Compilation credits](https://na-nog.com/products/gorau-corau-meibion-sain-scd2012-5016886201221) · [Dafydd Iwan discography](https://wici.porth.ac.uk/index.php/Iwan%2C_Dafydd_%28g.1943%29)
+
+V12 associated none of the ten printed titles. It produced OCR regions
+overlapping five of 15 annotated boxes at 0.50 intersection over union or
+higher. The cases used the English OCR pack, including the Welsh and
+bilingual covers. The batch includes small lettering, a rotated title and
+multi-line bilingual layouts. It adds no independent typeface ground truth.
+Each case stayed in the results after evaluation.
+
+All ten editions resolved to distinct persisted profiles in the isolated
+database, with all seven roles and neutral album-title fallback. Processing
+the same ten jobs again added zero analysis runs.
+
 ## Player and shaping measurements
 
 The [browser capture script](../../scripts/typography-visual.ts) drove the actual
@@ -449,21 +474,21 @@ require separate measurements.
 
 The [review generator](../../typography/review.py) combines 12 historical
 player screenshots across three generated covers, the controlled V12 OCR
-results, 29 covers across three independent manifests, and 13 locally
+results, 39 covers across four independent manifests, and 23 locally
 persisted profiles.
 The generated comparison includes title-region overlays, two OCR specimens,
 candidate ranks and similarities, measured horizontal clipping, and captioned
 track-title fonts and materials. The independent cases show annotated title
 transcriptions, attributed artwork references, OCR bounds, and automated
 findings. The review flags a missed title box even if an unrelated OCR region
-overlaps that box. The 12 supplied licensed-edition album-title snapshots
+overlaps that box. The 22 supplied licensed-edition album-title snapshots
 all resolved to neutral fallback. Cases without a snapshot remain
 distinguishable from a neutral decision. The archive embeds generated artwork
 and specimens.
 
 The rendered review passed at 1440 × 900 and 390 × 844 in both Chromium and
 WebKit. Each run decoded 17 local PNGs after scrolling to the images, counted
-32 cases and 29 credited source links, and exercised the five filters together,
+42 cases and 39 credited source links, and exercised the five filters together,
 keyboard disclosure, and reset. None had horizontal page overflow or script
 errors. These checks cover the review interface. The licensed cases lack
 player captures, and the earlier generated player screenshots do not measure

@@ -53,6 +53,7 @@ class ReviewTest(unittest.TestCase):
         base = Path(__file__).with_name("corpus-independent.json")
         pilot = Path(__file__).with_name("corpus-sain-pilot.json")
         expansion = Path(__file__).with_name("corpus-sain-expansion-1.json")
+        second_batch = Path(__file__).with_name("corpus-sain-expansion-2.json")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
 
@@ -64,10 +65,10 @@ class ReviewTest(unittest.TestCase):
                 return report_path
 
             inputs = []
-            for manifest_path in (base, pilot, expansion):
+            for manifest_path in (base, pilot, expansion, second_batch):
                 inputs.append((manifest_path, write_report(read_json(manifest_path), manifest_path.name)))
             cases, models = load_corpus_reports(inputs)
-            self.assertEqual(len(cases), 29)
+            self.assertEqual(len(cases), 39)
             self.assertEqual(models, ["v11"])
             with self.assertRaisesRegex(ValueError, "duplicate corpus case"):
                 load_corpus_reports([*inputs, inputs[1]])

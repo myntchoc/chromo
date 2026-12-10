@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
+  checks:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -32,10 +32,67 @@ jobs:
       - run: npm test
       - run: npm run test:pages
       - run: npm run test:pages -- --preview
+
+  browser:
+    name: Browser tests (shard ${{ matrix.shard }}/${{ strategy.job-total }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    outputs:
+      shard_1: ${{ steps.passed.outputs.shard_1 }}
+      shard_2: ${{ steps.passed.outputs.shard_2 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
       - name: Install Chromium and WebKit
         run: ./node_modules/.bin/playwright install --with-deps chromium webkit
       - name: Verify browser behavior
-        run: npm run test:browser -- --reporter=dot
+        run: npm run test:browser -- --reporter=dot --shard="$SHARD"
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+      - name: Record shard success
+        id: passed
+        run: printf 'shard_%s=success\n' "$SHARD_INDEX" >> "$GITHUB_OUTPUT"
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+      - name: Upload Playwright failure traces
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces-${{ matrix.shard }}
+          path: output/playwright/**/trace.zip
+          retention-days: 7
+          if-no-files-found: ignore
+
+  verify:
+    if: ${{ always() }}
+    needs: [checks, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require successful checks and browser shards
+        run: |
+          printf 'Checks: %s\nBrowser job: %s\nShard 1: %s\nShard 2: %s\n' \
+            "$CHECKS_RESULT" "$BROWSER_RESULT" "$SHARD_1_RESULT" "$SHARD_2_RESULT"
+          # Require evidence from each shard even if the matrix reports success.
+          if [[ "$CHECKS_RESULT" != success || "$BROWSER_RESULT" != success ||
+                "$SHARD_1_RESULT" != success || "$SHARD_2_RESULT" != success ]]; then
+            exit 1
+          fi
+        env:
+          CHECKS_RESULT: ${{ needs.checks.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+          SHARD_1_RESULT: ${{ needs.browser.outputs.shard_1 }}
+          SHARD_2_RESULT: ${{ needs.browser.outputs.shard_2 }}
 
   repo-security:
     runs-on: ubuntu-latest

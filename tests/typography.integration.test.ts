@@ -87,6 +87,30 @@ it("reuses an explicitly linked edition and keeps alternate artwork separate", a
   expect(await (await request("profile?provider=spotify&id=unknown")).json()).toEqual({ profile: null });
 });
 
+it("reads current profile inputs together before reusing the persisted snapshot", async () => {
+  const statements: string[] = [];
+  const instrumented = typographyRepository(drizzle(engine, { logger: {
+    logQuery(query) { statements.push(query); },
+  } }));
+  const reference = { provider: "youtube", id: "alternate" } as const;
+  const previous = await instrumented.profile(reference);
+  statements.length = 0;
+  expect(await instrumented.profile(reference)).toEqual(previous);
+  expect(statements).toHaveLength(2);
+
+  await db.update(typographyCatalog).set({ catalogVersion: "b".repeat(64) })
+    .where(eq(typographyCatalog.key, "closed.regular"));
+  try {
+    const mixedCatalog = await instrumented.profile(reference);
+    expect(mixedCatalog?.catalogVersion).toBeNull();
+    expect(mixedCatalog?.id).not.toBe(previous?.id);
+  } finally {
+    await db.update(typographyCatalog).set({ catalogVersion: catalog })
+      .where(eq(typographyCatalog.key, "closed.regular"));
+  }
+  expect(await instrumented.profile(reference)).toEqual(previous);
+});
+
 it("keeps restricted verified identification and font delivery independent", async () => {
   await db.insert(typographyKnowledge).values({
     id: "proof", editionKey: release.key,

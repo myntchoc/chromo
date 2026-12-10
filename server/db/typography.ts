@@ -6,7 +6,7 @@ import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
   type ReleaseEdition, type ReleaseReference, type RenderingFont, type TypographyFeedback, type TypographyOverride,
-  type TypographyRole, assetHash, catalogFont, fontCovers, neutralDirection, renderingFont, typographyRoles,
+  type TypographyRole, assetHash, catalogFont, fontCovers, knowledgeClaim, letteringAsset, neutralDirection, renderingFont, typographyRoles,
 } from "../../shared/typography";
 import {
   profiles, typographyAssets, typographyCatalog, typographyEditions, typographyFeedback,
@@ -17,6 +17,8 @@ import {
 import { typographyJobId, typographyModelVersion } from "./typography-job";
 
 const resolverVersion = "typography-1";
+const knowledgeClaims = knowledgeClaim.array();
+const letteringAssets = letteringAsset.array();
 const hashOf = async (value: string) => {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -93,22 +95,31 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
 
   return {
     async profile(reference: ReleaseReference) {
-      const [record] = await db.select({ release: typographyEditions.release, grant: typographyEditions.artworkGrant })
+      const [record] = await db.select({
+        release: typographyEditions.release,
+        grant: typographyEditions.artworkGrant,
+        catalogVersion: sql<string | null>`(
+          select case when min(${typographyCatalog.catalogVersion}) = max(${typographyCatalog.catalogVersion})
+            then min(${typographyCatalog.catalogVersion}) end
+          from ${typographyCatalog} where ${typographyCatalog.active}
+        )`,
+        claims: sql`(
+          select coalesce(jsonb_agg(${typographyKnowledge.claim}
+            order by ${typographyKnowledge.createdAt} desc, ${typographyKnowledge.id}), '[]'::jsonb)::text
+          from ${typographyKnowledge}
+          where ${typographyKnowledge.editionKey} = ${typographyEditions.key} and ${typographyKnowledge.active}
+        )`.mapWith((value: string) => knowledgeClaims.parse(JSON.parse(value))),
+        lettering: sql`(
+          select coalesce(jsonb_agg(${typographyLettering.lettering} order by ${typographyLettering.id}), '[]'::jsonb)::text
+          from ${typographyLettering}
+          where ${typographyLettering.editionKey} = ${typographyEditions.key} and ${typographyLettering.active}
+        )`.mapWith((value: string) => letteringAssets.parse(JSON.parse(value))),
+      })
         .from(typographyReferences)
         .innerJoin(typographyEditions, eq(typographyEditions.key, typographyReferences.editionKey))
         .where(and(eq(typographyReferences.key, `${reference.provider}:${reference.id}`), eq(typographyEditions.active, true)));
       if (!record) return null;
-      const { release, grant } = record;
-      const [activeVersions, claims, lettering] = await Promise.all([
-        db.selectDistinct({ version: typographyCatalog.catalogVersion }).from(typographyCatalog)
-          .where(eq(typographyCatalog.active, true)).limit(2),
-        db.select({ claim: typographyKnowledge.claim }).from(typographyKnowledge)
-          .where(and(eq(typographyKnowledge.editionKey, release.key), eq(typographyKnowledge.active, true))).orderBy(desc(typographyKnowledge.createdAt), typographyKnowledge.id),
-        db.select({ lettering: typographyLettering.lettering }).from(typographyLettering)
-          .where(and(eq(typographyLettering.editionKey, release.key), eq(typographyLettering.active, true)))
-          .orderBy(typographyLettering.id),
-      ]);
-      const catalogVersion = activeVersions.length === 1 ? activeVersions[0]?.version ?? null : null;
+      const { release, grant, catalogVersion, claims, lettering } = record;
       let analysis: Recognition | null = null;
       if (release.artworkHash && catalogVersion && grant?.analyze === true && grant.retainDerived === true &&
           grant.sha256 === release.artworkHash && (grant.source === "owned" || grant.source === "licensed")) {
@@ -132,7 +143,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
         }
       }
       const ids = [...new Set([
-        ...claims.map(({ claim }) => claim.fontId),
+        ...claims.map((claim) => claim.fontId),
         ...analysis?.regions.flatMap(({ candidates }) => candidates.map(({ fontId }) => fontId)) ?? [],
       ])];
       const catalog = ids.length && catalogVersion ? await db.select().from(typographyCatalog).where(and(
@@ -153,8 +164,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       }
       const roles: AlbumTypographyProfile["roles"] = {};
       for (const role of typographyRoles) {
-        roles[role] = roleProfile(role, release, catalog, analysis, claims.map((row) => row.claim),
-          lettering.map((row) => row.lettering), inspired);
+        roles[role] = roleProfile(role, release, catalog, analysis, claims, lettering, inspired);
       }
       const snapshot = {
         schemaVersion: 1, status: analysis || Object.values(roles).some((role) =>

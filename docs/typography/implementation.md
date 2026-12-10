@@ -29,7 +29,7 @@ rights-cleared font specimens and original synthetic covers for recognition test
 | 2. Detection and retrieval | Blocked | `typography/recognize.py` detects real title regions and rejects uncertain matches. V5 indexed retrieval was 15/15 on the original evaluation and 38/40 on fresh synthetic labels. V7 placed the source in the retrieval top five on 20/26 multilingual synthetic titles. V10 associated 5/17 printed titles in the 19-cover corpus and 0/6 in the held-out split. A larger corpus, independent typeface labels and generalization across scripts and stylization remain open. |
 | 3. Reranking | Complete with documented limitations | Same-text overlap and nine or fewer variable-axis specimens per candidate. V5 controlled top-five after reranking was 15/15 on original labels and 39/40 on fresh labels. No broad independent evaluation of transforms, typography scripts, or variable axes. |
 | 4. Procedural typography | Blocked | `TypographyTitle.tsx`, `typography.css`, the existing palette and lyric stage produce procedural lighting, texture, sizing, alignment and motion effects. Synthetic screen captures are available. Discovery rights and human fidelity rubric remain open. |
-| 5. Profiles and jobs | Complete with documented limitations | Migrations `0005` and `0006`, Pages routes, isolated worker, alias and profile tests, deduplication and lease recovery. A local run persisted a resolved profile. Hosted migration, operating budgets and cache latency at load remain unmeasured. |
+| 5. Profiles and jobs | Complete with documented limitations | Migrations `0005` and `0006`, Pages routes, isolated worker, alias and profile tests, deduplication and lease recovery. Local warm profile requests reused the persisted snapshot under load. Hosted migration, operating budgets and hosted cache latency remain unmeasured. |
 | 6. Shaping | Blocked | Browser shaping, on-demand catalog fallback and line-level rendering at unsafe word boundaries. Eleven script samples ran in the player. Chromium and WebKit regression tests cover timed splits, regional Chinese delivery errors and the YouTube transcript fallback. Complete glyph and shaping evidence across browser hosts and language subsets remains open. |
 | 7. Verified knowledge | Complete with documented limitations | Reviewed source records, conflicts, provenance and independent delivery gating. Tested that a verified restricted face retains its attribution and is not served. No new commercial attributions were asserted. |
 | 8. Custom lettering | Complete with documented limitations | Reviewed, hash-bound transparent raster and restricted SVG path formats. Tests reject external SVG resources. Official assets require an appropriate grant and have not been obtained. |
@@ -294,8 +294,37 @@ cross-platform glyph coverage and layout stability still open.
 The catalog has 21 WOFF2 files totaling 23,909,768 bytes. The largest face is
 7,781,144 bytes, which remains a risk on a slow connection even though it is
 loaded selectively. Static title and shader performance are separate from the
-recorded frame cadence. The hosted profile query, browser memory, rate limits,
-cache performance under load and production font transfers were not measured.
+recorded frame cadence. Hosted query latency, browser memory, rate limits,
+edge cache performance and production font transfers remain unmeasured.
+
+### Warm profile delivery
+
+The profile lookup reads the active edition, catalog version, claims and
+lettering in one statement before using those inputs to resolve the snapshot.
+An integration fixture reuses the ID and timestamp of a pre-change snapshot
+containing conflicting claims and authorized lettering. A mixed active catalog
+produces a different snapshot, and restoring the catalog reuses the prior
+snapshot.
+
+The direct API handler was exercised against the same local PGlite database
+and previously stored *Wobble* profile. Across five alternating runs per
+implementation and concurrency level, all 1,600 responses returned the
+same 4,813-byte JSON body and 45-second cache header. The candidate used four
+SQL statements per request, down from seven. Both implementations performed
+zero writes and returned zero errors.
+
+| Concurrent requests | Baseline median run p95 | Candidate median run p95 |
+| --- | ---: | ---: |
+| 1 | 15.3 ms | 13.2 ms |
+| 8 | 93.8 ms | 91.5 ms |
+| 32 | 291.1 ms | 244.6 ms |
+
+Run-level p95 ranges overlapped at each concurrency. At concurrency 32
+the baseline ranged from 260.2 to 362.5 ms and the candidate from 227.1 to
+332.8 ms. The statement count verifies a reduction in database work
+for this request. The timings reflect a single local database, one resolved
+profile and no network transit. Hosted Neon, the edge and the browser cache
+require separate measurements.
 
 ## Standards review
 

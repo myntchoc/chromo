@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -8,12 +9,12 @@ import { claimTypography, enqueueTypography } from "../scripts/typography";
 import { handleApi, type ApiServices } from "../server/api";
 import { createRepository } from "../server/db/repository";
 import {
-  typographyAssets, typographyCatalog, typographyEditions, typographyJobs, typographyKnowledge, typographyLettering, typographyReferences,
+  typographyAssets, typographyCatalog, typographyEditions, typographyJobs, typographyKnowledge, typographyLettering, typographyProfiles, typographyReferences,
 } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import type { Env } from "../server/env";
 import { userId } from "../shared/contracts";
-import { type ReleaseEdition, preferredFontHash, profileResponse, renderingFont } from "../shared/typography";
+import { type AlbumTypographyProfile, type ReleaseEdition, neutralDirection, preferredFontHash, profileResponse, renderingFont, typographyRoles } from "../shared/typography";
 
 const profileBody = z.object({ profile: profileResponse });
 const engine = new PGlite();
@@ -167,7 +168,30 @@ it("uses authorized lettering only in its exact edition role and keeps conflicti
   await db.insert(typographyKnowledge).values({ id: "another-claim", editionKey: release.key,
     claim: { role: "album-title", fontId: "open.regular", tier: "documented", citedOn: "2026-12-10",
       source: "https://example.org/another-designer", customModification: false, status: "reviewed", note: "A different attribution." } });
+  const [storedEdition] = await db.select({ release: typographyEditions.release }).from(typographyEditions)
+    .where(eq(typographyEditions.key, release.key));
+  const [storedMark] = await db.select({ lettering: typographyLettering.lettering }).from(typographyLettering)
+    .where(eq(typographyLettering.id, "approved-mark"));
+  const storedClaims = await db.select({ claim: typographyKnowledge.claim }).from(typographyKnowledge)
+    .where(eq(typographyKnowledge.editionKey, release.key))
+    .orderBy(sql`${typographyKnowledge.createdAt} desc`, typographyKnowledge.id);
+  if (!storedEdition || !storedMark) throw new Error("Stored edition and lettering fixtures are required");
+  const roles: AlbumTypographyProfile["roles"] = {};
+  for (const role of typographyRoles) {
+    if (role === "artist-name") roles[role] = { method: "authorized-lettering", lettering: storedMark.lettering, alternatives: [] };
+    else if (role === "album-title") roles[role] = { method: "neutral-fallback",
+      identification: { status: "conflicting", claims: storedClaims.map(({ claim }) => claim) }, alternatives: [] };
+    else roles[role] = { method: "neutral-fallback", alternatives: [] };
+  }
+  const snapshot = { schemaVersion: 1, status: "resolved", edition: storedEdition.release, resolverVersion: "typography-1",
+    catalogVersion: catalog, modelVersion: null, roles, direction: neutralDirection, recognition: null,
+  } satisfies Omit<AlbumTypographyProfile, "id" | "resolvedAt">;
+  const id = createHash("sha256").update(JSON.stringify(snapshot)).digest("hex");
+  const resolvedAt = "2026-12-10T00:00:00.000Z";
+  await db.insert(typographyProfiles).values({ id, editionKey: release.key, profile: { id, resolvedAt, ...snapshot } });
   const { profile } = profileBody.parse(await (await request("profile?provider=apple&id=a123")).json());
+  expect(profile.id).toBe(id);
+  expect(profile.resolvedAt).toBe(resolvedAt);
   expect(profile.roles["album-title"]?.identification?.status).toBe("conflicting");
   expect(profile.roles["album-title"]?.lettering).toBeUndefined();
   expect(profile.roles["artist-name"]?.lettering?.text).toBe(release.artist);

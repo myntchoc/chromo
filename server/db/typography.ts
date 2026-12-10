@@ -2,6 +2,7 @@ import { neon } from "@neondatabase/serverless";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-http";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import { z } from "zod";
 import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
@@ -17,8 +18,13 @@ import {
 import { typographyJobId, typographyModelVersion } from "./typography-job";
 
 const resolverVersion = "typography-1";
-const knowledgeClaims = knowledgeClaim.array();
-const letteringAssets = letteringAsset.array();
+function decodeStoredArray<T>(schema: z.ZodType<T[]>) {
+  // Profile IDs include the JSONB object's key order. Validate without rebuilding it.
+  const stored = z.custom<T[]>((value) => schema.safeParse(value).success);
+  return (value: string) => stored.parse(JSON.parse(value));
+}
+const decodeClaims = decodeStoredArray(knowledgeClaim.array());
+const decodeLettering = decodeStoredArray(letteringAsset.array());
 const hashOf = async (value: string) => {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -108,12 +114,12 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
             order by ${typographyKnowledge.createdAt} desc, ${typographyKnowledge.id}), '[]'::jsonb)::text
           from ${typographyKnowledge}
           where ${typographyKnowledge.editionKey} = ${typographyEditions.key} and ${typographyKnowledge.active}
-        )`.mapWith((value: string) => knowledgeClaims.parse(JSON.parse(value))),
+        )`.mapWith(decodeClaims),
         lettering: sql`(
           select coalesce(jsonb_agg(${typographyLettering.lettering} order by ${typographyLettering.id}), '[]'::jsonb)::text
           from ${typographyLettering}
           where ${typographyLettering.editionKey} = ${typographyEditions.key} and ${typographyLettering.active}
-        )`.mapWith((value: string) => letteringAssets.parse(JSON.parse(value))),
+        )`.mapWith(decodeLettering),
       })
         .from(typographyReferences)
         .innerJoin(typographyEditions, eq(typographyEditions.key, typographyReferences.editionKey))

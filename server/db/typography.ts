@@ -175,7 +175,9 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
               and e.artwork_grant->>'analyze' = 'true' and e.artwork_grant->>'retainDerived' = 'true'
               and e.artwork_grant->>'source' in ('owned', 'licensed')
               and e.artwork_grant->>'sha256' = e.release->>'artworkHash'
-            on conflict (id) do nothing
+            on conflict (id) do update set status = 'pending', attempts = 0, result = null, lease = null,
+              updated_at = now(), available_at = now()
+            where typography_jobs.status in ('restricted', 'stale')
           `);
         }
       } else if (release.artworkHash && catalogVersion) {
@@ -185,7 +187,8 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
             and j.status <> 'restricted'
             and (e.artwork_grant is null or e.artwork_grant->>'analyze' is distinct from 'true'
               or e.artwork_grant->>'retainDerived' is distinct from 'true'
-              or e.artwork_grant->>'source' not in ('owned', 'licensed')
+              or (e.artwork_grant->>'source' is distinct from 'owned'
+                and e.artwork_grant->>'source' is distinct from 'licensed')
               or e.artwork_grant->>'sha256' is distinct from e.release->>'artworkHash')
         `);
       }

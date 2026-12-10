@@ -456,6 +456,46 @@ it("recognizes an unresolved artist role when a reviewed title no longer needs O
   }
 });
 
+it("reactivates stale role work when reviewed knowledge is withdrawn", async () => {
+  const key = "role-scope.withdrawn-artist-claim";
+  const artworkHash = "9".repeat(64);
+  const scopedRelease: ReleaseEdition = {
+    key, title: "Reviewed Title", artist: "Fixture Artist", edition: "Original", artworkHash,
+    references: [{ provider: "spotify", id: "role-scope-withdrawn-artist-claim" }],
+    evidence: "Claim withdrawal fixture.",
+  };
+  const claim = (role: "album-title" | "artist-name"): KnowledgeClaim => ({
+    role, fontId: "closed.regular", source: `https://foundry.example/${role}`,
+    citedOn: "2026-12-11", tier: "official", status: "reviewed", customModification: false,
+    letteringTreatment: "typeface", claimVersion: 1, note: `The source identifies the ${role} typeface.`,
+  });
+  try {
+    await db.insert(typographyEditions).values({ key, release: scopedRelease, artworkGrant: {
+      sha256: artworkHash, source: "owned", analyze: true, retainDerived: true,
+    } });
+    await db.insert(typographyReferences).values({ key: "spotify:role-scope-withdrawn-artist-claim", editionKey: key });
+    await db.insert(typographyKnowledge).values({ id: "role-scope-withdrawn-title", editionKey: key,
+      claim: claim("album-title") });
+    await repo.profile({ provider: "spotify", id: "role-scope-withdrawn-artist-claim" });
+    const [artistJob] = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
+    if (!artistJob) throw new Error("Expected profile to enqueue the unresolved artist role");
+    expect(artistJob).toMatchObject({ status: "pending", roleScope: ["artist-name"] });
+
+    await db.insert(typographyKnowledge).values({ id: "role-scope-reviewed-artist", editionKey: key,
+      claim: claim("artist-name") });
+    await repo.profile({ provider: "spotify", id: "role-scope-withdrawn-artist-claim" });
+    expect((await db.select().from(typographyJobs).where(eq(typographyJobs.id, artistJob.id)))[0]?.status)
+      .toBe("stale");
+
+    await db.delete(typographyKnowledge).where(eq(typographyKnowledge.id, "role-scope-reviewed-artist"));
+    await repo.profile({ provider: "spotify", id: "role-scope-withdrawn-artist-claim" });
+    const [reactivated] = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
+    expect(reactivated).toMatchObject({ id: artistJob.id, status: "pending", roleScope: ["artist-name"] });
+  } finally {
+    await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
+  }
+});
+
 it("passes the queued role scope through the isolated recognition worker", async () => {
   const key = "role-scope.worker-artist";
   const root = await mkdtemp(join(tmpdir(), "chromo-role-worker-"));

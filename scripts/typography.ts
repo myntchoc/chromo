@@ -263,7 +263,8 @@ export async function enqueueTypography(db: Db, catalogVersion: string) {
     from typography_editions e where j.edition_key = e.key and e.active and j.status <> 'restricted'
       and (e.artwork_grant is null or e.artwork_grant->>'analyze' is distinct from 'true'
         or e.artwork_grant->>'retainDerived' is distinct from 'true'
-        or e.artwork_grant->>'source' not in ('owned', 'licensed')
+        or (e.artwork_grant->>'source' is distinct from 'owned'
+          and e.artwork_grant->>'source' is distinct from 'licensed')
         or e.artwork_grant->>'sha256' is distinct from e.release->>'artworkHash')
   `);
   await db.execute(sql`

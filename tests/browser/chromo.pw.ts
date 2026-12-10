@@ -236,7 +236,13 @@ test("timed lyrics glide upward without overshoot and settle immediately on seek
   }));
   expect(samples.length).toBeGreaterThan(12);
   expect((samples[0] ?? 0) - (samples.at(-1) ?? 0)).toBeGreaterThan(12);
-  expect(samples.every((sample, index) => sample <= (samples[index - 1] ?? sample) + 1)).toBe(true);
+  let furthestUp = samples[0] ?? 0;
+  const visibleReversal = samples.some((sample) => {
+    const reversed = sample > furthestUp + 2;
+    furthestUp = Math.min(furthestUp, sample);
+    return reversed;
+  });
+  expect(visibleReversal).toBe(false);
 
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await seek(1.3);

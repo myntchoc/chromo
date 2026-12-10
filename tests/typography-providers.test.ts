@@ -13,8 +13,9 @@ const release = edition.parse({
   artworkHash: null, references: [], evidence: "Operator-reviewed fixture release.",
 });
 
-const claim = (fontId: string) => importedKnowledgeClaim.parse({
-  role: "album-title", fontId, source: "https://foundry.example/case-study", sourceType: "foundry-publication",
+const claim = (fontId: string, variant?: string) => importedKnowledgeClaim.parse({
+  role: "album-title", fontId, ...(variant ? { variant } : {}),
+  source: "https://foundry.example/case-study", sourceType: "foundry-publication",
   citedOn: "2026-12-11", retrievedOn: "2026-12-11", tier: "documented", status: "proposed",
   customModification: false, letteringTreatment: "typeface", evidenceSummary: "The foundry source names this face for the album-title role.",
   permissionStatus: "reference-only", retentionPolicy: "claim-metadata-only", note: "Provider evidence awaiting review.",
@@ -94,6 +95,15 @@ describe("typography knowledge provider policy", () => {
     expect(result).toEqual({ status: "conflicting", claims: [claim("first-font"), claim("second-font")] });
   });
 
+  it("preserves variant conflicts within one typeface family", async () => {
+    const claims = [claim("fixture-font", "Regular"), claim("fixture-font", "Bold")];
+    const result = await discoverTypography(provider({ async discover() {
+      return { status: "matches", claims };
+    } }), release);
+
+    expect(result).toEqual({ status: "conflicting", claims });
+  });
+
   it("rejects provider claims that try to bypass review", async () => {
     const result = await discoverTypography(provider({ async discover() {
       return { status: "matches", claims: [{ ...claim("fixture-font"), status: "reviewed" }] } as never;
@@ -123,6 +133,14 @@ describe("typography knowledge provider policy", () => {
 
     expect(result.state).toBe("disabled");
     expect(health).not.toHaveBeenCalled();
+  });
+
+  it("bounds provider health checks", async () => {
+    const result = await checkTypographyProviderHealth(provider({
+      async health() { return await new Promise(() => {}); },
+    }));
+
+    expect(result.state).toBe("unavailable");
   });
 
   it("retries transient provider failures with exponential backoff", async () => {

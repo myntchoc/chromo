@@ -12,7 +12,7 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { drizzle as pgliteDrizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
-import { assetHash, edition, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, letteringAsset, recognition, releaseReference, renderingFont, sourceBackedKnowledgeClaim, type KnowledgeClaim } from "../shared/typography";
+import { assetHash, edition, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, recognition, releaseReference, renderingFont, sourceBackedKnowledgeClaim, type KnowledgeClaim } from "../shared/typography";
 import { typographyAssets, typographyEditions, typographyJobs, typographyKnowledge } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
@@ -31,7 +31,7 @@ const grant = z.object({
 });
 const operatorRelease = z.object({
   release: edition, artwork: grant.optional(),
-  knowledge: z.array(z.object({ id: fontId, claim: sourceBackedKnowledgeClaim.omit({ claimVersion: true, supersedesId: true }) })).max(100).default([]),
+  knowledge: z.array(z.object({ id: knowledgeClaimId, claim: sourceBackedKnowledgeClaim.omit({ claimVersion: true, supersedesId: true }) })).max(100).default([]),
   lettering: z.array(z.object({
     asset: letteringAsset.omit({ width: true, height: true }), file: z.string().min(1).max(300),
     rendition: assetHash, web: z.literal(true),

@@ -9,6 +9,9 @@ export const knowledgeProviderCapability = z.enum([
   "evidence-validation", "font-catalog", "community-submission",
 ]);
 
+const automatedProviderModes = new Set(["approved-api", "licensed-dataset", "approved-automated"]);
+const isAutomatedProviderMode = (mode: string) => automatedProviderModes.has(mode);
+
 export const knowledgeProviderAccess = z.object({
   mode: knowledgeProviderAccessMode,
   policyReviewed: z.boolean(),
@@ -18,7 +21,7 @@ export const knowledgeProviderAccess = z.object({
   requestTimeoutMs: z.int().min(100).max(30_000).default(5_000),
   maxRetries: z.int().min(0).max(3).default(0),
 }).strict().superRefine((policy, context) => {
-  const automatedMode = ["approved-api", "licensed-dataset", "approved-automated"].includes(policy.mode);
+  const automatedMode = isAutomatedProviderMode(policy.mode);
   if (policy.enabled && (!automatedMode || !policy.policyReviewed)) {
     context.addIssue({ code: "custom", path: ["enabled"], message: "Automated access requires a reviewed automated access mode" });
   }
@@ -111,5 +114,5 @@ export type KnowledgeProviderDefinition = z.infer<typeof knowledgeProviderDefini
 
 export function allowsAutomaticDiscovery(access: KnowledgeProviderAccess) {
   return access.enabled && access.policyReviewed &&
-    ["approved-api", "licensed-dataset", "approved-automated"].includes(access.mode);
+    isAutomatedProviderMode(access.mode);
 }

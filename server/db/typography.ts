@@ -7,7 +7,7 @@ import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
   type ReleaseEdition, type ReleaseReference, type RenderingFont, type TypographyFeedback, type TypographyOverride,
-  type TypographyRole, assetHash, catalogFont, fontCovers, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, neutralDirection, renderingFont, typographyRoles,
+  type TypographyRole, assetHash, catalogFont, fontCovers, hasConflictingTypefaceClaims, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyRoles,
 } from "../../shared/typography";
 import {
   profiles, typographyAssets, typographyCatalog, typographyEditions, typographyFeedback,
@@ -42,9 +42,9 @@ function authorizedFont(catalog: Catalog, id: string) {
 type RoleProfile = NonNullable<AlbumTypographyProfile["roles"][TypographyRole]>;
 
 function identificationFor(claims: KnowledgeClaim[]): RoleProfile["identification"] {
-  const reviewed = claims.filter((claim) => claim.status === "reviewed" && claim.tier !== "unverified");
+  const reviewed = reviewedTypefaceClaims(claims);
   const verified = reviewed.find((claim) => ["official", "documented"].includes(claim.tier));
-  if (new Set(reviewed.map((claim) => claim.fontId)).size > 1) return { status: "conflicting", claims };
+  if (hasConflictingTypefaceClaims(reviewed)) return { status: "conflicting", claims };
   const preferred = verified ?? reviewed[0];
   if (preferred) return { status: verified ? "verified" : "probable", fontId: preferred.fontId, claims };
 }

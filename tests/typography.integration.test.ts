@@ -118,6 +118,26 @@ it("keeps an official typeface attribution verified when the artwork treatment i
   }
 });
 
+it("abstains when reviewed sources disagree on the typeface variant", async () => {
+  const claim = (variant: string): KnowledgeClaim => ({
+    role: "album-title", fontId: "closed.regular", variant,
+    source: `https://foundry.example/${variant.toLowerCase()}`, citedOn: "2026-12-11",
+    tier: "documented", status: "reviewed", customModification: false, claimVersion: 1,
+    note: `The source identifies the ${variant} variant.`,
+  });
+  await db.insert(typographyKnowledge).values([
+    { id: "variant-conflict-regular", editionKey: release.key, claim: claim("Regular") },
+    { id: "variant-conflict-bold", editionKey: release.key, claim: claim("Bold") },
+  ]);
+  try {
+    const profile = await repo.profile({ provider: "spotify", id: "s123" });
+    expect(profile?.roles["album-title"]?.identification?.status).toBe("conflicting");
+  } finally {
+    await db.delete(typographyKnowledge).where(inArray(typographyKnowledge.id,
+      ["variant-conflict-regular", "variant-conflict-bold"]));
+  }
+});
+
 it("persists provenance-rich claim revisions without overwriting reviewed history", async () => {
   const root = await mkdtemp(join(tmpdir(), "chromo-claim-history-"));
   const path = join(root, "edition.json");

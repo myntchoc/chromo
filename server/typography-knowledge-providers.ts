@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { importedKnowledgeClaim, type KnowledgeClaim, type ReleaseEdition } from "../shared/typography";
+import { hasConflictingTypefaceClaims, importedKnowledgeClaim, type KnowledgeClaim, type ReleaseEdition } from "../shared/typography";
 import {
   allowsAutomaticDiscovery, knowledgeProviderDefinition,
   type KnowledgeProviderAccess,
@@ -47,6 +47,24 @@ type DiscoveryOptions = {
 
 const defaultWait = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
+class ProviderTimeoutError extends Error {}
+
+async function withProviderTimeout<T>(milliseconds: number, operation: (signal: AbortSignal) => Promise<T>) {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new ProviderTimeoutError());
+    }, milliseconds);
+  });
+  try {
+    return await Promise.race([operation(controller.signal), timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 function validatedProvider(provider: TypographyKnowledgeProvider) {
   return knowledgeProviderDefinition.safeParse({
     id: provider.id, name: provider.id, capabilities: provider.capabilities, access: provider.access, statusNote: "Runtime provider adapter.",
@@ -58,13 +76,7 @@ function claimsAreProposed(claims: KnowledgeClaim[]) {
 }
 
 function hasConflictingAttributions(claims: KnowledgeClaim[]) {
-  const fontsByRole = new Map<string, Set<string>>();
-  for (const claim of claims) {
-    const fonts = fontsByRole.get(claim.role) ?? new Set<string>();
-    fonts.add(claim.fontId);
-    fontsByRole.set(claim.role, fonts);
-  }
-  return [...fontsByRole.values()].some((fonts) => fonts.size > 1);
+  return hasConflictingTypefaceClaims(claims);
 }
 
 export async function discoverTypography(
@@ -76,36 +88,30 @@ export async function discoverTypography(
   if (!definition.success || !allowsAutomaticDiscovery(provider.access)) {
     return { status: "blocked", reason: "access-policy" };
   }
-  if (!provider.capabilities.includes("attribution-discovery") || !provider.discover) {
+  const discover = provider.discover;
+  if (!provider.capabilities.includes("attribution-discovery") || !discover) {
     return { status: "blocked", reason: "unsupported-capability" };
   }
 
   const minimumIntervalMs = provider.access.minimumIntervalMs ?? 0;
-  if (minimumIntervalMs && !options.rateLimitGate) {
+  const rateLimitGate = options.rateLimitGate;
+  if (minimumIntervalMs && !rateLimitGate) {
     return { status: "blocked", reason: "rate-limiter-unavailable" };
   }
 
   const wait = options.wait ?? defaultWait;
   for (let attempt = 0; attempt <= provider.access.maxRetries; attempt += 1) {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let timedOut = false;
     try {
-      const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          timedOut = true;
-          controller.abort();
-          reject(new Error("provider-timeout"));
-        }, provider.access.requestTimeoutMs);
+      const outcome = await withProviderTimeout(provider.access.requestTimeoutMs, async (signal) => {
+        if (minimumIntervalMs) {
+          if (!rateLimitGate || !await rateLimitGate(provider.id, minimumIntervalMs, signal)) {
+            return { kind: "blocked" } as const;
+          }
+        }
+        return { kind: "result", value: await discover(release, { signal }) } as const;
       });
-      if (minimumIntervalMs) {
-        const permitted = await Promise.race([
-          options.rateLimitGate?.(provider.id, minimumIntervalMs, controller.signal) ?? Promise.resolve(false), timeout,
-        ]);
-        if (!permitted) return { status: "blocked", reason: "rate-limiter-unavailable" };
-      }
-
-      const raw = await Promise.race([provider.discover(release, { signal: controller.signal }), timeout]);
+      if (outcome.kind === "blocked") return { status: "blocked", reason: "rate-limiter-unavailable" };
+      const raw = outcome.value;
       const parsed = providerDiscoveryResult.safeParse(raw);
       if (!parsed.success || (parsed.data.status !== "none" && !claimsAreProposed(parsed.data.claims))) {
         return { status: "failed", reason: "invalid-response" };
@@ -115,13 +121,11 @@ export async function discoverTypography(
         return { status: "conflicting", claims: parsed.data.claims };
       }
       return parsed.data;
-    } catch {
+    } catch (error) {
       if (attempt >= provider.access.maxRetries) {
-        return { status: "failed", reason: timedOut ? "timeout" : "provider-error" };
+        return { status: "failed", reason: error instanceof ProviderTimeoutError ? "timeout" : "provider-error" };
       }
       await wait(Math.min(250 * 2 ** attempt, 2_000));
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
     }
   }
   return { status: "failed", reason: "provider-error" };
@@ -135,18 +139,12 @@ export async function checkTypographyProviderHealth(provider: TypographyKnowledg
     return { state: "disabled", checkedAt, detail: "Automated provider access is disabled by policy." };
   }
 
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("provider-health-timeout")), provider.access.requestTimeoutMs);
-    });
-    const health = await Promise.race([provider.health(), timeout]);
+    const health = await withProviderTimeout(provider.access.requestTimeoutMs, () => provider.health());
     const parsed = providerHealth.safeParse(health);
     return parsed.success ? parsed.data : { state: "unavailable", checkedAt, detail: "Provider health response is invalid." };
   } catch {
     return { state: "unavailable", checkedAt, detail: "Provider health check failed or timed out." };
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
   }
 }
 

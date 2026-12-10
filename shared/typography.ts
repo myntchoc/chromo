@@ -88,7 +88,7 @@ const letteringTreatment = z.enum(["typeface", "modified-typeface", "custom-lett
 const evidencePermission = z.enum(["reference-only", "metadata-retention-approved", "license-verified", "unknown"]);
 const evidenceRetention = z.enum(["claim-metadata-only", "source-approved-evidence", "licensed-dataset", "unknown"]);
 const reviewMechanism = z.enum(["human-source-review", "source-cross-check", "adjudicated-submission"]);
-const knowledgeClaimId = z.string().regex(/^[a-z0-9][a-z0-9._/-]{0,255}$/);
+export const knowledgeClaimId = z.string().regex(/^[a-z0-9][a-z0-9._/-]{0,255}$/);
 
 export const knowledgeClaim = z.object({
   role: typographyRole, fontId, variant: label.optional(), foundry: label.optional(), designer: label.optional(),
@@ -127,9 +127,25 @@ export const importedKnowledgeClaim = sourceBackedKnowledgeClaim.superRefine((cl
 export type KnowledgeClaim = z.infer<typeof knowledgeClaim>;
 export type ImportedKnowledgeClaim = z.infer<typeof importedKnowledgeClaim>;
 
+export function reviewedTypefaceClaims(claims: readonly KnowledgeClaim[], role?: TypographyRole) {
+  return claims.filter((claim) => claim.status === "reviewed" && claim.tier !== "unverified" &&
+    (role === undefined || claim.role === role));
+}
+
+export function hasConflictingTypefaceClaims(claims: readonly Pick<KnowledgeClaim, "role" | "fontId" | "variant">[]) {
+  const claimsByRole = new Map<TypographyRole, { fontIds: Set<string>; variants: Set<string> }>();
+  for (const claim of claims) {
+    const scoped = claimsByRole.get(claim.role) ?? { fontIds: new Set<string>(), variants: new Set<string>() };
+    scoped.fontIds.add(claim.fontId);
+    if (claim.variant) scoped.variants.add(claim.variant.toLowerCase());
+    claimsByRole.set(claim.role, scoped);
+  }
+  return [...claimsByRole.values()].some(({ fontIds, variants }) => fontIds.size > 1 || variants.size > 1);
+}
+
 export function hasReviewedOriginalTypeface(claims: readonly KnowledgeClaim[], role: TypographyRole) {
-  const reviewed = claims.filter((claim) => claim.role === role && claim.status === "reviewed" && claim.tier !== "unverified");
-  if (new Set(reviewed.map((claim) => claim.fontId)).size !== 1) return false;
+  const reviewed = reviewedTypefaceClaims(claims, role);
+  if (!reviewed.length || hasConflictingTypefaceClaims(reviewed)) return false;
   return reviewed.some((claim) => ["official", "documented"].includes(claim.tier) &&
     (!claim.letteringTreatment || ["typeface", "modified-typeface"].includes(claim.letteringTreatment)));
 }

@@ -53,6 +53,11 @@ class ReviewTest(unittest.TestCase):
         case = {
             "titleExpectation": "printed",
             "titleBounds": [[0.3, 0.3, 0.9, 0.6]],
-            "regions": [{"role": "album-title", "bounds": [0.1, 0.1, 0.2, 0.2], "match": None}],
+            "regions": [
+                {"role": "album-title", "bounds": [0.1, 0.1, 0.2, 0.2], "match": None},
+                {"role": "other", "bounds": [0.3, 0.3, 0.9, 0.6], "match": None},
+            ],
         }
-        self.assertEqual(corpus_findings(case), ["OCR missed at least one annotated title box at 50% intersection over union."])
+        self.assertEqual(corpus_findings(case), [
+            "No associated title region overlapped at least one annotated box at 50% intersection over union."
+        ])

@@ -115,8 +115,8 @@ def corpus_findings(case):
         findings.append("OCR did not associate the printed title with the release.")
     if case["titleExpectation"] == "absent" and titles:
         findings.append("OCR associated a title on a cover annotated as title-absent.")
-    if any(not any(overlaps(region["bounds"], box) for region in regions) for box in case.get("titleBounds", [])):
-        findings.append("OCR missed at least one annotated title box at 50% intersection over union.")
+    if any(not any(overlaps(region["bounds"], box) for region in titles) for box in case.get("titleBounds", [])):
+        findings.append("No associated title region overlapped at least one annotated box at 50% intersection over union.")
     accepted = {region["match"] for region in titles if region["match"]}
     label = case.get("typeface", {})
     if label.get("kind") == "indexed" and accepted != {label["fontId"]}:

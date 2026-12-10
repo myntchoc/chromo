@@ -1,6 +1,8 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { defaultPreferences, type Preferences } from "../../shared/contracts";
 import { maxLivePlaylistEntries, maxPlaylistExportBytes, type PlaylistCapabilities, type PlaylistContinuation, type PlaylistImportResult, type PlaylistLink, parsePlaylistExport, parsePlaylistLink, playlistCapabilities, playlistEntryUrl, playlistImportResult, playlistLimitHeader, playlistOriginUrl, playlistStatusHeader, type SpotifyGrant } from "../../shared/playlists";
+import { youtubeLyricLookupRequest } from "../../shared/lyric-lookup";
+import { YouTubePlayer, type YouTubePlayback } from "./YouTubePlayer";
 import { readSessionToken } from "../session-token";
 import { Cover, localAsset, MascotStatus } from "../visualizer/Artwork";
 import { albumLabels, demoDuration, demoTracks } from "../visualizer/demo";
@@ -712,7 +714,7 @@ export function PlaylistLibrary({
   const [readingCount, setReadingCount] = useState(0);
   const [appleMusic, setAppleMusic] = useState<MusicKitInstance>();
   const [requestYoutubeCode, setRequestYoutubeCode] = useState<RequestYoutubeCode>();
-  const [youtubePlayback, setYoutubePlayback] = useState<{ id: string; title: string; sourceUrl: string }>();
+  const [youtubePlayback, setYoutubePlayback] = useState<YouTubePlayback>();
   const youtubePlayer = useRef<HTMLDialogElement>(null);
   const youtubePlayerTrigger = useRef<HTMLButtonElement>(null);
   const pending = useRef<AbortController | null>(null);
@@ -895,7 +897,15 @@ export function PlaylistLibrary({
               {youtube?.embedAllowed === true && youtube.broadcast !== "upcoming" && <button type="button"
                 aria-haspopup="dialog" onClick={(event) => {
                   youtubePlayerTrigger.current = event.currentTarget;
-                  setYoutubePlayback({ id: item.id, title: item.title, sourceUrl });
+                  const recording = refreshOrigin?.provider === "youtube" && !isYoutubeAuthorized && !youtube.broadcast &&
+                    !preferences.disabledLyricProviders.includes("lrclib") ? youtubeLyricLookupRequest.safeParse({
+                      title: item.title,
+                      artist: item.artist ?? item.channel?.match(/^(.+) - Topic$/)?.[1],
+                      album: item.album ?? playlist?.title.match(/^Album - (.+)$/)?.[1],
+                      durationMs: item.durationMs,
+                    }) : undefined;
+                  setYoutubePlayback({ id: item.id, title: item.title, sourceUrl,
+                    recording: recording?.success ? recording.data : undefined });
                   youtubePlayer.current?.showModal();
                 }}>Open YouTube player</button>}
               <a href={sourceUrl} target="_blank" rel="noreferrer"
@@ -935,9 +945,8 @@ export function PlaylistLibrary({
         <button type="button" onClick={() => youtubePlayer.current?.close()}>Close</button>
       </header>
       {youtubePlayback && <>
-        <iframe title={youtubePlayback.title} src={`https://www.youtube-nocookie.com/embed/${youtubePlayback.id}`}
-          referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />
-        <p>YouTube handles playback. Lyric sync is unavailable in this player.</p>
+        <YouTubePlayer key={youtubePlayback.id} playback={youtubePlayback} getToken={getToken}
+          offsetMs={preferences.manualLyricOffsetMs} />
         <div className="studio-actions">
           <a href={youtubePlayback.sourceUrl} target="_blank" rel="noreferrer">Open on YouTube (new tab)</a>
           <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube terms</a>

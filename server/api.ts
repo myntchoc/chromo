@@ -1,13 +1,13 @@
 import { version } from "../package.json";
 import { preferencesPatch, type UserId } from "../shared/contracts";
-import { type LyricCapabilities, lyricLookupRequest, unisonLookupRequest } from "../shared/lyric-lookup";
+import { type LyricCapabilities, lyricLookupRequest, youtubeLyricLookupRequest, unisonLookupRequest } from "../shared/lyric-lookup";
 import { parsePlaylistLink, type PlaylistCapabilities, playlistImportRequest, playlistLimitHeader, playlistStatusHeader, spotifyAuthorizationRequest } from "../shared/playlists";
 import { saveSongOverrides } from "../shared/song-overrides";
 import { importApplePlaylist } from "./apple-playlists";
 import { authenticate } from "./auth";
 import { neonRepository, type Repository, type SavedPreferences } from "./db/repository";
 import { resendTestMailer, type TestMailer } from "./email";
-import { appleMusicWebToken, type AuthEnv, type Env, type MailEnv, lyricLookupOwner, parseAuthEnv, parseDatabaseEnv, parseMailEnv, parsePlaylistImportEnv } from "./env";
+import { appleMusicWebToken, type AuthEnv, type Env, type MailEnv, lyricLookupOwner, youtubeLyricLookupOwner, parseAuthEnv, parseDatabaseEnv, parseMailEnv, parsePlaylistImportEnv } from "./env";
 import { lookupLrclib } from "./lrclib";
 import { readBoundedJson } from "./read-json";
 import { consumePlaylistCursor, savePlaylistCursor } from "./playlist-import-cursor";
@@ -216,7 +216,8 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
 
     if (path === "/api/lyrics/lookup" || path === "/api/lyrics/unison") {
       const unison = path === "/api/lyrics/unison";
-      const allowedOwner = lyricLookupOwner(env, unison ? "unison" : "lrclib");
+      const youtube = !unison && url.searchParams.get("source") === "youtube";
+      const allowedOwner = youtube ? youtubeLyricLookupOwner(env) : lyricLookupOwner(env, unison ? "unison" : "lrclib");
       if (!allowedOwner) return error(503, "provider_not_configured");
       if (owner !== allowedOwner) return error(403, "forbidden");
       const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
@@ -234,7 +235,7 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
         if ("retryAfterSeconds" in result) headers.set("retry-after", String(result.retryAfterSeconds));
         return json(result, result.kind === "rate_limited" ? 429 : result.kind === "pending" ? 503 : result.kind === "timeout" ? 504 : 200);
       }
-      const query = lyricLookupRequest.safeParse(body);
+      const query = (youtube ? youtubeLyricLookupRequest : lyricLookupRequest).safeParse(body);
       if (!query.success) return error(400, "invalid_recording");
       const result = await (api.lookupLyrics ?? lookupLrclib)(query.data,
         AbortSignal.any([request.signal, AbortSignal.timeout(6000)]));

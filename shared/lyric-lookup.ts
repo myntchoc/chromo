@@ -10,7 +10,8 @@ export type LyricCapabilities = z.infer<typeof lyricCapabilities>;
 export const lyricLookupRequest = z.strictObject({
   title: text, artist: text, album: text, durationMs: cueMs.min(1_000),
 });
-export type LyricLookupRequest = z.infer<typeof lyricLookupRequest>;
+export const youtubeLyricLookupRequest = lyricLookupRequest.partial({ album: true });
+export type LyricLookupRequest = z.infer<typeof youtubeLyricLookupRequest>;
 
 const normalizedLyrics = normalizedLyricsSchema(3_600_000)
   .refine((lyrics) => lyrics.kind === "timed" || lyrics.lines.some(({ text }) => text.trim()));

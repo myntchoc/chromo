@@ -208,6 +208,14 @@
   border: 0;
   background: #000;
 }
+.studio-youtube-lyrics { margin-block: 1rem; }
+.studio-youtube-current {
+  min-block-size: 3.5rem;
+  font-size: clamp(1.15rem, 3vw, 1.7rem);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.studio-youtube-current p { margin-block: .25rem; }
 .studio-local-recordings { margin-block: 1.5rem; }
 .studio-local-recordings header { justify-content: space-between; align-items: center; }
 .studio-local-recordings .studio-playlist-row { grid-template-columns: minmax(0, 1fr) auto; }

@@ -48,7 +48,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
   expect(box?.width).toBeGreaterThanOrEqual(200);
   expect(box?.height).toBeGreaterThanOrEqual(200);
   await expect(iframe.contentFrame().getByRole("button", { name: "Play video" })).toBeVisible();
-  await expect(dialog.getByText(/Lyric sync is unavailable/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Look up synced lyrics" })).toHaveCount(0);
   await expect(dialog.getByRole("link", { name: "Open on YouTube (new tab)" })).toHaveAttribute("href", `https://www.youtube.com/watch?v=${eligible.id}`);
   await expect(page.locator("audio")).toHaveCount(0);
   await open.evaluate((button) => {
@@ -70,6 +70,86 @@ test("only plays an eligible YouTube video in its visible native player", async 
   });
   await expect(iframe).toHaveCount(0);
   await expect(open).toBeFocused();
+});
+
+
+test("public YouTube Music lyrics follow drop dead through playback and a backwards seek", async ({ page, context }) => {
+  const origin = "http://127.0.0.1:4188";
+  const playlistId = "OLAK5uy_kR0kJaYefJVo2FW9_EEqdAexfYuwiWw4A";
+  const album = "you seem pretty sad for a girl so in love";
+  const videoId = "y_KdWNd7O88";
+  let lookups = 0;
+
+  await context.route(/^https?:/, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === "https://www.youtube-nocookie.com" && url.pathname === `/embed/${videoId}`) {
+      expect(url.searchParams.get("enablejsapi")).toBe("1");
+      expect(url.searchParams.get("origin")).toBe(origin);
+      return route.fulfill({ contentType: "text/html", body: "<p>Fixture YouTube player</p>" });
+    }
+    if (url.href === "https://www.youtube.com/iframe_api") return route.fulfill({
+      contentType: "application/javascript", body: `
+        let time = 0;
+        const updateTime = (event) => { time = event.detail; };
+        window.YT = { Player: class {
+          constructor(frame, { events }) {
+            if (frame.title !== "drop dead") throw new Error("Wrong recording");
+            window.addEventListener("fixture-video-time", updateTime);
+            queueMicrotask(events.onReady);
+          }
+          getCurrentTime() { return time; }
+          destroy() { window.removeEventListener("fixture-video-time", updateTime); }
+        } };
+        window.onYouTubeIframeAPIReady();
+      `,
+    });
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/api/playlists/capabilities") return route.fulfill({
+      json: { spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false },
+    });
+    if (url.pathname === "/api/playlists/import") return route.fulfill({ json: { completion: "complete", playlist: {
+      title: `Album - ${album}`, origin: { provider: "youtube", id: playlistId }, entries: [{
+        source: "youtube", id: videoId, title: "drop dead", channel: "Olivia Rodrigo - Topic", durationMs: 225_000,
+        availability: "listed", youtubeVideo: { embedAllowed: true },
+      }],
+    } } });
+    if (url.pathname === "/api/lyrics/lookup") {
+      expect(url.searchParams.get("source")).toBe("youtube");
+      expect(await route.request().headerValue("authorization")).toBe("Bearer fixture-clerk-session");
+      expect(route.request().postDataJSON()).toEqual({ title: "drop dead", artist: "Olivia Rodrigo", album, durationMs: 225_000 });
+      lookups += 1;
+      return route.fulfill({ json: { kind: "match", id: 1, lyrics: { kind: "timed", lines: [
+        { kind: "line", id: "earlier", startMs: 1500, text: "Earlier test cue" },
+        { kind: "line", id: "later", startMs: 4000, text: "Later test cue" },
+      ] } } });
+    }
+    return route.continue();
+  });
+
+  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.getByLabel("Playlist URL").fill(`https://music.youtube.com/playlist?list=${playlistId}`);
+  await page.getByRole("button", { name: "Import playlist", exact: true }).click();
+  await page.getByRole("link", { name: "Open library" }).click();
+  await page.getByRole("button", { name: "Open YouTube player" }).click();
+  expect(lookups).toBe(0);
+  await page.getByRole("button", { name: "Look up synced lyrics" }).click();
+
+  const lyrics = page.getByRole("region", { name: "Synced lyrics" });
+  const current = lyrics.locator("[aria-current=true]");
+  const movePlayer = (seconds: number) => page.evaluate((time) => {
+    window.dispatchEvent(new CustomEvent("fixture-video-time", { detail: time }));
+  }, seconds);
+  await expect(lyrics).toBeVisible();
+  await expect(current).toHaveCount(0);
+  await movePlayer(2);
+  await expect(current).toHaveText("Earlier test cue");
+  await movePlayer(5);
+  await expect(current).toHaveText("Later test cue");
+  await movePlayer(2);
+  await expect(current).toHaveText("Earlier test cue");
+  expect(lookups).toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(lyrics).toHaveCount(0);
 });
 
 test("private YouTube playlists use a fresh consent code and preserve metadata when refresh is denied", async ({ page, context }) => {

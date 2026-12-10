@@ -150,9 +150,10 @@ export function createLrclibLookup(fetcher = fetch, now = Date.now) {
     active = true;
     const target = new URL("https://lrclib.net/api/get");
     target.search = new URLSearchParams({
-      track_name: input.title, artist_name: input.artist, album_name: input.album,
+      track_name: input.title, artist_name: input.artist,
       duration: String(input.durationMs / 1000),
     }).toString();
+    if (input.album) target.searchParams.set("album_name", input.album);
     try {
       signal.throwIfAborted();
       const response = await fetcher(target, {
@@ -179,7 +180,7 @@ export function createLrclibLookup(fetcher = fetch, now = Date.now) {
       const value = parsed.data;
       if (normalize(value.trackName) !== normalize(input.title) ||
         normalize(value.artistName) !== normalize(input.artist) ||
-        normalize(value.albumName) !== normalize(input.album) ||
+        (input.album !== undefined && normalize(value.albumName) !== normalize(input.album)) ||
         Math.abs(value.duration * 1000 - input.durationMs) > 2000) return { kind: "no_match" };
       if (value.instrumental) return { kind: "instrumental", id: value.id };
       const source = selectedLyrics(value, input.durationMs);

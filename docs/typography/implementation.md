@@ -26,7 +26,7 @@ rights-cleared font specimens and original synthetic covers for recognition test
 | Phase | Status | Components and verification |
 | --- | --- | --- |
 | 1. Catalog and licensing | Complete with documented limitations | `typography/catalog.py`, starter source adapter, catalog publisher and delivery API. Ingested and published 21 pinned fonts to isolated PostgreSQL. Outer worker deployment and integration gates remain separate. |
-| 2. Detection and retrieval | Blocked | `typography/recognize.py` detects real title regions and rejects uncertain matches. V5 indexed retrieval was 15/15 on the original evaluation and 38/40 on fresh synthetic labels. A broader independently rights-cleared corpus and evaluation of generalization across scripts, perspective and stylization remain open. |
+| 2. Detection and retrieval | Blocked | `typography/recognize.py` detects real title regions and rejects uncertain matches. V5 indexed retrieval was 15/15 on the original evaluation and 38/40 on fresh synthetic labels. V7 placed the source in the retrieval top five on 20/26 multilingual synthetic titles. An independently rights-cleared corpus and generalization across scripts, perspective and stylization remain open. |
 | 3. Reranking | Complete with documented limitations | Same-text overlap and nine or fewer variable-axis specimens per candidate. V5 controlled top-five after reranking was 15/15 on original labels and 39/40 on fresh labels. No broad independent evaluation of transforms, typography scripts, or variable axes. |
 | 4. Procedural typography | Blocked | `TypographyTitle.tsx`, `typography.css`, the existing palette and lyric stage produce procedural lighting, texture, sizing, alignment and motion effects. Synthetic screen captures are available. Discovery rights and human fidelity rubric remain open. |
 | 5. Profiles and jobs | Complete with documented limitations | Migrations `0005` and `0006`, Pages routes, isolated worker, alias and profile tests, deduplication and lease recovery. A local run persisted a resolved profile. Hosted migration, operating budgets and cache latency at load remain unmeasured. |
@@ -301,3 +301,49 @@ also held at 38/40 retrieved top five and 39/40 reranked top five. Run
 --validation` to reproduce the validation. This adds evidence from new
 fonts and titles within the same projection family. It leaves real-release
 perspective and generalization open.
+
+
+## Multilingual OCR and spacing
+
+V7 installs and verifies [11 OCR language packs](../../typography/ocr-models.json)
+from a pinned Tesseract Fast revision. The release grant selects the packs in
+priority order. An unavailable or mismatched pack fails the configured worker
+job. The renderer can recover the edition's spacing for Thai and CJK specimens
+when the letters, marks, case and punctuation agree with OCR. Mixed-direction
+specimen comparison ignores OCR direction marks. Published evidence preserves the
+OCR transcription and its bounds.
+
+The [multilingual benchmark](../../typography/evaluate_multilingual.py)
+uses 26 generated covers with pinned OFL fonts and compares both versions with
+Tesseract 5.5.5, the same catalog and byte-identical covers. V6 was provided the
+same pinned models and its TSV preset manually. V7 used a clean installation from
+the model lock file.
+
+| Measure | V6 | V7 |
+| --- | ---: | ---: |
+| Detected album title | 22/26 | 22/26 |
+| Source in retrieval top five | 20/26 | 20/26 |
+| Source ranked first after visual comparison | 18/26 | 19/26 |
+| Source accepted as an exact visual match | 5/26 | 5/26 |
+
+The two Thai titles improved from 0.40 and 0.46 similarity to 0.90 and
+0.96. Both reached the ranking stage with one compatible family, so the worker
+withheld exact identification. The four missed title readings were one Greek,
+one Hebrew, one Simplified Chinese and one mixed Arabic–English cover.
+One Japanese and one Simplified Chinese title were detected below the confidence
+required for ranking. Coverage in a larger catalog and precision with unfamiliar
+fonts still need independent evaluation.
+
+A fresh local PGlite database published the 21-face catalog, imported the
+generated Japanese–English edition, processed one V7 job, and returned its
+album-title evidence through the YouTube alias. The four visually tied CJK
+variants remained unconfirmed. The Docker daemon was unavailable and the worker
+image remains unverified.
+
+With the [local runbook](runbook.md) dependencies and packs installed, run the
+benchmark with:
+
+```sh
+TYPOGRAPHY_TESSDATA_DIR=/tmp/chromo-tessdata \
+  python typography/evaluate_multilingual.py /tmp/chromo-catalog /tmp/chromo-multilingual-review
+```

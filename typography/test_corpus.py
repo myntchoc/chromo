@@ -1,0 +1,81 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from catalog import digest
+from evaluate_corpus import stage_assets, summarize, validate_cases
+
+
+def cover(id, group="artist", split="held-out"):
+    return {
+        "id": id, "group": group, "split": split, "title": "Morning Light", "artist": "Fixture Artist",
+        "languages": "eng", "titleExpectation": "printed",
+        "printedTitle": "MORNING LIGHT", "titleBounds": [[0.1, 0.2, 0.9, 0.4]],
+        "artwork": {"source": "licensed", "analyze": True, "license": "CC0-1.0", "permission": "VRT",
+                    "file": id + ".png", "sha256": "a" * 64, "creator": "Example",
+                    "url": "https://upload.wikimedia.org/wikipedia/commons/1/11/Example.png",
+                    "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Example.png&oldid=123",
+                    "bytes": 100},
+    }
+
+
+def region(text, role="album-title", match=None, candidates=()):
+    return {"role": role, "text": text, "bounds": [0.1, 0.2, 0.9, 0.4], "match": match, "candidates": candidates}
+
+
+class CorpusTest(unittest.TestCase):
+    def test_disallows_group_or_image_leakage_across_splits(self):
+        with self.assertRaisesRegex(ValueError, "group"):
+            validate_cases([cover("one"), cover("two", split="calibration")])
+        with self.assertRaisesRegex(ValueError, "image"):
+            validate_cases([cover("one"), cover("two", group="another", split="calibration")])
+
+    def test_rejects_unapproved_artwork_and_unsubstantiated_font_labels(self):
+        case = cover("one")
+        case["artwork"]["analyze"] = False
+        with self.assertRaisesRegex(ValueError, "rights"):
+            validate_cases([case])
+        case["artwork"]["analyze"] = True
+        case["artwork"]["url"] = case["artwork"]["url"].replace("Example", "Different")
+        with self.assertRaisesRegex(ValueError, "rights"):
+            validate_cases([case])
+        case["artwork"]["url"] = case["artwork"]["url"].replace("Different", "Example")
+        case["typeface"] = {"kind": "indexed", "fontId": "archivo.regular"}
+        with self.assertRaisesRegex(ValueError, "evidence"):
+            validate_cases([case])
+
+    def test_keeps_detection_separate_from_font_ground_truth(self):
+        candidate = {"fontId": "archivo.regular", "retrievalRank": 3}
+        unknown = {"kind": "outside-catalog", "evidence": "Independent source"}
+        indexed = {"kind": "indexed", "fontId": "archivo.regular", "evidence": "Designer source"}
+        results = [
+            dict(cover("one"), regions=[region("MORNING LIGHT", match="another.regular")]),
+            dict(cover("two"), titleExpectation="absent", regions=[region("Noise", "other")]),
+            dict(cover("three"), typeface=unknown, regions=[region("MORNING LIGHT")]),
+            dict(cover("four"), typeface=indexed, regions=[region("MORNING LIGHT", match=candidate["fontId"], candidates=[candidate])]),
+        ]
+        measures = summarize(results)
+        self.assertEqual(measures["literalTitleTranscription"]["hits"], 3)
+        self.assertEqual(measures["titleRegionOverlap"]["total"], 3)
+        self.assertEqual(measures["topFiveRetrieval"]["total"], 1)
+        self.assertEqual(measures["matchPrecision"]["total"], 1)
+        self.assertEqual(measures["matchPrecision"]["hits"], 1)
+        self.assertEqual(measures["outsideCatalogRejection"]["total"], 1)
+        self.assertEqual(measures["unverifiedAcceptedMatches"], 1)
+        self.assertEqual(measures["noTitleFalseAssociations"]["hits"], 0)
+
+    def test_staging_reuses_verified_bytes_and_rejects_a_changed_download(self):
+        case = cover("one")
+        case["artwork"].update(bytes=4, sha256=digest(b"good"))
+        with tempfile.TemporaryDirectory() as temporary, patch("evaluate_corpus.build_opener") as opener:
+            root = Path(temporary)
+            file = root / "one.png"
+            file.write_bytes(b"good")
+            stage_assets([case], root)
+            opener.return_value.open.assert_not_called()
+            file.unlink()
+            opener.return_value.open.return_value.__enter__.return_value.read.return_value = b"evil"
+            with self.assertRaisesRegex(ValueError, "differs from its lock"):
+                stage_assets([case], root)
+            self.assertFalse(file.exists())

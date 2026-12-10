@@ -1,0 +1,362 @@
+{
+  "cases": [
+    {
+      "id": "all-one",
+      "group": "ben-wendel",
+      "split": "held-out",
+      "title": "All One",
+      "artist": "Ben Wendel",
+      "languages": "eng",
+      "titleExpectation": "absent",
+      "artwork": {
+        "file": "all-one.jpg",
+        "sha256": "2f4b574dd6dd895121087e497c3057117d93f7de4d2132b710a94614f51bffe0",
+        "bytes": 30013,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/a/aa/All_One_Ben_Wendel_Album_Cover.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-4.0",
+        "creator": "Ben Wendel",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:All_One_Ben_Wendel_Album_Cover.jpg&oldid=1003678052",
+        "permission": "VRT"
+      },
+      "characteristics": [
+        "minimal artwork",
+        "title absent"
+      ]
+    },
+    {
+      "id": "altitude",
+      "group": "christopher-cavalli",
+      "split": "development",
+      "title": "Altitude",
+      "artist": "Christopher Cavalli",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "artwork": {
+        "file": "altitude.jpg",
+        "sha256": "51182f9b76b1115a457ee70088db83148ed0e9a0858891fdf9918863d72da73f",
+        "bytes": 506648,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/6/6d/Altitude_%28album_cover%2C_Christopher_Cavalli%29.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-4.0",
+        "creator": "Christopher Cavalli",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Altitude_%28album_cover%2C_Christopher_Cavalli%29.jpg&oldid=1302701829",
+        "permission": "creator"
+      },
+      "characteristics": [
+        "italic display",
+        "distressed",
+        "dense artwork"
+      ],
+      "printedTitle": "ALTITUDE",
+      "titleBounds": [
+        [
+          0.247,
+          0.817,
+          0.88,
+          0.909
+        ]
+      ]
+    },
+    {
+      "id": "aped-flair",
+      "group": "black-market-karma",
+      "split": "held-out",
+      "title": "Aped Flair & Hijacked Ideas",
+      "artist": "Black Market Karma",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "artwork": {
+        "file": "aped-flair.jpg",
+        "sha256": "9c3bd66a914d3c096915addb6e51d656b1cbc5ed726bef7a12755feb82e1e06a",
+        "bytes": 159235,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/3/3d/Black_Market_Karma_-_Aped_Flair_%26_Hijacked_Ideas_album_cover.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-4.0",
+        "creator": "Black Market Karma / Stanley Belton",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Black_Market_Karma_-_Aped_Flair_%26_Hijacked_Ideas_album_cover.jpg&oldid=928802528",
+        "permission": "VRT"
+      },
+      "characteristics": [
+        "split title",
+        "condensed distressed display",
+        "artist wordmark"
+      ],
+      "printedTitle": "APED FLAIR HIJACKED IDEAS",
+      "titleBounds": [
+        [
+          0.014,
+          0.669,
+          0.24,
+          0.982
+        ],
+        [
+          0.735,
+          0.024,
+          0.985,
+          0.336
+        ]
+      ]
+    },
+    {
+      "id": "beethoven-fifth",
+      "group": "baris-demirezer",
+      "split": "calibration",
+      "title": "Beethoven Symphony No. 5",
+      "artist": "Barış Demirezer",
+      "languages": "eng",
+      "titleExpectation": "absent",
+      "artwork": {
+        "file": "beethoven-fifth.jpg",
+        "sha256": "b2fd6ce4851730615df39a143f31c207fc1ae3a539ba313a6aad78c1d9cd2cef",
+        "bytes": 6382452,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/8/85/Bar%C4%B1%C5%9F_Demirezer_Beethoven_AGSO_Artwork.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-4.0",
+        "creator": "DemirezerBaris",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Bar%C4%B1%C5%9F_Demirezer_Beethoven_AGSO_Artwork.jpg&oldid=817590825",
+        "permission": "VRT"
+      },
+      "characteristics": [
+        "mixed labels",
+        "title absent"
+      ]
+    },
+    {
+      "id": "binta",
+      "group": "siselabonga",
+      "split": "calibration",
+      "title": "Binta",
+      "artist": "Siselabonga",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "artwork": {
+        "file": "binta.jpg",
+        "sha256": "5aa58371815106ce22e74f80d30af5538e63bf4ebac6edab5c0c8151238cbe54",
+        "bytes": 5141999,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/b/b1/Albumcover_von_Siselabongas_Debut-Album_Binta.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-4.0",
+        "creator": "Ernst Kehrli",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Albumcover_von_Siselabongas_Debut-Album_Binta.jpg&oldid=788125055",
+        "permission": "VRT"
+      },
+      "characteristics": [
+        "tiny title",
+        "abstract artwork",
+        "artist wordmark"
+      ],
+      "printedTitle": "BINTA",
+      "titleBounds": [
+        [
+          0.86,
+          0.354,
+          0.962,
+          0.404
+        ]
+      ]
+    },
+    {
+      "id": "frame",
+      "group": "ben-wendel",
+      "split": "held-out",
+      "title": "Frame",
+      "artist": "Ben Wendel",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "artwork": {
+        "file": "frame.jpg",
+        "sha256": "4e773b351fa886f9b10867bcc82cd141c8f502a0db109820d9f6fd0446ae0659",
+        "bytes": 47500,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/7/76/Ben_Wendel_Frame_Album_Cover.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-4.0",
+        "creator": "Ben Wendel",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Ben_Wendel_Frame_Album_Cover.jpg&oldid=1003686718",
+        "permission": "VRT"
+      },
+      "characteristics": [
+        "condensed display",
+        "low-contrast title"
+      ],
+      "printedTitle": "FRAME",
+      "titleBounds": [
+        [
+          0.646,
+          0.436,
+          0.82,
+          0.523
+        ]
+      ]
+    },
+    {
+      "id": "friends-in-noise",
+      "group": "black-market-karma",
+      "split": "held-out",
+      "title": "Friends In Noise",
+      "artist": "Black Market Karma",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "artwork": {
+        "file": "friends-in-noise.jpg",
+        "sha256": "fa50bfbec182c6d30e6659cbc1fbfbbf7f021178d9e06ced4204e99493e3f822",
+        "bytes": 255699,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/b/b0/Black_Market_Karma_-_Friends_In_Noise_album_cover.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-4.0",
+        "creator": "Black Market Karma / Stanley Belton",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Black_Market_Karma_-_Friends_In_Noise_album_cover.jpg&oldid=928802536",
+        "permission": "VRT"
+      },
+      "characteristics": [
+        "multi-line title",
+        "distressed display",
+        "distractor text"
+      ],
+      "printedTitle": "FRIENDS IN NOISE",
+      "titleBounds": [
+        [
+          0.036,
+          0.092,
+          0.969,
+          0.385
+        ],
+        [
+          0.036,
+          0.402,
+          0.333,
+          0.665
+        ],
+        [
+          0.035,
+          0.668,
+          0.984,
+          0.974
+        ]
+      ]
+    },
+    {
+      "id": "on-the-northline",
+      "group": "frontier-ruckus",
+      "split": "held-out",
+      "title": "On the Northline",
+      "artist": "Frontier Ruckus",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "artwork": {
+        "file": "on-the-northline-analysis.png",
+        "sha256": "1f35e4bff827e4252b3b52ae9d283d3df13967f0d8fa70946b78bae940f7f936",
+        "bytes": 1133256,
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-4.0",
+        "creator": "Typewriter890",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Album_Art_for_On_the_Northline_by_Frontier_Ruckus.jpg&oldid=977459780",
+        "permission": "VRT",
+        "original": {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/6/6f/Album_Art_for_On_the_Northline_by_Frontier_Ruckus.jpg",
+          "sha256": "0e19a2dc30f946a56af3fe32e63b4ef6e4468da3ab110cd7ad69f29e10fc06fe",
+          "bytes": 5972071
+        },
+        "modification": "EXIF-oriented RGB PNG scaled to a 960 px maximum edge with Lanczos for the worker limit",
+        "preparation": "png-lanczos-960"
+      },
+      "characteristics": [
+        "hand-lettered appearance",
+        "artist wordmark"
+      ],
+      "printedTitle": "ON THE NORTHLINE",
+      "titleBounds": [
+        [
+          0.02,
+          0.875,
+          0.985,
+          0.985
+        ]
+      ]
+    },
+    {
+      "id": "technicolour",
+      "group": "black-market-karma",
+      "split": "held-out",
+      "title": "The Technicolour Liquid Audio Machine",
+      "artist": "Black Market Karma",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "artwork": {
+        "file": "technicolour.jpg",
+        "sha256": "98d4088e74776cf13b8eaceb10def72580c7a156d89f768942b59f63db92cf9a",
+        "bytes": 49326,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/4/40/Black_Market_Karma_-_The_Technicolour_Liquid_Audio_Machine_Cover_Art.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-4.0",
+        "creator": "Black Market Karma",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Black_Market_Karma_-_The_Technicolour_Liquid_Audio_Machine_Cover_Art.jpg&oldid=928802541",
+        "permission": "VRT"
+      },
+      "characteristics": [
+        "split title",
+        "condensed distressed display"
+      ],
+      "printedTitle": "THE TECHNICOLOUR LIQUID AUDIO MACHINE",
+      "titleBounds": [
+        [
+          0.242,
+          0.025,
+          0.705,
+          0.103
+        ],
+        [
+          0.201,
+          0.888,
+          0.801,
+          0.989
+        ]
+      ]
+    },
+    {
+      "id": "the-sour-truth",
+      "group": "black-market-karma",
+      "split": "held-out",
+      "title": "The Sour Truth",
+      "artist": "Black Market Karma and Sonic Boom",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "artwork": {
+        "file": "the-sour-truth.jpg",
+        "sha256": "ebce9025f7ea236cc1ace713a1abed8e448a1ff0b157e6d3e3cdcc4959e18747",
+        "bytes": 271126,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/d/d4/Black_Market_Karma_and_Sonic_Boom_-_The_Sour_Truth.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-4.0",
+        "creator": "CyllanWednesday",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Black_Market_Karma_and_Sonic_Boom_-_The_Sour_Truth.jpg&oldid=928802549",
+        "permission": "VRT"
+      },
+      "characteristics": [
+        "multi-line title",
+        "condensed distressed display",
+        "low-contrast title"
+      ],
+      "printedTitle": "THE SOUR TRUTH",
+      "titleBounds": [
+        [
+          0.191,
+          0.548,
+          0.808,
+          0.813
+        ]
+      ]
+    }
+  ],
+  "version": 1
+}

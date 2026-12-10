@@ -1,0 +1,218 @@
+"""Evaluate title detection and independently documented typeface labels on local cover art."""
+
+import argparse
+import io
+import json
+import math
+import os
+import re
+import time
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.request import Request, build_opener
+
+from PIL import Image, ImageOps
+
+from bootstrap import NoRedirect
+from catalog import ASSET_ID, canonical, digest, read_local, write_atomic
+from ocr_models import language_names
+from recognize import MAX_ARTWORK_BYTES, analyze
+
+SPLITS = ("development", "calibration", "held-out")
+LICENSES = {"CC0-1.0", "CC-BY-4.0", "CC-BY-SA-3.0", "CC-BY-SA-4.0"}
+MAX_PREPARATION_PIXELS = 20_000_000
+
+
+def validate_cases(cases):
+    groups, images, ids = {}, {}, set()
+    if not cases:
+        raise ValueError("The corpus must include at least one audited cover")
+    for case in cases:
+        identifier, group, split = (case[field] for field in ("id", "group", "split"))
+        if identifier in ids or not ASSET_ID.fullmatch(identifier) or not ASSET_ID.fullmatch(group) or split not in SPLITS:
+            raise ValueError(f"Invalid or duplicate corpus case: {identifier}")
+        ids.add(identifier)
+        if groups.setdefault(group, split) != split:
+            raise ValueError(f"A release or artist group crosses dataset splits: {group}")
+        artwork = case["artwork"]
+        proof = urlsplit(artwork["evidence"])
+        original = artwork.get("original", artwork)
+        media = urlsplit(original["url"])
+        parameters = parse_qs(proof.query)
+        source_name = unquote(media.path.rsplit("/", 1)[-1])
+        if (artwork["source"] != "licensed" or artwork["analyze"] is not True or artwork["license"] not in LICENSES
+                or artwork["permission"] not in ("VRT", "creator") or not artwork["creator"].strip()
+                or (proof.scheme, proof.netloc, proof.path) != ("https", "commons.wikimedia.org", "/w/index.php")
+                or parameters.get("title") != ["File:" + source_name]
+                or not re.fullmatch(r"[1-9][0-9]*", parameters.get("oldid", [""])[0])
+                or (media.scheme, media.netloc) != ("https", "upload.wikimedia.org")
+                or not re.fullmatch(r"/wikipedia/commons/[a-f0-9]/[a-f0-9]{2}/[^/]+", media.path)
+                or media.query or media.fragment):
+            raise ValueError(f"Missing reviewed rights evidence: {identifier}")
+        file = artwork["file"]
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]*\.(?:png|jpg|webp|avif)", file):
+            raise ValueError(f"Invalid local artwork filename: {identifier}")
+        if "original" in artwork and (artwork.get("preparation") != "png-lanczos-960" or not artwork.get("modification")):
+            raise ValueError(f"Prepared artwork requires a reproducible transformation: {identifier}")
+        for source in (original, artwork):
+            if not re.fullmatch(r"[a-f0-9]{64}", source["sha256"]) or not 0 < source["bytes"] <= MAX_ARTWORK_BYTES:
+                raise ValueError(f"Invalid artwork lock: {identifier}")
+        for checksum in {original["sha256"], artwork["sha256"]}:
+            if images.setdefault(checksum, split) != split:
+                raise ValueError(f"An identical image crosses dataset splits: {identifier}")
+        language_names(case["languages"])
+        if not case["title"].strip() or not case["artist"].strip():
+            raise ValueError(f"Missing release title or artist: {identifier}")
+        expected = case["titleExpectation"]
+        if expected not in ("printed", "absent", "unreviewed"):
+            raise ValueError(f"Invalid title annotation: {identifier}")
+        if expected == "printed" and not case.get("printedTitle", "").strip():
+            raise ValueError(f"Printed title requires a transcription: {identifier}")
+        boxes = case.get("titleBounds", [])
+        if boxes and expected != "printed":
+            raise ValueError(f"Only a printed title can have a region annotation: {identifier}")
+        for left, top, right, bottom in boxes:
+            if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
+                raise ValueError(f"Invalid normalized title box: {identifier}")
+        if label := case.get("typeface"):
+            if (expected != "printed" or label["kind"] not in ("indexed", "outside-catalog")
+                    or not label.get("evidence", "").strip()
+                    or (label["kind"] == "indexed" and not ASSET_ID.fullmatch(label.get("fontId", "")))):
+                raise ValueError(f"Typeface ground truth requires independent evidence: {identifier}")
+
+
+def matches_lock(data, record):
+    return len(data) == record["bytes"] and digest(data) == record["sha256"]
+
+
+def prepare_png(data):
+    with Image.open(io.BytesIO(data), formats=["PNG", "JPEG", "WEBP", "AVIF"]) as image:
+        if image.width * image.height > MAX_PREPARATION_PIXELS or getattr(image, "n_frames", 1) != 1:
+            raise ValueError("Corpus original exceeds preparation limits")
+        rgb = ImageOps.exif_transpose(image).convert("RGB")
+        rgb.thumbnail((960, 960), Image.Resampling.LANCZOS)
+        output = io.BytesIO()
+        rgb.save(output, format="PNG")
+        return output.getvalue()
+
+
+def stage_assets(cases, artwork_root):
+    artwork_root.mkdir(parents=True, exist_ok=True)
+    opener = build_opener(NoRedirect)
+    for case in cases:
+        artwork = case["artwork"]
+        file = artwork["file"]
+        if (artwork_root / file).exists():
+            if matches_lock(read_local(artwork_root, file, MAX_ARTWORK_BYTES), artwork):
+                continue
+            raise ValueError(f"Existing corpus asset differs from its lock: {file}")
+        original = artwork.get("original", artwork)
+        request = Request(original["url"], headers={"User-Agent": "ChromoTypographyResearch/1.0 (pinned corpus staging)"})
+        with opener.open(request, timeout=30) as response:
+            data = response.read(original["bytes"] + 1)
+        if not matches_lock(data, original):
+            raise ValueError(f"Downloaded artwork differs from its lock: {file}")
+        if "original" in artwork:
+            data = prepare_png(data)
+            if not matches_lock(data, artwork):
+                raise ValueError(f"Prepared artwork differs from its lock: {file}")
+        write_atomic(artwork_root / file, data)
+
+
+def overlaps(first, second):
+    left, top, right, bottom = first
+    a, b, c, d = second
+    intersection = max(0, min(right, c) - max(left, a)) * max(0, min(bottom, d) - max(top, b))
+    union = (right - left) * (bottom - top) + (c - a) * (d - b) - intersection
+    return intersection >= 0.5 * union and intersection > 0
+
+
+def proportion(hits, total):
+    if not total:
+        return {"hits": hits, "total": total, "wilson95": None}
+    rate = hits / total
+    z = 1.96
+    center = (rate + z * z / (2 * total)) / (1 + z * z / total)
+    margin = z * math.sqrt((rate * (1 - rate) + z * z / (4 * total)) / total) / (1 + z * z / total)
+    return {"hits": hits, "total": total, "wilson95": [round(max(0, center - margin), 4), round(min(1, center + margin), 4)]}
+
+
+def summarize(results):
+    printed = [case for case in results if case["titleExpectation"] == "printed"]
+    absent = [case for case in results if case["titleExpectation"] == "absent"]
+    annotated = [(case, box) for case in printed for box in case.get("titleBounds", [])]
+
+    def titles(case):
+        return [region for region in case["regions"] if region["role"] == "album-title"]
+
+    def selected(case):
+        matches = {region["match"] for region in titles(case) if region["match"]}
+        return next(iter(matches)) if len(matches) == 1 else None
+
+    def correct_match(case):
+        label = case.get("typeface", {})
+        return label.get("kind") == "indexed" and selected(case) == label["fontId"]
+
+    indexed = [case for case in printed if case.get("typeface", {}).get("kind") == "indexed"]
+    outside = [case for case in printed if case.get("typeface", {}).get("kind") == "outside-catalog"]
+    accepted = [case for case in results if selected(case)]
+    verifiable = [case for case in accepted if case.get("typeface") or case["titleExpectation"] == "absent"]
+    return {
+        "releases": len(results),
+        "artistGroups": len({case["group"] for case in results}),
+        "titleAssociation": proportion(sum(bool(titles(case)) for case in printed), len(printed)),
+        "literalTitleTranscription": proportion(sum(any(region["text"] == case["printedTitle"] for region in case["regions"])
+                                                    for case in printed), len(printed)),
+        "titleRegionOverlap": proportion(sum(any(overlaps(region["bounds"], box) for region in case["regions"])
+                                             for case, box in annotated), len(annotated)),
+        "noTitleFalseAssociations": proportion(sum(bool(titles(case)) for case in absent), len(absent)),
+        "topFiveRetrieval": proportion(sum(any(candidate["fontId"] == case["typeface"]["fontId"] and candidate["retrievalRank"] <= 5
+                                               for region in titles(case) for candidate in region["candidates"])
+                                            for case in indexed), len(indexed)),
+        "matchPrecision": proportion(sum(correct_match(case) for case in verifiable), len(verifiable)),
+        "outsideCatalogRejection": proportion(sum(selected(case) is None for case in outside), len(outside)),
+        "unverifiedAcceptedMatches": len(accepted) - len(verifiable),
+        "conflictingTitleMatches": sum(len({region["match"] for region in titles(case) if region["match"]}) > 1
+                                       for case in results),
+    }
+
+
+def run(manifest, artwork_root, registry_root, output, stage=False):
+    document = json.loads(manifest.read_bytes())
+    if document["version"] != 1:
+        raise ValueError("Unsupported corpus manifest version")
+    cases = document["cases"]
+    validate_cases(cases)
+    if not os.environ.get("TYPOGRAPHY_TESSDATA_DIR"):
+        raise ValueError("Use the pinned TYPOGRAPHY_TESSDATA_DIR for an auditable evaluation")
+    registry = json.loads((registry_root / "registry.json").read_bytes())
+    for case in cases:
+        label = case.get("typeface", {})
+        if label.get("kind") == "indexed" and label["fontId"] not in registry["fonts"]:
+            raise ValueError(f"Expected indexed variant is absent from the catalog: {case['id']}")
+    if stage:
+        stage_assets(cases, artwork_root)
+    reports = []
+    for case in cases:
+        start = time.monotonic()
+        result = analyze(case["artwork"], artwork_root, registry_root, case["title"], case["artist"], case["languages"])
+        reports.append(dict(case, regions=result["regions"], durationMs=round((time.monotonic() - start) * 1000)))
+        print(case["id"], len(result["regions"]), flush=True)
+    report = {"model": result["model"], "catalogVersion": result["catalogVersion"], "manifestSha256": digest(canonical(document)),
+              "splits": {split: summarize([case for case in reports if case["split"] == split]) for split in SPLITS},
+              "pooledDescriptive": summarize(reports), "cases": reports}
+    output.parent.mkdir(parents=True, exist_ok=True)
+    write_atomic(output, canonical(report))
+    return report
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("manifest", type=Path)
+    parser.add_argument("artwork", type=Path)
+    parser.add_argument("registry", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--stage", action="store_true", help="Fetch reviewed originals and verify their pinned bytes before evaluation")
+    args = parser.parse_args()
+    report = run(args.manifest, args.artwork, args.registry, args.output, args.stage)
+    print(json.dumps(report["splits"], indent=2))

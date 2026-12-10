@@ -26,7 +26,7 @@ rights-cleared font specimens and original synthetic covers for recognition test
 | Phase | Status | Components and verification |
 | --- | --- | --- |
 | 1. Catalog and licensing | Complete with documented limitations | `typography/catalog.py`, starter source adapter, catalog publisher and delivery API. Ingested and published 21 pinned fonts to isolated PostgreSQL. Outer worker deployment and integration gates remain separate. |
-| 2. Detection and retrieval | Blocked | `typography/recognize.py` detects real title regions and rejects uncertain matches. V5 indexed retrieval was 15/15 on the original evaluation and 38/40 on fresh synthetic labels. V7 placed the source in the retrieval top five on 20/26 multilingual synthetic titles. An independently rights-cleared corpus and generalization across scripts, perspective and stylization remain open. |
+| 2. Detection and retrieval | Blocked | `typography/recognize.py` detects real title regions and rejects uncertain matches. V5 indexed retrieval was 15/15 on the original evaluation and 38/40 on fresh synthetic labels. V7 placed the source in the retrieval top five on 20/26 multilingual synthetic titles. The first independent corpus associated 2/8 printed titles. A larger corpus, independent typeface labels and generalization across scripts and stylization remain open. |
 | 3. Reranking | Complete with documented limitations | Same-text overlap and nine or fewer variable-axis specimens per candidate. V5 controlled top-five after reranking was 15/15 on original labels and 39/40 on fresh labels. No broad independent evaluation of transforms, typography scripts, or variable axes. |
 | 4. Procedural typography | Blocked | `TypographyTitle.tsx`, `typography.css`, the existing palette and lyric stage produce procedural lighting, texture, sizing, alignment and motion effects. Synthetic screen captures are available. Discovery rights and human fidelity rubric remain open. |
 | 5. Profiles and jobs | Complete with documented limitations | Migrations `0005` and `0006`, Pages routes, isolated worker, alias and profile tests, deduplication and lease recovery. A local run persisted a resolved profile. Hosted migration, operating budgets and cache latency at load remain unmeasured. |
@@ -97,9 +97,45 @@ The current benchmark did not OCR, embed, redistribute or quality-score them.
 | The Velvet Underground & Nico (45th Anniversary Edition) | |
 | Carrie & Lowell Live | |
 
-The corpus shortfall is 500 target releases versus zero independently rights-cleared
-commercial releases for this run. The controlled study used 39 generated covers.
-No human compatibility score or 90% visual-rubric score was obtained.
+The original 13 releases remain excluded from automated analysis. The
+independent study below adds ten openly licensed releases. The first controlled
+study used 39 generated covers. Human compatibility and visual-rubric scores
+remain unmeasured.
+
+## Independent cover recognition
+
+The [reviewed corpus](../../typography/corpus-independent.json) contains ten
+releases by six artist groups with Creative Commons artwork licenses. Each
+entry links to its rights and attribution record and pins the inputs by SHA-256.
+Nine covers use the original image bytes. The licensed *On the Northline*
+cover uses a 960-pixel PNG prepared from the pinned 3,595-pixel original to
+stay within the worker's image limit. The 500-release target remains open.
+Wikimedia rate limiting prevented nine additional reviewed covers from
+being retrieved during this run.
+
+Artwork and artist groups were assigned to development, calibration and
+held-out sets before OCR. The [evaluator](../../typography/evaluate_corpus.py)
+reports album-title association against release metadata, literal OCR
+transcription, and independent title box overlap at intersection-over-union
+of at least 0.50. One printed title can occupy several boxes. The pooled
+result describes this collection. The reported Wilson intervals assume
+independent observations and therefore do not account for related releases.
+
+| Measure | Development | Calibration | Held-out | Pooled |
+| --- | ---: | ---: | ---: | ---: |
+| Releases | 1 | 2 | 7 | 10 |
+| Printed title associated with release | 0/1 | 1/1 | 1/6 | 2/8 |
+| Literal printed title transcribed | 0/1 | 1/1 | 1/6 | 2/8 |
+| Annotated boxes overlapping OCR | 0/1 | 1/1 | 6/10 | 7/12 |
+| False title association on an untitled cover | 0/0 | 0/1 | 0/1 | 0/2 |
+
+*The Technicolour Liquid Audio Machine* produced both title fragments as
+separate OCR regions, leaving the complete title unassociated. *On the
+Northline* was read with one final letter wrong. The run returned zero accepted
+font matches. No release had independently verified typeface ground truth,
+so the denominators for retrieval recall, accepted-match precision, and
+out-of-catalog rejection are zero. Keep the inspected held-out examples
+out of any future independent score for changes tuned against them.
 
 ## Player and shaping measurements
 

@@ -148,3 +148,30 @@ need to be configured for a public rollout.
 - Record the installed binary and language pack versions alongside each
   environment. When changing them, bump the worker model version in Python
   and TypeScript before reprocessing if output compatibility can change.
+
+## Independent artwork benchmark
+
+The [corpus manifest](../../typography/corpus-independent.json) records the
+original cover source, exact bytes, creator credit, and a fixed Commons license
+revision for each case. Keep artwork in a local evaluation directory. The worker
+process command continues to use explicit local grants.
+
+```sh
+TYPOGRAPHY_TESSDATA_DIR=/tmp/chromo-tessdata \
+  /tmp/chromo-typography-python/bin/python typography/evaluate_corpus.py \
+  typography/corpus-independent.json /tmp/chromo-corpus-artwork \
+  /tmp/chromo-catalog /tmp/chromo-corpus-report.json --stage
+```
+
+`--stage` downloads only the reviewed originals, checks their size and SHA-256,
+and reproduces the recorded PNG preparation when needed. Use the pinned Pillow
+environment so the prepared bytes match the manifest. Omit `--stage` for existing
+local assets. When a source rate limits staging, retain the verified files and
+resume after it allows new requests.
+
+Record the displayed title and its boxes before running recognition. Put each
+artist or related set of editions in one split and keep held-out groups out of
+threshold selection. A pictured font contributes to retrieval or rejection
+metrics only with independently documented typography evidence. Retain author
+credit, the source and the applicable license when sharing artwork. The manifest
+identifies the single resized cover and its original.

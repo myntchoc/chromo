@@ -1,15 +1,22 @@
-import { type CSSProperties, type RefObject, useEffect, useMemo, useRef, useState } from "react";
-import { activeLineIndex, activeWordIndex, type LyricLine, type Lyrics, lineText, soundingLineIndex, vocalLinesByLane } from "../../shared/lyric-timeline";
-import type { AlbumFont } from "./album-fonts";
-import { type LyricDensity, lyricCueIndent, lyricDensity, lyricLanguage, lyricLift, lyricUnderline } from "./lyric-layout";
-import type { ThemeRecipe } from "./palette";
+import { type CSSProperties, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { activeLineIndex, activeWordIndex, type LyricLine, type Lyrics, lineText, soundingLineIndex, vocalLinesByLane, wordEndMs } from "../../shared/lyric-timeline";
+import { type LyricDensity, lyricDensity, lyricLanguage } from "./lyric-layout";
 
 const noLines: readonly LyricLine[] = [];
 
-function cueText(line: LyricLine, activeWord: number) {
-  return line.kind === "words" ? line.words.map((word, index) => (
-    <span key={word.startMs} data-active={index === activeWord}>{word.text}</span>
-  )) : line.text;
+function cueText(line: LyricLine, positionMs: number, activeWord: number, reducedMotion: boolean) {
+  if (line.kind === "line") return line.text;
+  return line.words.map((word, index) => {
+    const active = index === activeWord;
+    const end = wordEndMs(line, index);
+    const hasWordBoundary = word.endMs !== undefined || line.words[index + 1] !== undefined;
+    const progress = active && !reducedMotion && hasWordBoundary
+      ? (positionMs - word.startMs) / (end - word.startMs)
+      : undefined;
+    const style: (CSSProperties & Record<`--${string}`, string>) | undefined =
+      progress === undefined ? undefined : { "--word-progress": `${progress * 100}%` };
+    return <span key={word.startMs} data-active={active} data-sung={positionMs >= end || undefined} style={style}>{word.text}</span>;
+  });
 }
 
 export const lyricLaneLabels = { background: "Backing vocals", translation: "Translation", romanization: "Romanization", vocal: "Vocals" };
@@ -65,9 +72,9 @@ function useLyricFit(
   }, [paragraph, text, density, view]);
 }
 
-export function LyricStage({ lyrics, positionMs, title, recordingId, recipe, font, fullscreen, reducedMotion, readingFont, chorusCueMs, empty }: {
-  lyrics: Lyrics; positionMs: number; title: string; recipe: ThemeRecipe; font: AlbumFont; fullscreen: boolean; reducedMotion: boolean; readingFont: boolean;
-  recordingId: string; chorusCueMs?: number;
+export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen, reducedMotion, readingFont, seekCount, playing, empty }: {
+  lyrics: Lyrics; positionMs: number; title: string; fullscreen: boolean; reducedMotion: boolean; readingFont: boolean;
+  recordingId: string; seekCount?: number; playing?: boolean;
   empty?: { artist?: string; message?: string };
 }) {
   const lanes = vocalLinesByLane(lyrics.kind === "timed" ? lyrics.lines : noLines);
@@ -87,24 +94,29 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, recipe, fon
   const text = useMemo(() => active ? lineText(active) : title, [active, title]);
   const density = useMemo(() => lyricDensity(text), [text]);
   const activeWord = active ? activeWordIndex(active, positionMs) : -1;
-  const words = active?.kind === "words" ? active.words : undefined;
   const line = useRef<HTMLParagraphElement>(null);
   const reader = useRef<HTMLElement>(null);
   const isReading = density === "reading";
   const [readerFocused, setReaderFocused] = useState(false);
   const readerAccessible = isReading || readerFocused;
-  const decorativeMotion = !reducedMotion && !readingFont && density === "display" && simultaneous.length < 2;
-  const cueId = active?.id;
-  const indent = useMemo(() => decorativeMotion && cueId ? lyricCueIndent(recipe, recordingId, cueId, index) : 0,
-    [decorativeMotion, recipe, recordingId, cueId, index]);
-  const chorus = decorativeMotion && simultaneous.length === 1 && recipe === "afterimage" &&
-    chorusCueMs !== undefined && active?.startMs === chorusCueMs;
-  const style: CSSProperties & Record<`--${string}`, string> = {
-    "--lyric-lift": `${decorativeMotion ? lyricLift(recipe, density, positionMs, active, next) : 0}px`,
-    "--lyric-indent": `${indent}rem`,
-    "--lyric-underline": `${reducedMotion ? 0.035 : lyricUnderline(positionMs, words?.[activeWord], words?.[activeWord + 1])}em`,
-  };
-  useLyricFit(line, text, density, `${recipe}:${font}:${fullscreen}:${readingFont}:${lyrics.kind}:${chorus}`);
+  const previousCue = useRef({ recordingId, seekCount, index, positionMs });
+  const stack = useRef<HTMLDivElement>(null);
+  const slide = useRef<Animation | undefined>(undefined);
+  useLayoutEffect(() => {
+    const before = previousCue.current;
+    previousCue.current = { recordingId, seekCount, index, positionMs };
+    if (before.recordingId !== recordingId || before.seekCount !== seekCount ||
+        reducedMotion || !playing || index !== before.index) {
+      slide.current?.cancel();
+    }
+    if (before.recordingId === recordingId && before.seekCount === seekCount && !reducedMotion &&
+        playing && active && index === before.index + 1 && positionMs > before.positionMs &&
+        positionMs - before.positionMs < 120 && !isReading && simultaneous.length === 1) {
+      slide.current = stack.current?.animate([{ transform: "translateY(.55rem)" }, { transform: "translateY(0)" }],
+        { duration: 210, easing: "cubic-bezier(.2,.8,.2,1)" });
+    }
+  }, [active, index, isReading, playing, positionMs, recordingId, reducedMotion, seekCount, simultaneous.length]);
+  useLyricFit(line, text, density, `${fullscreen}:${readingFont}:${lyrics.kind}`);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: An incoming cue resets the reading area's scroll position.
   useEffect(() => {
@@ -139,12 +151,12 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, recipe, fon
   }
 
   const phrase = <p ref={line} className={density === "dense" ? "lyric-active lyric-dense" : "lyric-active"}
-    style={style} dir="auto" lang={lyricLanguage(text, active?.language)} data-cue-kind={active?.kind} data-chorus={chorus ? true : undefined}>
-    {active ? cueText(active, activeWord) : text}
+    dir="auto" lang={lyricLanguage(text, active?.language)} data-title={!active || undefined} data-cue-kind={active?.kind}>
+    {active ? cueText(active, positionMs, activeWord, reducedMotion) : text}
   </p>;
   const timed = lyrics.kind === "timed";
 
-  return <div className="lyric-stage" data-lyric-font={readingFont ? "reading" : undefined}
+  return <div ref={stack} className="lyric-stage" data-timed={timed || undefined} data-lyric-font={readingFont ? "reading" : undefined}
     data-parallel={simultaneous.length > 1 ? true : undefined}>
     {timed && simultaneous.length < 2 && <p className="lyric-nearby" dir="auto" lang={lyricLanguage(previousText, previous?.language)} aria-hidden="true">
       {previousText}
@@ -162,7 +174,7 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, recipe, fon
     </div>}
     {simultaneous.length > 1 && <div className="lyric-parallel" aria-hidden="true">
       {simultaneous.slice(1).map(({ cue }) => <p key={cue.id} dir="auto" lang={lyricLanguage(lineText(cue), cue.language)}>
-        {cueText(cue, activeWordIndex(cue, positionMs))}
+        {cueText(cue, positionMs, activeWordIndex(cue, positionMs), reducedMotion)}
       </p>)}
     </div>}
     {timed && simultaneous.length < 2 && <p className="lyric-nearby" dir="auto" lang={lyricLanguage(nextText, next?.language)} aria-hidden="true">

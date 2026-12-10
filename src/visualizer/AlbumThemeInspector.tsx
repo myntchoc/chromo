@@ -49,11 +49,11 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
     : demo ? coverTheme === "afterimage" && original ? "The cover’s angles suggest a bold sans."
       : original ? coverTheme === "blue-hour" ? "The cover uses this italic typeface." : "The cover uses this serif typeface."
       : "Display type and palette are assigned to this demo album."
-    : typeface?.kind === "match" ? `${font.name} is a visual match for the cover lettering.`
+    : typeface?.kind === "match" ? `${font.name} is a close visual approximation of the cover lettering.`
     : typeface?.kind === "style" ? `The cover lettering suggests a ${typeface.style} style. Using ${font.name}.`
-    : scan?.kind === "found" ? `No close font match. Using ${font.name} based on the artwork.`
+    : scan?.kind === "found" ? `No close font match. Using ${font.name} as a neutral title face.`
     : artwork ? artwork.embedded ? "The palette comes from the cover embedded in this audio file."
-      : "The palette comes from your artwork. The display typeface follows the cover’s lettering or composition."
+      : "The palette comes from your artwork. The title uses a neutral typeface when cover lettering is unclear."
     : unavailable ? "The artwork could not be read. This recording uses the default palette."
     : reading ? "Checking the recording for album artwork…" : "This local recording uses the default palette.";
 

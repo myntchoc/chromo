@@ -32,8 +32,6 @@ describe("artwork composition", () => {
     const open = coverComposition(focal, size);
     const centered = coverTreatment({ ...open, focusX: .5 });
     const directional = coverTreatment({ ...open, focusX: .65, accentLight: "rgb(220 110 75)" });
-    expect(centered.font).toBe("serif");
-    expect(directional.font).toBe("sans");
     expect(directional.alignment).toBe("end");
     expect(directional.lightStrength).toBeGreaterThan(centered.lightStrength);
   });
@@ -47,6 +45,6 @@ describe("artwork composition", () => {
 
   it("uses restrained framing for an unstructured cover", () => {
     const blank = coverComposition(cover(() => 42), size);
-    expect(coverTreatment(blank)).toMatchObject({ coverWidth: 228, lightX: 50, lightY: 50, font: undefined });
+    expect(coverTreatment(blank)).toMatchObject({ coverWidth: 228, lightX: 50, lightY: 50 });
   });
 });

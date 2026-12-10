@@ -9,7 +9,7 @@ import "@fontsource/noto-sans-arabic/400.css";
 import type { Preferences } from "../../shared/contracts";
 import { Cover, ExpandIcon, FullscreenMotif, hasPlaybackMascot, mascotDesktop, PlaybackMascot } from "./Artwork";
 import { AlbumThemeInspector } from "./AlbumThemeInspector";
-import { type AlbumFont, albumFonts, albumFontSample } from "./album-fonts";
+import { type AlbumFont, albumFonts, recipeFonts, albumFontSample } from "./album-fonts";
 import { audioMeter, restingBands } from "./audio-bands";
 import { albumLabels, demoAudio, demoDuration } from "./demo";
 import { embeddedLyricCandidate } from "./embedded-lyrics";
@@ -60,7 +60,7 @@ function useAlbumLayout(layout: AlbumLayout, lyrics: Lyrics, position: number, s
   useLayoutEffect(() => {
     const previous = previousPosition.current;
     previousPosition.current = position;
-    if (!ready || shown === layout || lyrics.kind === "plain" || !atLyricBoundary(lyrics, previous, position)) return;
+    if (!ready || shown === layout || (lyrics.kind === "timed" && !atLyricBoundary(lyrics, previous, position))) return;
     setShown(layout);
   }, [layout, lyrics, position, ready, shown]);
   return shown;
@@ -216,8 +216,9 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   const { artwork, typeface } = local;
   const automaticRecipe = artwork?.profile.recipe ?? track.theme;
   const recipe = options.theme ?? automaticRecipe;
-  const fontId = (options.theme ? undefined : typeface?.font) ?? artworkFont(artwork, recipe, options.theme);
-  const sample = useMemo(() => albumFontSample(track.title, readingFont ? noLyrics : lyrics), [lyrics, readingFont, track.title]);
+  const fontId = track.kind === "demo" ? recipeFonts[recipe]
+    : (options.theme ? undefined : typeface?.font) ?? artworkFont(artwork, recipe, options.theme);
+  const sample = useMemo(() => albumFontSample(track.title, noLyrics), [track.title]);
   const layout = useMemo<AlbumLayout>(() => ({ font: fontId, recipe, treatment: artwork?.treatment }),
     [artwork?.treatment, fontId, recipe]);
   const activeLayout = useAlbumLayout(layout, displayLyrics, positionMs, sample);
@@ -226,8 +227,9 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   const light = artwork?.treatment;
   const palette = options.theme ? undefined : artwork?.profile.palette;
   const contrast = preferences.highContrast || systemContrast;
-  const lighting = (!options.theme && light?.accentLight) || palette?.border || demoLight[recipe];
-  const colors = useMemo(() => listeningColors(recipe, palette, lighting), [recipe, palette, lighting]);
+  const profile = options.theme ? undefined : artwork?.profile;
+  const lighting = profile?.accentLight ?? profile?.dominant ?? demoLight[recipe];
+  const colors = useMemo(() => listeningColors(recipe, palette, lighting, profile?.dominant), [recipe, palette, lighting, profile?.dominant]);
   const angular = recipe === "afterimage" || (!options.theme && Boolean(treatment?.accentLight) && treatment?.alignment === "end");
   const titleFont = needsReadingFontForText(track.title) ? albumFonts.sans : font;
   useLayoutEffect(() => {
@@ -235,12 +237,13 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
     if (!shell) return;
     shell.toggleAttribute("data-instant-album", reducedMotion || contrast);
     shell.toggleAttribute("data-listening-contrast", contrast);
+    shell.toggleAttribute("data-listening-local-accent", Boolean(profile?.accentLight));
     shell.toggleAttribute("data-listening-angular", Boolean(angular));
     for (const [role, value] of Object.entries(colors)) shell.style.setProperty(`--listen-${role}`, value);
     shell.style.setProperty("--listen-title", titleFont.family);
     shell.style.setProperty("--listen-title-style", titleFont.style);
     shell.style.setProperty("--album-light", lighting);
-  }, [angular, colors, contrast, lighting, reducedMotion, titleFont]);
+  }, [angular, colors, contrast, lighting, profile?.accentLight, reducedMotion, titleFont]);
 
   const stageStyle: CSSProperties & Record<`--${string}`, string> = {
     "--display": font.family, "--display-style": font.style,
@@ -258,6 +261,7 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
       "--cover-light-strength": `${light.lightStrength}%`,
     }),
   };
+  const chorusCue = track.kind === "demo" ? track.chorusCueSeconds : undefined;
   const cover = (artwork || track.kind === "demo") &&
     <Cover theme={track.theme} preview={artwork?.preview} aspectRatio={treatment && artwork?.aspectRatio} />;
   const stageCover = cover || <span className="demo-cover demo-cover-placeholder" aria-hidden="true" />;
@@ -269,7 +273,6 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
     {" · submitted by "}
     <a href={`https://unison.betterlyrics.org/curator/${unisonCredit.keyId}`}>{unisonCredit.displayName}</a>
   </> : selected?.provider === "lrclib" && <a href="https://lrclib.net/">Lyrics from LRCLIB</a>;
-  const chorusCue = track.kind === "demo" ? track.chorusCueSeconds : undefined;
 
   useEffect(() => {
     const contrast = window.matchMedia("(prefers-contrast: more)");
@@ -466,9 +469,9 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
             <span>{album}</span>
             <span className="demo-badge">{tierLabels[tier]}</span>
           </header>
-          <LyricStage lyrics={displayLyrics} positionMs={positionMs} title={track.title} recordingId={track.id} recipe={activeLayout.recipe} font={activeLayout.font}
+          <LyricStage lyrics={displayLyrics} positionMs={positionMs} title={track.title} recordingId={track.id} playing={playing} seekCount={seekCount}
             fullscreen={fullscreen.active} reducedMotion={reducedMotion} readingFont={readingFont}
-            chorusCueMs={chorusCue === undefined ? undefined : chorusCue * 1000} empty={empty} />
+            empty={empty} />
           <footer>
             {tier === "none" ? <button className="demo-import-from-stage" type="button" disabled={duration <= 0}
               onClick={(event) => openSources(event.currentTarget, true)}>Import lyrics</button> : credit || selected?.label}

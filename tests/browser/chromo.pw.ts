@@ -98,6 +98,7 @@ test("keyboard focus survives a change from a long lyric to a short lyric", asyn
 });
 
 test("imported TTML preserves word and line timing with implicit paragraph starts", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/player");
   expect(await page.evaluate(() => [...document.fonts].some((font) => font.family.includes("Noto Sans JP")))).toBe(false);
   await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
@@ -125,9 +126,12 @@ test("imported TTML preserves word and line timing with implicit paragraph start
   const word = page.locator('.lyric-active [data-active="true"]');
   await seek(4.2);
   await expect(word).toHaveText("bay!”");
+  await expect(page.locator(".lyric-active [data-sung]")).toHaveText("“Quiet,");
+  await expect(word).toHaveAttribute("style", /--word-progress:/);
   await expect(page.locator(".lyric-parallel")).toHaveCount(0);
   await seek(3.2);
   await expect(word).toHaveText("“Quiet,");
+  await expect(page.locator(".lyric-active [data-sung]")).toHaveCount(0);
   await expect(page.locator(".lyric-parallel")).toHaveText("Soft echo");
   await seek(5.2);
   await expect(page.locator(".lyric-active")).toHaveText("Porch Light");
@@ -936,7 +940,7 @@ test("the cover reader uses a confident lettering style and retains the palette 
     { face: "66px Arial, sans-serif", lettering: "STILL WATER", height: 512, baseline: 292,
       result: "The cover lettering suggests a sans serif style. Using DM Sans.", style: "normal" },
     { face: "66px Courier New, monospace", lettering: "FIELD NOTES", height: 512, baseline: 292,
-      result: "No close font match. Using Instrument Serif based on the artwork.", style: "normal" },
+      result: "No close font match. Using DM Sans as a neutral title face.", style: "normal" },
   ];
   const audio = Buffer.from(await demoAudio(50).arrayBuffer());
   for (const { face, lettering, height, baseline, result, style } of examples) {

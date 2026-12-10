@@ -78,7 +78,7 @@ test("a prepared recording updates its cover and type while only the backdrop bl
   await expect(page.getByRole("heading", { name: "Night Recording" })).toBeFocused();
   await expect(sleeve(page)).toHaveAttribute("data-theme", "blue-hour");
   await expect(sleeve(page).locator(".demo-now-playing img")).toHaveJSProperty("complete", true);
-  await expect.poll(() => sleeve(page).evaluate((element) => getComputedStyle(element).getPropertyValue("--display-style"))).toBe("italic");
+  await expect.poll(() => sleeve(page).evaluate((element) => getComputedStyle(element).getPropertyValue("--display-style"))).toBe("normal");
   expect(await page.evaluate(() => history.length)).toBe(historyLength);
 
   await page.getByRole("button", { name: "Lyrics source", exact: true }).click();

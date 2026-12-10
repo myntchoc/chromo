@@ -147,10 +147,11 @@ export function soundingLineIndex(lines: readonly LyricLine[], positionMs: numbe
   return line && positionMs < (line.endMs ?? Infinity) ? index : -1;
 }
 
+export function wordEndMs(line: Extract<LyricLine, { kind: "words" }>, index: number): number {
+  return Math.min(line.words[index]?.endMs ?? Infinity, line.words[index + 1]?.startMs ?? Infinity, line.endMs ?? Infinity);
+}
+
 export function activeWordIndex(line: LyricLine, positionMs: number): number {
   if (line.kind === "line") return -1;
-  return line.words.findIndex((word, index) =>
-    word.startMs <= positionMs && positionMs < Math.min(
-      word.endMs ?? Infinity, line.words[index + 1]?.startMs ?? Infinity, line.endMs ?? Infinity,
-    ));
+  return line.words.findIndex((word, index) => word.startMs <= positionMs && positionMs < wordEndMs(line, index));
 }

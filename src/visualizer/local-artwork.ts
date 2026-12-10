@@ -22,7 +22,7 @@ type Artwork = {
 type ArtworkLoad = { file: File; snapshot?: Artwork | null; coverReady: Promise<void>; letteringReady: Promise<void> };
 
 export function artworkFont(artwork: Artwork | undefined, recipe: ThemeRecipe, override?: ThemeRecipe): AlbumFont {
-  return (override ? undefined : artwork?.typeface?.font ?? artwork?.treatment.font) ?? recipeFonts[recipe];
+  return override ? recipeFonts[recipe] : artwork?.typeface?.font ?? "sans";
 }
 
 const sameArtwork = (first: Artwork, second: Artwork) =>
@@ -39,14 +39,14 @@ async function sampleArtwork(file: File, size = previewSize, known = () => true)
     if (!known()) return;
     painter.drawImage(bitmap, 0, 0, sampleSize, sampleSize);
     const pixels = painter.getImageData(0, 0, sampleSize, sampleSize).data;
-    const profile = artworkProfile(pixels);
     const composition = coverComposition(pixels, sampleSize);
     const signature = coverSignature(pixels, sampleSize);
-    if (!profile) return;
-    const scale = size / Math.max(bitmap.width, bitmap.height);
+    const scale = Math.min(1, size / Math.max(bitmap.width, bitmap.height));
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     painter.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const profile = artworkProfile(painter.getImageData(0, 0, canvas.width, canvas.height).data);
+    if (!profile) return;
     return { profile, composition, signature, aspectRatio: bitmap.width / bitmap.height, canvas, painter };
   } finally {
     bitmap.close();

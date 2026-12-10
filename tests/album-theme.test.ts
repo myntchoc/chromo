@@ -42,6 +42,21 @@ describe("artwork themes", () => {
     assertListeningContrast(listeningColors(recipe, undefined, "#978570"));
   });
 
+  it("keeps a black cover neutral and retains a small chromatic accent", () => {
+    const pixels = new Uint8ClampedArray(2000 * 4);
+    for (let pixel = 0; pixel < pixels.length; pixel += 4) pixels[pixel + 3] = 255;
+    pixels.set([255, 50, 0, 255, 255, 50, 0, 255], 0);
+    const result = artworkProfile(pixels);
+    expect(result?.dominant).toBe("#000000");
+    expect(result?.accentLight).toBe("#ff3200");
+    expect(result?.palette.accent).toMatch(/^#([a-f0-9]{2})\1\1$/);
+    if (!result?.accentLight) throw new Error("Expected a cover accent");
+    const colors = listeningColors(result.recipe, result.palette, result.accentLight, result.dominant);
+    expect(colors.page).toMatch(/^#([a-f0-9]{2})\1\1$/);
+    expect(colors.accent).not.toMatch(/^#([a-f0-9]{2})\1\1$/);
+    assertListeningContrast(colors);
+  });
+
   it("falls back when the artwork is fully transparent", () => {
     expect(artworkProfile(new Uint8ClampedArray([255, 255, 255, 0]))).toBeUndefined();
   });

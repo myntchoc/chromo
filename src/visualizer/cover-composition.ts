@@ -1,5 +1,3 @@
-import type { AlbumFont } from "./album-fonts";
-
 export type CoverComposition = ReturnType<typeof coverComposition>;
 
 export function coverComposition(pixels: Uint8ClampedArray, width: number) {
@@ -65,10 +63,7 @@ export function coverTreatment({ accentLight, contrast, density, focusX, focusY 
   const open = clamp(1 - density / .32, 0, 1) * clamp((contrast - .20) / .48, 0, 1);
   const stillness = clamp(density / .28, 0, 1);
   const alignment = open < .30 ? "start" : focusX < .45 ? "start" : focusX > .55 ? "end" : "center";
-  const font: AlbumFont | undefined = density > .26 || (open > .55 && alignment !== "center")
-    ? "sans" : open > .43 ? "serif" : undefined;
   return {
-    font,
     coverWidth: Math.round(228 + 136 * open),
     railShare: Math.round(26 + 11 * open),
     portraitWidth: Math.round(64 + 88 * open),

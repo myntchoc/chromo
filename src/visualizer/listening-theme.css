@@ -22,6 +22,8 @@
   --control-line: 2px;
 }
 
+.chromo-demo[data-listening][data-listening-local-accent] { --listen-wash: 0%; }
+
 @media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
   .chromo-demo[data-listening]:not([data-instant-album]) {
     transition: --album-light 420ms cubic-bezier(.2, .8, .2, 1);

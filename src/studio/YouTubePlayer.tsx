@@ -1,8 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Preferences } from "../../shared/contracts";
 import { lrclibLookupResponse, type LyricLookupRequest } from "../../shared/lyric-lookup";
-import { activeLineIndex, lineText, lyricDisplayEnd, type Lyrics, vocalLinesByLane } from "../../shared/lyric-timeline";
+import { type Lyrics, lyricsTier, lyricsWithDisplayEnds } from "../../shared/lyric-timeline";
 import { readSessionToken } from "../session-token";
+import { LyricStage } from "../visualizer/LyricStage";
+import { LyricTranscript } from "../visualizer/LyricTranscript";
+import { needsReadingFont } from "../visualizer/lyric-layout";
 import { useLyricAccess } from "../visualizer/remote-lyrics";
+import { tierLabels } from "../visualizer/SourcePanel";
+import { maxTimingOffsetMs } from "../visualizer/source-options";
 
 type YouTubeClock = { getCurrentTime(): number; getPlayerState(): number; destroy(): void };
 type YouTubeAPI = {
@@ -50,11 +56,22 @@ function loadPlayerApi() {
 
 export type YouTubePlayback = { id: string; title: string; sourceUrl: string; recording?: LyricLookupRequest };
 type TimedLyrics = Extract<Lyrics, { kind: "timed" }>;
+const noLyrics: Lyrics = { kind: "none" };
 
-export function YouTubePlayer({ playback, getToken, offsetMs }: {
-  playback: YouTubePlayback; getToken?: () => Promise<string | null>; offsetMs: number;
+function systemAccessibility() {
+  return {
+    reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    highContrast: window.matchMedia("(prefers-contrast: more)").matches,
+  };
+}
+
+export function YouTubePlayer({ playback, getToken, preferences }: {
+  playback: YouTubePlayback; getToken?: () => Promise<string | null>; preferences: Preferences;
 }) {
-  const { id, title, recording } = playback;
+  const { id, title, recording, sourceUrl } = playback;
+  const [offsetOverride, setOffsetOverride] = useState<number>();
+  const offsetMs = offsetOverride ?? preferences.manualLyricOffsetMs;
+  const [system, setSystem] = useState(systemAccessibility);
   const host = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [lyrics, setLyrics] = useState<TimedLyrics>();
@@ -66,6 +83,23 @@ export function YouTubePlayer({ playback, getToken, offsetMs }: {
   const apiEnabled = Boolean(recording && getToken);
   const access = useLyricAccess(recording ? getToken : undefined, "youtube");
   const canLookUp = typeof access === "object" && access.lrclib;
+  const durationMs = recording?.durationMs;
+  const timedStage = useMemo(() => lyrics && durationMs !== undefined ? lyricsWithDisplayEnds(lyrics, durationMs) : lyrics,
+    [lyrics, durationMs]);
+  const readingFont = useMemo(() => preferences.preferReadingFont || needsReadingFont(lyrics ?? noLyrics, title),
+    [lyrics, preferences.preferReadingFont, title]);
+
+  useEffect(() => {
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const contrast = window.matchMedia("(prefers-contrast: more)");
+    const update = () => setSystem(systemAccessibility());
+    motion.addEventListener("change", update);
+    contrast.addEventListener("change", update);
+    return () => {
+      motion.removeEventListener("change", update);
+      contrast.removeEventListener("change", update);
+    };
+  }, []);
 
   useEffect(() => {
     const iframe = document.createElement("iframe");
@@ -98,12 +132,12 @@ export function YouTubePlayer({ playback, getToken, offsetMs }: {
     let ready = false;
     let playerErrored = false;
     let connecting = false;
-    let interval: number | undefined;
+    let animation: number | undefined;
     let deadline: number | undefined;
 
     function stopSampling() {
       window.clearTimeout(deadline);
-      window.clearInterval(interval);
+      window.cancelAnimationFrame(animation ?? 0);
       connecting = false;
     }
 
@@ -129,13 +163,18 @@ export function YouTubePlayer({ playback, getToken, offsetMs }: {
       setPosition(seconds * 1000);
     }
 
+    function tick() {
+      sample();
+      animation = window.requestAnimationFrame(tick);
+    }
+
     function connect() {
       if (disposed || connecting) return;
       connecting = true;
       setTimingUnavailable(false);
       setFeedback("Connecting lyrics to playback…");
       deadline = window.setTimeout(failed, 12_000);
-      interval = window.setInterval(sample, 100);
+      animation = window.requestAnimationFrame(tick);
       if (clock) {
         sample();
         return;
@@ -201,24 +240,49 @@ export function YouTubePlayer({ playback, getToken, offsetMs }: {
     }
   }
 
-  const elapsed = position === undefined ? undefined : position + offsetMs;
-  return <>
-    <div ref={host} />
-    {canLookUp && !lyrics && <div className="studio-actions">
-      <button type="button" onClick={() => { void findLyrics(); }} disabled={feedback === "Looking up lyrics…"}>Look up synced lyrics</button>
-      <small>Shares the track title, artist, album, and duration with LRCLIB.</small>
-    </div>}
-    {feedback && <p role="status">{feedback}</p>}
-    {timingUnavailable && <button type="button" onClick={() => retryTiming.current?.()}>Retry lyric sync</button>}
-    {lyrics && elapsed !== undefined && recording && <section className="studio-youtube-lyrics" aria-label="Synced lyrics">
-      <div className="studio-youtube-current">
-        {vocalLinesByLane(lyrics.lines).map((lines) => {
-          const line = lines[activeLineIndex(lines, elapsed)];
-          return line && elapsed < lyricDisplayEnd(lines, line, recording.durationMs) ?
-            <p key={line.id} aria-current="true" dir="auto">{lineText(line)}</p> : null;
-        })}
+  const synced = timedStage && position !== undefined;
+  return <div className="studio-youtube-layout">
+    <div className="studio-youtube-video" ref={host} />
+    <div className="studio-youtube-details">
+      {(canLookUp || lyrics) && <section className="studio-youtube-lyrics" aria-label={synced ? "Synced lyrics" : "Lyrics"}
+        data-theme="blue-hour" data-high-contrast={preferences.highContrast || system.highContrast || undefined}>
+        <div className="demo-lyric-column">
+          <header className="demo-stage-heading">
+            <span dir="auto">{recording?.album}</span>
+            <span className="demo-badge">{synced ? tierLabels[lyricsTier(timedStage)] : "Lyrics"}</span>
+          </header>
+          <LyricStage lyrics={synced ? timedStage : noLyrics} positionMs={(position ?? 0) + offsetMs}
+            title={title} recordingId={id} recipe="blue-hour" font="serif-italic" fullscreen={false}
+            reducedMotion={preferences.reducedMotion || system.reducedMotion} readingFont={readingFont}
+            empty={{ artist: recording?.artist }} />
+          <footer>
+            {canLookUp && !lyrics && <div className="studio-actions">
+              <button type="button" onClick={() => { void findLyrics(); }} disabled={feedback === "Looking up lyrics…"}>Look up synced lyrics</button>
+              <small>Shares the track title, artist, album, and duration with LRCLIB.</small>
+            </div>}
+            {feedback && <p role="status">{feedback}</p>}
+            {timingUnavailable && <button type="button" onClick={() => retryTiming.current?.()}>Retry lyric sync</button>}
+            {lyrics && <a href="https://lrclib.net/">Lyrics from LRCLIB</a>}
+          </footer>
+        </div>
+      </section>}
+      {lyrics && <>
+        <div className="studio-youtube-offset">
+          <label htmlFor="youtube-lyric-offset">Track timing offset</label>
+          <output htmlFor="youtube-lyric-offset">{offsetMs > 0 ? "+" : ""}{offsetMs} ms</output>
+          <input id="youtube-lyric-offset" type="range" min={-maxTimingOffsetMs} max={maxTimingOffsetMs}
+            step={1} value={offsetMs} aria-valuetext={`${offsetMs} milliseconds`} aria-describedby="youtube-lyric-offset-help"
+            onChange={(event) => setOffsetOverride(event.currentTarget.valueAsNumber)} />
+          <small id="youtube-lyric-offset-help">Positive values show lyrics earlier. Applies while this player is open.</small>
+          <button type="button" disabled={offsetOverride === undefined} onClick={() => setOffsetOverride(undefined)}>Reset offset</button>
+        </div>
+        <LyricTranscript lyrics={lyrics} readingFont={preferences.preferReadingFont} />
+      </>}
+      <div className="studio-actions">
+        <a href={sourceUrl} target="_blank" rel="noreferrer">Open on YouTube (new tab)</a>
+        <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube terms</a>
+        <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google privacy policy</a>
       </div>
-      <a href="https://lrclib.net/">Lyrics from LRCLIB</a>
-    </section>}
-  </>;
+    </div>
+  </div>;
 }

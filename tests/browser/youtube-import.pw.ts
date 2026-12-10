@@ -73,7 +73,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
 });
 
 
-test("public YouTube Music lyrics follow drop dead through playback and a backwards seek", async ({ page, context }) => {
+test("the shared lyric stage follows drop dead and keeps the native player visible", async ({ page, context }) => {
   const origin = "http://127.0.0.1:4188";
   const playlistId = "OLAK5uy_kR0kJaYefJVo2FW9_EEqdAexfYuwiWw4A";
   const album = "you seem pretty sad for a girl so in love";
@@ -138,7 +138,9 @@ test("public YouTube Music lyrics follow drop dead through playback and a backwa
       lookups += 1;
       return route.fulfill({ json: { kind: "match", id: 1, lyrics: { kind: "timed", lines: [
         { kind: "line", id: "earlier", startMs: 1500, text: "Earlier test cue" },
-        { kind: "line", id: "later", startMs: 4000, text: "Later test cue" },
+        { kind: "words", id: "later", startMs: 4000, words: [
+          { startMs: 4000, text: "Later " }, { startMs: 4800, text: "test cue" },
+        ] },
       ] } } });
     }
     return route.continue();
@@ -162,7 +164,10 @@ test("public YouTube Music lyrics follow drop dead through playback and a backwa
   await page.getByRole("button", { name: "Look up synced lyrics" }).click();
 
   const lyrics = page.getByRole("region", { name: "Synced lyrics" });
-  const current = lyrics.locator("[aria-current=true]");
+  const current = lyrics.locator(".lyric-active");
+  const iframe = page.locator('iframe[title="drop dead"]');
+  const transcript = page.getByText("Read lyrics", { exact: true });
+  const offset = page.getByRole("slider", { name: "Track timing offset" });
   const movePlayer = (seconds: number) => page.evaluate((time) => {
     window.dispatchEvent(new CustomEvent("fixture-video-time", { detail: time }));
   }, seconds);
@@ -171,16 +176,30 @@ test("public YouTube Music lyrics follow drop dead through playback and a backwa
   const originalEmbeds = embeds;
   await retry.click();
   await expect(lyrics).toBeVisible();
-  await expect(current).toHaveCount(0);
+  await expect(current).toHaveText("drop dead");
+  await expect(iframe).toBeInViewport({ ratio: 1 });
   await movePlayer(2);
   await expect(current).toHaveText("Earlier test cue");
+  await expect(current).toBeInViewport({ ratio: 0.5 });
+  await expect(lyrics.locator(".lyric-nearby").last()).toHaveText("Later test cue");
   await movePlayer(5);
   await expect(current).toHaveText("Later test cue");
+  await expect(current.locator("[data-active=true]")).toHaveText("test cue");
   await movePlayer(2);
   await expect(current).toHaveText("Earlier test cue");
+  await offset.focus();
+  await offset.press("End");
+  await expect(offset).toHaveAttribute("aria-valuetext", "30000 milliseconds");
+  await expect(current).toHaveText("Later test cue");
+  await page.getByRole("button", { name: "Reset offset" }).click();
+  await expect(current).toHaveText("Earlier test cue");
+  await transcript.click();
+  await expect(page.locator(".demo-transcript").getByText("Later test cue")).toBeVisible();
+  await expect(iframe).toBeInViewport({ ratio: 1 });
   await page.evaluate(() => window.dispatchEvent(new Event("fixture-clock-error")));
   await expect(retry).toBeVisible();
   await expect(lyrics).toHaveCount(0);
+  await expect(page.locator(".demo-transcript").getByText("Later test cue")).toBeVisible();
   await retry.click();
   await movePlayer(5);
   await expect(current).toHaveText("Later test cue");

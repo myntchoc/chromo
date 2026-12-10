@@ -195,27 +195,73 @@
 .demo-sheet.studio-youtube-player {
   inset: 0;
   margin: auto;
-  width: min(44rem, 100% - 1rem);
+  width: min(70rem, 100% - 1rem);
+  padding: clamp(.65rem, 2.5vw, 1.2rem);
   overscroll-behavior: contain;
 }
+.studio-youtube-player[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
 .studio-youtube-player::backdrop { overflow: hidden; overscroll-behavior: contain; }
-.studio-youtube-player iframe {
+.studio-youtube-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  min-block-size: 0;
+}
+.studio-youtube-video iframe {
   display: block;
   width: 100%;
   min-height: 200px;
+  max-height: max(200px, 55dvh);
   aspect-ratio: 16 / 9;
-  margin-block-start: 1rem;
   border: 0;
   background: #000;
 }
-.studio-youtube-lyrics { margin-block: 1rem; }
-.studio-youtube-current {
-  min-block-size: 3.5rem;
-  font-size: clamp(1.15rem, 3vw, 1.7rem);
-  font-weight: 650;
-  overflow-wrap: anywhere;
+.studio-youtube-details {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  min-block-size: 0;
+  min-inline-size: 0;
 }
-.studio-youtube-current p { margin-block: .25rem; }
+.studio-youtube-lyrics {
+  --display: "Instrument Serif", Georgia, serif;
+  --display-style: italic;
+  color: var(--ink);
+  background: var(--sleeve);
+}
+.studio-youtube-lyrics .demo-lyric-column {
+  border: 0;
+  padding: clamp(.85rem, 2.25vw, 1.5rem);
+}
+.studio-youtube-lyrics .demo-stage-heading { overflow-wrap: anywhere; }
+.studio-youtube-lyrics .demo-badge { flex-shrink: 0; }
+.studio-youtube-lyrics .lyric-stage { min-height: 12rem; gap: .6rem; padding-block: 1rem; }
+.studio-youtube-lyrics .lyric-active { --lyric-size: clamp(2.15rem, 4vw, 4.5rem); }
+.studio-youtube-lyrics .lyric-dense { --lyric-size: clamp(1.85rem, 3vw, 3rem); }
+.studio-youtube-lyrics :is(a, small, p[role="status"]) { color: inherit; }
+.studio-youtube-details .demo-transcript { margin-inline: 0; }
+.studio-youtube-offset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .4rem;
+  margin-block-start: .75rem;
+}
+.studio-youtube-offset input { grid-column: 1 / -1; width: 100%; min-height: 2rem; margin: 0; }
+
+@media (max-width: 44rem) {
+  .studio-youtube-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .studio-youtube-video iframe { max-height: max(200px, 35dvh); }
+}
+@media (max-height: 30rem) and (max-width: 44rem) {
+  .studio-youtube-player[open] { overflow: auto; }
+  .studio-youtube-layout { min-block-size: auto; }
+}
+
 .studio-local-recordings { margin-block: 1.5rem; }
 .studio-local-recordings header { justify-content: space-between; align-items: center; }
 .studio-local-recordings .studio-playlist-row { grid-template-columns: minmax(0, 1fr) auto; }

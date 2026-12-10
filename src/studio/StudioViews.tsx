@@ -944,15 +944,7 @@ export function PlaylistLibrary({
         <h2 id="studio-youtube-heading">YouTube player</h2>
         <button type="button" onClick={() => youtubePlayer.current?.close()}>Close</button>
       </header>
-      {youtubePlayback && <>
-        <YouTubePlayer key={youtubePlayback.id} playback={youtubePlayback} getToken={getToken}
-          offsetMs={preferences.manualLyricOffsetMs} />
-        <div className="studio-actions">
-          <a href={youtubePlayback.sourceUrl} target="_blank" rel="noreferrer">Open on YouTube (new tab)</a>
-          <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube terms</a>
-          <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google privacy policy</a>
-        </div>
-      </>}
+      {youtubePlayback && <YouTubePlayer key={youtubePlayback.id} playback={youtubePlayback} getToken={getToken} preferences={preferences} />}
     </dialog>
   </main>;
 }

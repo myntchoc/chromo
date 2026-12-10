@@ -14,6 +14,7 @@ from recognize import DetectedLine, approved_artwork, detect_lines, ocr_line, pa
 class RecognitionTest(unittest.TestCase):
     def test_faint_title_on_gradient_has_original_bounds(self):
         from PIL import ImageDraw, ImageFont
+        from recognize import observed_mask
 
         image = Image.new("L", (640, 420))
         image.putdata([int(86 + .16 * x + .06 * y) for y in range(420) for x in range(640)])
@@ -23,9 +24,12 @@ class RecognitionTest(unittest.TestCase):
         blank = image.convert("RGB")
         image.paste(image.point(lambda value: value + 4), mask=mask)
         source = image.convert("RGB")
+        original_pixels = source.tobytes()
         lines = detect_lines(source, "eng", title, "Fixture Artist")
         [recovery] = [line for line in lines if getattr(line, "association", None) == "contrast-recovery"]
         self.assertIs(recovery.normalized, source)
+        self.assertEqual(recovery.normalized.tobytes(), original_pixels)
+        self.assertIsNone(observed_mask(recovery.normalized, recovery.rect))
         self.assertEqual(recovery.text, title)
         self.assertEqual(recovery.orientation, 0)
         self.assertGreaterEqual(recovery.confidence, .90)

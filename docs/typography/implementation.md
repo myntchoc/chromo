@@ -26,7 +26,7 @@ rights-cleared font specimens and original synthetic covers for recognition test
 | Phase | Status | Components and verification |
 | --- | --- | --- |
 | 1. Catalog and licensing | Complete with documented limitations | `typography/catalog.py`, starter source adapter, catalog publisher and delivery API. Ingested and published 21 pinned fonts to isolated PostgreSQL. Outer worker deployment and integration gates remain separate. |
-| 2. Detection and retrieval | Blocked | `typography/recognize.py` detects real title regions and rejects uncertain matches. V5 indexed retrieval was 15/15 on the original evaluation and 38/40 on fresh synthetic labels. V7 placed the source in the retrieval top five on 20/26 multilingual synthetic titles. V9 associated 4/17 printed titles in the 19-cover corpus and 0/6 in the held-out split. A larger corpus, independent typeface labels and generalization across scripts and stylization remain open. |
+| 2. Detection and retrieval | Blocked | `typography/recognize.py` detects real title regions and rejects uncertain matches. V5 indexed retrieval was 15/15 on the original evaluation and 38/40 on fresh synthetic labels. V7 placed the source in the retrieval top five on 20/26 multilingual synthetic titles. V10 associated 5/17 printed titles in the 19-cover corpus and 0/6 in the held-out split. A larger corpus, independent typeface labels and generalization across scripts and stylization remain open. |
 | 3. Reranking | Complete with documented limitations | Same-text overlap and nine or fewer variable-axis specimens per candidate. V5 controlled top-five after reranking was 15/15 on original labels and 39/40 on fresh labels. No broad independent evaluation of transforms, typography scripts, or variable axes. |
 | 4. Procedural typography | Blocked | `TypographyTitle.tsx`, `typography.css`, the existing palette and lyric stage produce procedural lighting, texture, sizing, alignment and motion effects. Synthetic screen captures are available. Discovery rights and human fidelity rubric remain open. |
 | 5. Profiles and jobs | Complete with documented limitations | Migrations `0005` and `0006`, Pages routes, isolated worker, alias and profile tests, deduplication and lease recovery. A local run persisted a resolved profile. Hosted migration, operating budgets and cache latency at load remain unmeasured. |
@@ -211,6 +211,42 @@ unassigned when two different artist/title splits fit the metadata.
 *What We Bring* was a development case. The six held-out titles remain
 unassociated. The evidence still does not support an independent estimate
 of typeface-identification accuracy.
+
+### V10 low-contrast title recognition
+
+A bounded OCR pass subtracts a blurred luminance background and amplifies
+the local contrast. It runs when the original OCR and deskew passes leave
+the title unresolved. The worker reserves up to four seconds within the
+existing OCR budget for this attempt. It accepts one exact metadata title
+reading at 0.90 confidence or higher. The coordinates stay in artwork space,
+and font ranking uses the original image and existing acceptance gates.
+
+On *Wobble*, V9 returned no OCR regions. The local V10 profile stored
+`WOBBLE` at 0.962 OCR confidence with 0.674 overlap against the annotated
+box. The original image produced 12 candidates. None qualified for a visual
+match, so the profile kept neutral fallback. This is a development case
+with no verified typeface label.
+
+In an additional controlled comparison, V9 recovered 0/6 faint titles and
+V10 recovered 4/6 across lighter and darker lettering on gradients. Three
+title-absent controls contained a smooth gradient, a repeated shape pattern,
+or an artist credit. Neither model associated a title on those controls.
+No faint-title fixture produced an accepted typeface.
+
+| Expanded corpus | V9 | V10 |
+| --- | ---: | ---: |
+| Title association across 19 covers | 4/17 | 5/17 |
+| Title association on six held-out artist groups | 0/6 | 0/6 |
+| Literal whole-title transcription | 3/17 | 4/17 |
+| Annotated boxes overlapping OCR | 11/23 | 12/23 |
+| False title association on an untitled cover | 0/2 | 0/2 |
+
+The sole new title association in the licensed corpus was *Wobble*. The
+original generated evaluation preserved 15/15 top-five recall for known
+fonts, 14/14 precision for accepted matches, 6/6 unknown-font rejections,
+and 3/3 blank-cover rejections. The seven controlled orientation and
+lettering cases passed their expected outcome checks within the revised
+retry budget.
 
 ## Player and shaping measurements
 

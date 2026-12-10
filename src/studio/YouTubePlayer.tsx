@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { lrclibLookupResponse, type LyricLookupRequest } from "../../shared/lyric-lookup";
 import { activeLineIndex, lineText, lyricDisplayEnd, type Lyrics, vocalLinesByLane } from "../../shared/lyric-timeline";
 import { readSessionToken } from "../session-token";
+import { useLyricAccess } from "../visualizer/remote-lyrics";
 
 type YouTubeClock = { getCurrentTime(): number; destroy(): void };
 type YouTubeAPI = {
@@ -60,12 +61,14 @@ export function YouTubePlayer({ playback, getToken, offsetMs }: {
   const [position, setPosition] = useState<number>();
   const [feedback, setFeedback] = useState("");
   const request = useRef<AbortController | null>(null);
-  const canLookUp = Boolean(recording && getToken);
+  const apiEnabled = Boolean(recording && getToken);
+  const access = useLyricAccess(recording ? getToken : undefined, "youtube");
+  const canLookUp = typeof access === "object" && access.lrclib;
 
   useEffect(() => {
     const iframe = document.createElement("iframe");
     const url = new URL(`https://www.youtube-nocookie.com/embed/${id}`);
-    if (canLookUp) {
+    if (apiEnabled) {
       url.searchParams.set("enablejsapi", "1");
       url.searchParams.set("origin", window.location.origin);
     }
@@ -81,7 +84,7 @@ export function YouTubePlayer({ playback, getToken, offsetMs }: {
       request.current?.abort();
       request.current = null;
     };
-  }, [id, title, canLookUp]);
+  }, [id, title, apiEnabled]);
 
   const hasLyrics = Boolean(lyrics);
   useEffect(() => {
@@ -127,7 +130,7 @@ export function YouTubePlayer({ playback, getToken, offsetMs }: {
   }, [hasLyrics]);
 
   async function findLyrics() {
-    if (!recording || !getToken || request.current) return;
+    if (!canLookUp || !recording || !getToken || request.current) return;
     const controller = new AbortController();
     request.current = controller;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(9000)]);
@@ -171,7 +174,7 @@ export function YouTubePlayer({ playback, getToken, offsetMs }: {
     <div ref={host} />
     {canLookUp && !lyrics && <div className="studio-actions">
       <button type="button" onClick={() => { void findLyrics(); }} disabled={feedback === "Looking up lyrics…"}>Look up synced lyrics</button>
-      <small>Shares the track title, artist, duration, and album when available with LRCLIB.</small>
+      <small>Shares the track title, artist, album, and duration with LRCLIB.</small>
     </div>}
     {feedback && <p role="status">{feedback}</p>}
     {lyrics && elapsed !== undefined && recording && <section className="studio-youtube-lyrics" aria-label="Synced lyrics">

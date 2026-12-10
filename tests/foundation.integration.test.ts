@@ -1108,15 +1108,25 @@ describe("opt-in lyric lookup endpoint", () => {
     const lookupLyrics = vi.fn<NonNullable<ApiServices["lookupLyrics"]>>().mockResolvedValue({ kind: "no_match" });
     const lookupUnison = vi.fn<NonNullable<ApiServices["lookupUnison"]>>();
     const deps = { ...services, lookupLyrics, lookupUnison };
-    const recording = { title: "drop dead", artist: "Olivia Rodrigo", durationMs: 225_000 };
-    function lookup(path: string, owner: string, config: Env) {
+    const recording = { title: "drop dead", artist: "Olivia Rodrigo",
+      album: "you seem pretty sad for a girl so in love", durationMs: 225_000 };
+    function capability(owner: string, config: Env) {
+      return handleApi(new Request(`${origin}/api/lyrics/capabilities?source=youtube`, {
+        headers: { authorization: `Bearer ${token(owner, { azp: origin })}` },
+      }), config, deps);
+    }
+    function lookup(path: string, owner: string, config: Env, input: object = recording) {
       return handleApi(new Request(origin + path, {
         method: "POST", headers: { authorization: `Bearer ${token(owner, { azp: origin })}`, "content-type": "application/json" },
-        body: JSON.stringify(recording),
+        body: JSON.stringify(input),
       }), config, deps);
     }
     const path = "/api/lyrics/lookup?source=youtube";
     const enabled = { ...bindings, ENABLE_PUBLIC_YOUTUBE_LYRIC_SYNC: "true" };
+    expect(await (await capability("user_alice", bindings)).json()).toEqual({ lrclib: false, unison: false });
+    expect(await (await capability("user_bob", enabled)).json()).toEqual({ lrclib: false, unison: false });
+    expect(await (await capability("user_alice", enabled)).json()).toEqual({ lrclib: true, unison: false });
+    expect((await lookup(path, "user_alice", enabled, { ...recording, album: undefined })).status).toBe(400);
     expect((await lookup(path, "user_alice", bindings)).status).toBe(503);
     expect((await lookup(path, "user_alice", { ...enabled, ENABLE_PUBLIC_YOUTUBE_IMPORT: undefined })).status).toBe(503);
     expect((await lookup(path, "user_bob", enabled)).status).toBe(403);

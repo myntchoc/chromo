@@ -1,6 +1,6 @@
 import { version } from "../package.json";
 import { preferencesPatch, type UserId } from "../shared/contracts";
-import { type LyricCapabilities, lyricLookupRequest, youtubeLyricLookupRequest, unisonLookupRequest } from "../shared/lyric-lookup";
+import { type LyricCapabilities, lyricLookupRequest, unisonLookupRequest } from "../shared/lyric-lookup";
 import { parsePlaylistLink, type PlaylistCapabilities, playlistImportRequest, playlistLimitHeader, playlistStatusHeader, spotifyAuthorizationRequest } from "../shared/playlists";
 import { saveSongOverrides } from "../shared/song-overrides";
 import { importApplePlaylist } from "./apple-playlists";
@@ -208,9 +208,10 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
     }
 
     if (path === "/api/lyrics/capabilities") {
+      const youtube = url.searchParams.get("source") === "youtube";
       return json({
-        lrclib: lyricLookupOwner(env, "lrclib") === owner,
-        unison: lyricLookupOwner(env, "unison") === owner,
+        lrclib: (youtube ? youtubeLyricLookupOwner(env) : lyricLookupOwner(env, "lrclib")) === owner,
+        unison: !youtube && lyricLookupOwner(env, "unison") === owner,
       } satisfies LyricCapabilities);
     }
 
@@ -235,7 +236,7 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
         if ("retryAfterSeconds" in result) headers.set("retry-after", String(result.retryAfterSeconds));
         return json(result, result.kind === "rate_limited" ? 429 : result.kind === "pending" ? 503 : result.kind === "timeout" ? 504 : 200);
       }
-      const query = (youtube ? youtubeLyricLookupRequest : lyricLookupRequest).safeParse(body);
+      const query = lyricLookupRequest.safeParse(body);
       if (!query.success) return error(400, "invalid_recording");
       const result = await (api.lookupLyrics ?? lookupLrclib)(query.data,
         AbortSignal.any([request.signal, AbortSignal.timeout(6000)]));

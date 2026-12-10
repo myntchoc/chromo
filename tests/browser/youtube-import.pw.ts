@@ -79,6 +79,7 @@ test("public YouTube Music lyrics follow drop dead through playback and a backwa
   const album = "you seem pretty sad for a girl so in love";
   const videoId = "y_KdWNd7O88";
   let lookups = 0;
+  let allowed = false;
 
   await context.route(/^https?:/, async (route) => {
     const url = new URL(route.request().url());
@@ -113,6 +114,10 @@ test("public YouTube Music lyrics follow drop dead through playback and a backwa
         availability: "listed", youtubeVideo: { embedAllowed: true },
       }],
     } } });
+    if (url.pathname === "/api/lyrics/capabilities") {
+      expect(url.searchParams.get("source")).toBe("youtube");
+      return route.fulfill({ json: { lrclib: allowed, unison: false } });
+    }
     if (url.pathname === "/api/lyrics/lookup") {
       expect(url.searchParams.get("source")).toBe("youtube");
       expect(await route.request().headerValue("authorization")).toBe("Bearer fixture-clerk-session");
@@ -130,7 +135,16 @@ test("public YouTube Music lyrics follow drop dead through playback and a backwa
   await page.getByLabel("Playlist URL").fill(`https://music.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
-  await page.getByRole("button", { name: "Open YouTube player" }).click();
+  const open = page.getByRole("button", { name: "Open YouTube player" });
+  const capability = page.waitForResponse((response) => response.url().includes("/api/lyrics/capabilities?source=youtube"));
+  await open.click();
+  await capability;
+  await expect(page.getByRole("button", { name: "Look up synced lyrics" })).toHaveCount(0);
+  await expect(page.frameLocator('iframe[title="drop dead"]').getByText("Fixture YouTube player")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
+  allowed = true;
+  await open.click();
   expect(lookups).toBe(0);
   await page.getByRole("button", { name: "Look up synced lyrics" }).click();
 

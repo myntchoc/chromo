@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { defaultPreferences, type Preferences } from "../../shared/contracts";
 import { maxLivePlaylistEntries, maxPlaylistExportBytes, type PlaylistCapabilities, type PlaylistContinuation, type PlaylistImportResult, type PlaylistLink, parsePlaylistExport, parsePlaylistLink, playlistCapabilities, playlistEntryUrl, playlistImportResult, playlistLimitHeader, playlistOriginUrl, playlistStatusHeader, type SpotifyGrant } from "../../shared/playlists";
-import { youtubeLyricLookupRequest } from "../../shared/lyric-lookup";
+import { lyricLookupRequest } from "../../shared/lyric-lookup";
 import { YouTubePlayer, type YouTubePlayback } from "./YouTubePlayer";
 import { readSessionToken } from "../session-token";
 import { Cover, localAsset, MascotStatus } from "../visualizer/Artwork";
@@ -898,7 +898,7 @@ export function PlaylistLibrary({
                 aria-haspopup="dialog" onClick={(event) => {
                   youtubePlayerTrigger.current = event.currentTarget;
                   const recording = refreshOrigin?.provider === "youtube" && !isYoutubeAuthorized && !youtube.broadcast &&
-                    !preferences.disabledLyricProviders.includes("lrclib") ? youtubeLyricLookupRequest.safeParse({
+                    !preferences.disabledLyricProviders.includes("lrclib") ? lyricLookupRequest.safeParse({
                       title: item.title,
                       artist: item.artist ?? item.channel?.match(/^(.+) - Topic$/)?.[1],
                       album: item.album ?? playlist?.title.match(/^Album - (.+)$/)?.[1],

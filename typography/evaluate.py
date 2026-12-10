@@ -6,6 +6,7 @@ import json
 import resource
 import time
 from pathlib import Path
+from statistics import median
 
 from PIL import Image, ImageDraw
 
@@ -57,7 +58,8 @@ def cover(root, fonts, face, title, variant, path, fresh=False):
 def stats(results, split):
     items = [entry for entry in results if entry["split"] == split]
     known = [entry for entry in items if entry["expect"] == "indexed"]
-    unknown = [entry for entry in items if entry["expect"] != "indexed"]
+    unknown = [entry for entry in items if entry["expect"] == "unknown"]
+    blanks = [entry for entry in items if entry["expect"] == "blank"]
     accepted = [entry for entry in items if entry["selected"]]
     return {
         "samples": len(items),
@@ -67,10 +69,13 @@ def stats(results, split):
                                  for entry in known), len(known)],
         "high_confidence_precision": [sum(entry["selected"] == entry["font"] and entry["expect"] == "indexed"
                                           for entry in accepted), len(accepted)],
-        "unknown_rejection": [sum(entry["selected"] is None for entry in unknown), len(unknown)],
+        "unknown_font_rejection": [sum(entry["selected"] is None for entry in unknown), len(unknown)],
+        "blank_cover_rejection": [sum(entry["selected"] is None for entry in blanks), len(blanks)],
         "indexed_accepted": [sum(entry["selected"] == entry["font"] for entry in known), len(known)],
-        "title_ocr": [sum(entry["titleRegion"] is not None for entry in known), len(known)],
-        "median_analysis_ms": sorted(entry["ms"] for entry in items)[len(items) // 2] if items else None,
+        "title_region_recall": [sum(entry["titleRegion"] is not None for entry in known), len(known)],
+        "title_transcription_case_insensitive": [sum(entry["titleRegion"] is not None and
+            entry["titleRegion"]["text"].casefold() == entry["title"].casefold() for entry in known), len(known)],
+        "median_analysis_ms": median(entry["ms"] for entry in items) if items else None,
     }
 
 
@@ -145,7 +150,7 @@ def review(results, summary):
         row = f"""<article data-result="{html.escape('visual-match' if entry['selected'] else 'neutral-fallback')}"
             data-script="{('Latin' if region else 'Unknown')}" data-split="{entry['split']}"
             data-confidence="{confidence}" data-classification="{classification}"
-            data-failure="{str(entry['expect'] == 'indexed' and entry['font'] != entry['selected']).lower()}">
+            data-failure="{str(entry['selected'] != (entry['font'] if entry['expect'] == 'indexed' else None)).lower()}">
         <h2>{html.escape(entry['title'])}</h2><figure><img src="{entry['image']}" alt="Generated artwork for {html.escape(entry['title'])}" width="800" height="600">{overlay}</figure>
         {specimen}<dl><dt>Source face</dt><dd>{html.escape(entry['font'] or 'No lettering')}</dd>
         <dt>Selected candidate</dt><dd>{html.escape(entry['selected'] or 'Rejected')}</dd>

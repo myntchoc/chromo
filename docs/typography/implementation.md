@@ -62,7 +62,7 @@ loading and ranking, with limited realism for commercial albums and logos.
 | Top-five after same-text reranking | 13/15 | 15/15 | ≥95% |
 | Accepted match precision | 12/12 | 13/13 | ≥95% |
 | Rejection of unknown or blank samples | 9/9 | 9/9 | ≥90% |
-| Exact title OCR, indexed samples | 13/15 | 15/15 | Diagnostic |
+| Detected title region, indexed samples | 13/15 | 15/15 | Diagnostic |
 | Median analysis time, 24 held-out samples | 309 ms | 283 ms | Local observation |
 
 V2 added capitalization-aware glyph and proportion features. V3 retried OCR
@@ -241,4 +241,8 @@ an overlap stress case because the centered lettering reaches the drawn side
 rule. It remains in the evaluation and missed initial top-five retrieval.
 The other fresh retrieval miss was a low-confidence Bungee line with an
 inserted OCR word space. The seven transformed fixtures also retained their
-expected outcomes in V5.
+expected outcomes in V5. The fresh cases have 16/16 unknown-font and 8/8
+blank-cover rejection. All 40 indexed cases produced a title region and
+39/40 transcribed the title correctly when capitalization was ignored.
+A tall outer pipe with frame-like geometry can still be ambiguous, and the
+controlled samples do not establish performance on independent real artwork.

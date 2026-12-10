@@ -177,6 +177,7 @@ def split_shared_credit(row, title, artist):
         return ()
     words = row.get("words", ())
     keys = [text_key(word[0]) for word in words]
+    partitions = []
     for cut in range(1, len(words)):
         if not keys[cut]:
             continue
@@ -186,10 +187,12 @@ def split_shared_credit(row, title, artist):
         end = max(index for index in range(cut) if keys[index]) + 1
         first, second = ocr_line(words[:end]), ocr_line(words[cut:])
         a, b = first["rect"], second["rect"]
+        vertical_overlap = min(a[3], b[3]) - max(a[1], b[1])
         if (min(first["ocrConfidence"], second["ocrConfidence"]) >= .80
-                and (a[2] <= b[0] or b[2] <= a[0])):
-            return first, second
-    return ()
+                and (a[2] <= b[0] or b[2] <= a[0])
+                and vertical_overlap >= .5 * min(a[3] - a[1], b[3] - b[1])):
+            partitions.append((first, second))
+    return partitions[0] if len(partitions) == 1 else ()
 
 
 UNSPACED_SCRIPTS = {"Hani", "Hira", "Kana", "Thai"}
@@ -335,20 +338,30 @@ def detect_lines(image, languages, title, artist):
         return line.confidence >= .80 and role_of(line.text, title, artist) == "album-title"
 
     def reading(rows, normalized, angle=0):
-        detected = []
+        paired, standalone = [], []
         for row in rows:
             segments = split_shared_credit(row, title, artist)
-            for segment in segments or (row,):
-                detected.append(DetectedLine(segment["text"], segment["ocrConfidence"], segment["rect"], normalized,
-                                             angle, "shared-ocr-line" if segments else None))
-        return detected[:MAX_REGIONS]
+            if segments:
+                paired.extend(DetectedLine(segment["text"], segment["ocrConfidence"], segment["rect"], normalized,
+                                           angle, "shared-ocr-line") for segment in segments)
+            else:
+                standalone.append(DetectedLine(row["text"], row["ocrConfidence"], row["rect"], normalized, angle))
+        if not paired:
+            return standalone
+        complete = [line for line in standalone if is_title(line)]
+        retained = complete[:MAX_REGIONS]
+        slots = MAX_REGIONS - len(retained)
+        retained.extend(paired[:slots - slots % 2])
+        return [*retained, *(line for line in standalone if not is_title(line))][:MAX_REGIONS]
 
     lines = reading(tesseract(image, languages), image)
     first = next((line for line in lines if is_title(line)), None)
     if first is None:
         retries = reading(retry_lines(image, languages, budget), image)
         distinct = {(line.text, tuple(line.rect)): line for line in [*lines, *retries]}
-        lines = sorted(distinct.values(), key=lambda line: -line.confidence)[:MAX_REGIONS]
+        lines = sorted(distinct.values(), key=lambda line: (
+            line.association != "shared-ocr-line", 0 if line.association else -line.confidence,
+        ))[:MAX_REGIONS]
         first = next((line for line in lines if is_title(line)), None)
 
     if first is not None:
@@ -381,7 +394,9 @@ def detect_lines(image, languages, title, artist):
         found = next((line for line in candidates if is_title(line)), None)
         if found is not None:
             distinct = {text_key(found.text): found}
-            for candidate in sorted([*lines, *candidates], key=lambda line: -line.confidence):
+            for candidate in sorted([*lines, *candidates], key=lambda line: (
+                not (line.association and line.normalized is found.normalized), -line.confidence,
+            )):
                 distinct.setdefault(text_key(candidate.text), candidate)
             return list(distinct.values())[:MAX_REGIONS]
         if not upright_fragments and not recovered_fragments:

@@ -40,11 +40,34 @@ class RecognitionTest(unittest.TestCase):
         for queue, album, performer in (
             ([title, ("OTHER", 90, (98, 20, 140, 50)), artist], "Title", "Artist"),
             ([title, ("ARTIST", 99, (92, 20, 170, 50))], "Title", "Artist"),
+            ([title, ("ARTIST", 99, (104, 60, 170, 89))], "Title", "Artist"),
             ([title, ("ARTIST", 79, artist[2])], "Title", "Artist"),
             ([title, title], "Title", "Title"),
         ):
             with self.subTest(queue=queue):
                 self.assertEqual(split_shared_credit(ocr_line(queue), album, performer), ())
+        repeated = [("NIGHT", 99, (x, 20, x + 40, 50)) for x in (20, 65, 110)]
+        self.assertEqual(split_shared_credit(ocr_line(repeated), "Night Night", "Night"), ())
+
+    def test_shared_credit_keeps_both_roles_at_the_region_limit(self):
+        image = Image.new("RGB", (320, 400), "white")
+        rows = [ocr_line([(f"Detail {i}", 99, (20, i * 20, 100, i * 20 + 15))]) for i in range(11)]
+        rows.append(ocr_line([("ARTIST", 97, (30, 340, 110, 370)), ("TITLE", 97, (118, 340, 230, 370))]))
+        with patch("recognize.tesseract", return_value=rows), patch("recognize.estimated_rotation", return_value=0):
+            detected = detect_lines(image, "eng", "Title", "Artist")
+        self.assertEqual(len(detected), 12)
+        self.assertEqual({line.text for line in detected if line.association}, {"TITLE", "ARTIST"})
+
+    def test_retry_crop_keeps_shared_credit_boxes_in_artwork_coordinates(self):
+        from recognize import retry_lines
+
+        image = Image.new("RGB", (320, 200), "white")
+        cropped = ocr_line([("ARTIST", 97, (12, 14, 66, 34)), ("TITLE", 98, (70, 14, 120, 34))])
+        with (patch("recognize.flat_lettering_regions", return_value=[(56, 90, 220, 120)]),
+              patch("recognize.bounded_ocr", side_effect=[[], [cropped]])):
+            [row] = retry_lines(image, "eng", 10)
+        groups = split_shared_credit(row, "Title", "Artist")
+        self.assertEqual([item["rect"] for item in groups], [[58, 94, 112, 114], [116, 94, 166, 114]])
 
     def test_split_title_requires_a_single_ordered_reading(self):
         image = Image.new("RGB", (300, 300))

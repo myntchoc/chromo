@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "ann-sain",
+      "group": "maldwyn-theatre-company",
+      "split": "held-out",
+      "title": "Ann!",
+      "artist": "Maldwyn Theatre Company",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "Ann!",
+      "titleBounds": [[0.6175, 0.2116, 0.9475, 0.3526]],
+      "characteristics": ["Welsh", "serif", "low-resolution artwork"],
+      "artwork": {
+        "file": "ann.jpg",
+        "sha256": "18ef78e0cdc0ab022ef4250472da76f1a3cbb7546244ca6299edccf8626433e5",
+        "bytes": 101442,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/b/b5/Ann%21%2C_album_cover.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Ann%21%2C_album_cover.jpg&oldid=795872686",
+        "permission": "VRT"
+      }
+    },
+    {
+      "id": "alleluia-sain",
+      "group": "gwawr-edwards",
+      "split": "held-out",
+      "title": "Alleluia",
+      "artist": "Gwawr Edwards",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "alleluia",
+      "titleBounds": [[0.2575, 0.7582, 0.7375, 0.9043]],
+      "characteristics": ["low contrast", "thin sans-serif", "low-resolution artwork"],
+      "artwork": {
+        "file": "alleluia.jpg",
+        "sha256": "4a506b933de5caf615c77a7adbefc8457b0678a0632342ef01fca82f03cf413b",
+        "bytes": 87541,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/b/b7/Alleluia%2C_album_cover.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Alleluia%2C_album_cover.jpg&oldid=789285870",
+        "permission": "VRT"
+      }
+    }
+  ]
+}

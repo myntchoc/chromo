@@ -280,6 +280,23 @@ rejection. The seven controlled orientation and lettering checks also passed.
 These runs leave held-out association and independently labeled real-cover
 font retrieval open.
 
+### Sain Records held-out pilot
+
+Wikimedia Commons listed 498 files in the Sain Records cover collection. The
+metadata query returned CC BY-SA 3.0 for all 498, and 495 had the confirmed
+permissions category. These are candidate counts. Artwork eligibility,
+artist and edition groups, and title boxes still require review before the
+files can enter the benchmark. [Sain Records cover collection](https://commons.wikimedia.org/wiki/Category:Sain_(Records)_Ltd,_album_covers)
+
+The [pilot manifest](../../typography/corpus-sain-pilot.json) separately locks
+two permission-confirmed 400 × 397 covers from distinct artist groups.
+Both title annotations were made before running OCR. Using the same V11
+worker and English OCR pack, the pilot associated and exactly transcribed
+`Ann!` at 0.964 confidence. It missed the thin, low-contrast title
+`alleluia`. Title association, literal transcription, and box overlap
+each scored 1/2. Neither release has independent typeface ground truth.
+These two cases remain separate from the historical 19-cover comparison.
+
 ## Player and shaping measurements
 
 The [browser capture script](../../scripts/typography-visual.ts) drove the actual

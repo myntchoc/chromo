@@ -20,7 +20,7 @@ from PIL import Image, ImageFont, ImageOps, features
 
 from catalog import ASSET_ID, canonical, digest, read_local, specimen_mask, write_atomic
 
-MODEL = "tesseract-glyph-shape-v4"
+MODEL = "tesseract-glyph-shape-v5"
 MAX_ARTWORK_BYTES = 16 * 1024 * 1024
 MAX_PIXELS = 12_000_000
 MAX_REGIONS = 12
@@ -54,19 +54,35 @@ def tesseract(image, languages, segmentation=11, timeout=20):
     env = dict(os.environ, OMP_THREAD_LIMIT="1")
     result = subprocess.run(["tesseract", "stdin", "stdout", "-l", languages, "--psm", str(segmentation), "tsv"],
                             input=raw.getvalue(), check=True, timeout=timeout, capture_output=True, env=env)
+    return parse_ocr_lines(result.stdout.decode("utf-8"), image.size)
+
+
+def parse_ocr_lines(tsv, size):
     words = defaultdict(list)
-    for row in csv.DictReader(io.StringIO(result.stdout.decode("utf-8")), delimiter="\t", quoting=csv.QUOTE_NONE):
+    for row in csv.DictReader(io.StringIO(tsv), delimiter="\t", quoting=csv.QUOTE_NONE):
         text = (row.get("text") or "").strip()
         if row["level"] != "5" or not text:
             continue
         confidence = float(row["conf"])
         x, y, width, height = (int(row[key]) for key in ("left", "top", "width", "height"))
-        if confidence < 0 or width < 1 or height < 4 or x < 0 or y < 0 or x + width > image.width or y + height > image.height:
+        if confidence < 0 or width < 1 or height < 4 or x < 0 or y < 0 or x + width > size[0] or y + height > size[1]:
             continue
         key = tuple(row[part] for part in ("block_num", "par_num", "line_num"))
         words[key].append((text, confidence, (x, y, x + width, y + height)))
     lines = []
     for line in words.values():
+        lexical_boxes = [box for token, _, box in line if text_key(token)]
+        if lexical_boxes and len(line) > 1:
+            top = min(box[1] for box in lexical_boxes)
+            bottom = max(box[3] for box in lexical_boxes)
+            left = min(box[0] for box in lexical_boxes)
+            right = max(box[2] for box in lexical_boxes)
+            excess = (bottom - top) * .13
+            line = [(token, confidence, box) for token, confidence, box in line if not (
+                token in ("|", "│", "┃", "｜") and (box[2] <= left or box[0] >= right)
+                and box[2] - box[0] <= (bottom - top) * .12
+                and box[1] <= top - excess and box[3] >= bottom + excess
+            )]
         text = " ".join(word[0] for word in line)
         if len(text) > 100:
             continue

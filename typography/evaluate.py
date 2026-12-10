@@ -22,14 +22,21 @@ LABELS = {
 }
 
 
-def cover(root, fonts, face, title, variant, path):
-    background, foreground = COLORS[variant]
+FRESH_LABELS = [
+    "RIVER AT DAWN", "Paper Satellites", "Quiet Signals", "HARBOR BELLS",
+    "After the Tide", "SMALL HOURS", "Summer Line", "A WINTER GARDEN",
+]
+
+
+def cover(root, fonts, face, title, variant, path, fresh=False):
+    layout = variant % len(COLORS)
+    background, foreground = COLORS[layout]
     composition = Image.new("RGB", (800, 600), background)
     draw = ImageDraw.Draw(composition)
-    if variant == 0:
+    if layout == 0:
         draw.rectangle((54, 48, 740, 548), outline=foreground, width=3)
         draw.arc((530, 350, 715, 535), 35, 295, fill=foreground, width=8)
-    elif variant == 1:
+    elif layout == 1:
         for offset in range(4):
             draw.line(((555 + offset * 12, 529), (725, 367 + offset * 12)), fill=foreground, width=4)
     else:
@@ -38,9 +45,12 @@ def cover(root, fonts, face, title, variant, path):
     if face:
         data = (root / "private" / fonts[f"{face}.regular"]["analysis"]["file"]).read_bytes()
         mask = specimen_mask(data, title)
-        scale = min(1.25, 596 / mask.width)
+        available = (560, 630, 480, 680)[variant % 4] if fresh else 596
+        scale = min(1.25, available / mask.width)
         mask = mask.resize((round(mask.width * scale), round(mask.height * scale)), Image.Resampling.LANCZOS)
-        composition.paste(foreground, (102, 140 + 20 * variant), mask)
+        x = (composition.width - mask.width) // 2 if fresh else 102
+        y = 118 + variant * 19 if fresh else 140 + 20 * variant
+        composition.paste(foreground, (x, y), mask)
     composition.save(path)
 
 
@@ -60,11 +70,11 @@ def stats(results, split):
         "unknown_rejection": [sum(entry["selected"] is None for entry in unknown), len(unknown)],
         "indexed_accepted": [sum(entry["selected"] == entry["font"] for entry in known), len(known)],
         "title_ocr": [sum(entry["titleRegion"] is not None for entry in known), len(known)],
-        "median_analysis_ms": sorted(entry["ms"] for entry in items)[len(items) // 2],
+        "median_analysis_ms": sorted(entry["ms"] for entry in items)[len(items) // 2] if items else None,
     }
 
 
-def run(root, output):
+def run(root, output, fresh=False):
     output.mkdir(parents=True, exist_ok=True)
     original = json.loads((root / "registry.json").read_bytes())
     fonts = original["fonts"]
@@ -78,12 +88,15 @@ def run(root, output):
     write_atomic(scratch / "registry.json", canonical(evaluation_catalog))
 
     results = []
-    for split, group in (("calibration", CALIBRATION), ("evaluation", HELD_OUT + UNKNOWN + [None])):
+    splits = [("evaluation", HELD_OUT + UNKNOWN + [None])]
+    if not fresh:
+        splits.insert(0, ("calibration", CALIBRATION))
+    for split, group in splits:
         for face in group:
-            for variant, label in enumerate(LABELS[split]):
+            for variant, label in enumerate(FRESH_LABELS if fresh else LABELS[split]):
                 case = f"{face or 'no-lettering'}-{variant + 1}"
                 path = output / (case + ".png")
-                cover(root, fonts, face, label, variant, path)
+                cover(root, fonts, face, label, variant, path, fresh)
                 grant = {"source": "owned", "analyze": True, "evidence": "Original generated benchmark cover",
                          "file": path.name, "sha256": digest(path.read_bytes())}
                 start = time.monotonic()
@@ -105,7 +118,7 @@ def run(root, output):
                                 "image": path.name, "titleRegion": region, "candidates": candidates, "selected": selected, "specimen": specimen, "ms": duration,
                                 "expect": "blank" if not face else "unknown" if face in UNKNOWN else "indexed"})
     summary = {
-        "model": MODEL, "catalog": evaluation_catalog["version"],
+        "model": MODEL, "catalog": evaluation_catalog["version"], "suite": "fresh-labels" if fresh else "original",
         "calibration": stats(results, "calibration"), "evaluation": stats(results, "evaluation"),
         "worker_python_peak_rss_native_units": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
         "ocr_child_peak_rss_native_units": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
@@ -170,5 +183,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("registry", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--fresh-labels", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(run(args.registry.resolve(), args.output.resolve()), indent=2))
+    print(json.dumps(run(args.registry.resolve(), args.output.resolve(), args.fresh_labels), indent=2))

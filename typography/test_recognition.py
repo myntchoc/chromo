@@ -116,3 +116,18 @@ class GeometryTest(unittest.TestCase):
         self.assertTrue(any(role_of(line.text, "West Wind", "Signal Room") == "artist-name"
                             and line.orientation == -30 for line in lines))
         self.assertFalse(any(role_of(line.text, "West Wind", "Signal Room") == "album-title" for line in lines))
+
+    def test_ocr_excludes_border_rules_but_retains_title_punctuation(self):
+        from recognize import parse_ocr_lines
+
+        header = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"
+        rows = [
+            "5\t1\t1\t1\t1\t1\t2\t0\t3\t80\t95\t|",
+            "5\t1\t1\t1\t1\t2\t30\t16\t235\t48\t96\tMORNING",
+            "5\t1\t1\t1\t1\t3\t270\t13\t4\t52\t93\t|",
+            "5\t1\t1\t1\t1\t4\t280\t16\t165\t48\t96\tLIGHT",
+            "5\t1\t1\t1\t1\t5\t470\t0\t3\t80\t95\t|",
+        ]
+        [line] = parse_ocr_lines("\n".join([header, *rows]), (500, 81))
+        self.assertEqual(line["text"], "MORNING | LIGHT")
+        self.assertEqual(line["rect"], [30, 13, 445, 65])

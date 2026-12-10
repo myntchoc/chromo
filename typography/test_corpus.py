@@ -1,10 +1,11 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from catalog import digest
-from evaluate_corpus import stage_assets, summarize, validate_cases
+from evaluate_corpus import run, stage_assets, summarize, validate_cases
 
 
 def cover(id, group="artist", split="held-out"):
@@ -30,6 +31,12 @@ class CorpusTest(unittest.TestCase):
             validate_cases([cover("one"), cover("two", split="calibration")])
         with self.assertRaisesRegex(ValueError, "image"):
             validate_cases([cover("one"), cover("two", group="another", split="calibration")])
+        with self.assertRaisesRegex(ValueError, "image"):
+            validate_cases([cover("one"), cover("two", group="another")])
+        first, second = cover("one"), cover("two", group="another")
+        second["artwork"].update(file=first["artwork"]["file"], sha256="b" * 64)
+        with self.assertRaisesRegex(ValueError, "filename"):
+            validate_cases([first, second])
 
     def test_rejects_unapproved_artwork_and_unsubstantiated_font_labels(self):
         case = cover("one")
@@ -44,6 +51,10 @@ class CorpusTest(unittest.TestCase):
         case["typeface"] = {"kind": "indexed", "fontId": "archivo.regular"}
         with self.assertRaisesRegex(ValueError, "evidence"):
             validate_cases([case])
+        for label in (None, {}):
+            case["typeface"] = label
+            with self.assertRaisesRegex(ValueError, "evidence"):
+                validate_cases([case])
 
     def test_keeps_detection_separate_from_font_ground_truth(self):
         candidate = {"fontId": "archivo.regular", "retrievalRank": 3}
@@ -52,7 +63,7 @@ class CorpusTest(unittest.TestCase):
         results = [
             dict(cover("one"), regions=[region("MORNING LIGHT", match="another.regular")]),
             dict(cover("two"), titleExpectation="absent", regions=[region("Noise", "other")]),
-            dict(cover("three"), typeface=unknown, regions=[region("MORNING LIGHT")]),
+            dict(cover("three"), typeface=unknown, regions=[region("MORNING LIGHT", candidates=[candidate])]),
             dict(cover("four"), typeface=indexed, regions=[region("MORNING LIGHT", match=candidate["fontId"], candidates=[candidate])]),
         ]
         measures = summarize(results)
@@ -64,6 +75,16 @@ class CorpusTest(unittest.TestCase):
         self.assertEqual(measures["outsideCatalogRejection"]["total"], 1)
         self.assertEqual(measures["unverifiedAcceptedMatches"], 1)
         self.assertEqual(measures["noTitleFalseAssociations"]["hits"], 0)
+
+    def test_conflicting_wrong_matches_are_failed_rejections(self):
+        output = [region("MORNING LIGHT", match=font_id, candidates=[{"fontId": font_id, "retrievalRank": 1}])
+                  for font_id in ("archivo.regular", "oswald.regular")]
+        result = dict(cover("one"), typeface={"kind": "outside-catalog", "evidence": "Designer source"}, regions=output)
+        measures = summarize([result])
+        self.assertEqual((measures["outsideCatalogRejection"]["hits"], measures["outsideCatalogRejection"]["total"]), (0, 1))
+        self.assertEqual((measures["matchPrecision"]["hits"], measures["matchPrecision"]["total"]), (0, 1))
+        self.assertEqual((measures["outsideCatalogWithheld"]["hits"], measures["outsideCatalogWithheld"]["total"]), (1, 1))
+        self.assertEqual(measures["conflictingTitleMatches"], 1)
 
     def test_staging_reuses_verified_bytes_and_rejects_a_changed_download(self):
         case = cover("one")
@@ -79,3 +100,20 @@ class CorpusTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "differs from its lock"):
                 stage_assets([case], root)
             self.assertFalse(file.exists())
+            opener.return_value.open.return_value.__enter__.return_value.read.return_value = b"good"
+            stage_assets([case], root)
+            self.assertEqual(file.read_bytes(), b"good")
+
+    def test_local_evaluation_checks_the_declared_byte_count_before_ocr(self):
+        case = cover("one")
+        case["artwork"].update(bytes=5, sha256=digest(b"four"))
+        with tempfile.TemporaryDirectory() as temporary, patch.dict("os.environ", {"TYPOGRAPHY_TESSDATA_DIR": "/pinned"}):
+            root = Path(temporary)
+            (root / "one.png").write_bytes(b"four")
+            (root / "registry.json").write_text('{"fonts": {}}')
+            manifest = root / "corpus.json"
+            manifest.write_text(json.dumps({"version": 1, "cases": [case]}))
+            with patch("evaluate_corpus.analyze") as analyze:
+                with self.assertRaisesRegex(ValueError, "Local corpus artwork differs"):
+                    run(manifest, root, root, root / "result.json")
+                analyze.assert_not_called()

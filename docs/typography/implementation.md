@@ -120,6 +120,8 @@ transcription, and independent title box overlap at intersection-over-union
 of at least 0.50. One printed title can occupy several boxes. The pooled
 result describes this collection. The reported Wilson intervals assume
 independent observations and therefore do not account for related releases.
+All ten covers used the English OCR pack. Four of the seven held-out covers
+come from one artist group.
 
 | Measure | Development | Calibration | Held-out | Pooled |
 | --- | ---: | ---: | ---: | ---: |
@@ -134,8 +136,16 @@ separate OCR regions, leaving the complete title unassociated. *On the
 Northline* was read with one final letter wrong. The run returned zero accepted
 font matches. No release had independently verified typeface ground truth,
 so the denominators for retrieval recall, accepted-match precision, and
-out-of-catalog rejection are zero. Keep the inspected held-out examples
+out-of-catalog rejection are zero. The evaluator separately tracks rejection
+after ranking and cases withheld by the profile, which can also occur when
+OCR fails or when regions disagree on an accepted font. Keep the inspected held-out examples
 out of any future independent score for changes tuned against them.
+
+The isolated PGlite worker completed all ten analysis jobs on their first
+attempt. All ten artwork aliases returned resolved profiles with the
+neutral title fallback, and every profile's OCR text, region role and match
+agreed with the standalone report. This checks the local profile path for
+the corpus. Hosted behavior remains open.
 
 ## Player and shaping measurements
 

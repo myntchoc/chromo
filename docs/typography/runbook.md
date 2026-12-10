@@ -171,7 +171,9 @@ resume after it allows new requests.
 
 Record the displayed title and its boxes before running recognition. Put each
 artist or related set of editions in one split and keep held-out groups out of
-threshold selection. A pictured font contributes to retrieval or rejection
+threshold selection. Count each exact image once. Check visually for resizes
+and near-duplicates, and group related pressings and alternate editions before
+admitting them. A pictured font contributes to retrieval or rejection
 metrics only with independently documented typography evidence. Retain author
 credit, the source and the applicable license when sharing artwork. The manifest
 identifies the single resized cover and its original.

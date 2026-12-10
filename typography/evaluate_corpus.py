@@ -24,7 +24,7 @@ MAX_PREPARATION_PIXELS = 20_000_000
 
 
 def validate_cases(cases):
-    groups, images, ids = {}, {}, set()
+    groups, images, ids, files = {}, set(), set(), set()
     if not cases:
         raise ValueError("The corpus must include at least one audited cover")
     for case in cases:
@@ -50,16 +50,18 @@ def validate_cases(cases):
                 or media.query or media.fragment):
             raise ValueError(f"Missing reviewed rights evidence: {identifier}")
         file = artwork["file"]
-        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]*\.(?:png|jpg|webp|avif)", file):
-            raise ValueError(f"Invalid local artwork filename: {identifier}")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]*\.(?:png|jpg|webp|avif)", file) or file in files:
+            raise ValueError(f"Invalid or duplicate local artwork filename: {identifier}")
+        files.add(file)
         if "original" in artwork and (artwork.get("preparation") != "png-lanczos-960" or not artwork.get("modification")):
             raise ValueError(f"Prepared artwork requires a reproducible transformation: {identifier}")
         for source in (original, artwork):
             if not re.fullmatch(r"[a-f0-9]{64}", source["sha256"]) or not 0 < source["bytes"] <= MAX_ARTWORK_BYTES:
                 raise ValueError(f"Invalid artwork lock: {identifier}")
-        for checksum in {original["sha256"], artwork["sha256"]}:
-            if images.setdefault(checksum, split) != split:
-                raise ValueError(f"An identical image crosses dataset splits: {identifier}")
+        checksums = {original["sha256"], artwork["sha256"]}
+        if images & checksums:
+            raise ValueError(f"An identical image already has a corpus entry: {identifier}")
+        images.update(checksums)
         language_names(case["languages"])
         if not case["title"].strip() or not case["artist"].strip():
             raise ValueError(f"Missing release title or artist: {identifier}")
@@ -74,8 +76,9 @@ def validate_cases(cases):
         for left, top, right, bottom in boxes:
             if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
                 raise ValueError(f"Invalid normalized title box: {identifier}")
-        if label := case.get("typeface"):
-            if (expected != "printed" or label["kind"] not in ("indexed", "outside-catalog")
+        if "typeface" in case:
+            label = case["typeface"]
+            if (expected != "printed" or not isinstance(label, dict) or label.get("kind") not in ("indexed", "outside-catalog")
                     or not label.get("evidence", "").strip()
                     or (label["kind"] == "indexed" and not ASSET_ID.fullmatch(label.get("fontId", "")))):
                 raise ValueError(f"Typeface ground truth requires independent evidence: {identifier}")
@@ -145,17 +148,17 @@ def summarize(results):
     def titles(case):
         return [region for region in case["regions"] if region["role"] == "album-title"]
 
-    def selected(case):
-        matches = {region["match"] for region in titles(case) if region["match"]}
-        return next(iter(matches)) if len(matches) == 1 else None
+    def title_matches(case):
+        return {region["match"] for region in titles(case) if region["match"]}
 
     def correct_match(case):
         label = case.get("typeface", {})
-        return label.get("kind") == "indexed" and selected(case) == label["fontId"]
+        return label.get("kind") == "indexed" and title_matches(case) == {label["fontId"]}
 
     indexed = [case for case in printed if case.get("typeface", {}).get("kind") == "indexed"]
     outside = [case for case in printed if case.get("typeface", {}).get("kind") == "outside-catalog"]
-    accepted = [case for case in results if selected(case)]
+    ranked_outside = [case for case in outside if any(region["candidates"] for region in titles(case))]
+    accepted = [case for case in results if title_matches(case)]
     verifiable = [case for case in accepted if case.get("typeface") or case["titleExpectation"] == "absent"]
     return {
         "releases": len(results),
@@ -170,10 +173,10 @@ def summarize(results):
                                                for region in titles(case) for candidate in region["candidates"])
                                             for case in indexed), len(indexed)),
         "matchPrecision": proportion(sum(correct_match(case) for case in verifiable), len(verifiable)),
-        "outsideCatalogRejection": proportion(sum(selected(case) is None for case in outside), len(outside)),
+        "outsideCatalogRejection": proportion(sum(not title_matches(case) for case in ranked_outside), len(ranked_outside)),
+        "outsideCatalogWithheld": proportion(sum(len(title_matches(case)) != 1 for case in outside), len(outside)),
         "unverifiedAcceptedMatches": len(accepted) - len(verifiable),
-        "conflictingTitleMatches": sum(len({region["match"] for region in titles(case) if region["match"]}) > 1
-                                       for case in results),
+        "conflictingTitleMatches": sum(len(title_matches(case)) > 1 for case in results),
     }
 
 
@@ -192,6 +195,11 @@ def run(manifest, artwork_root, registry_root, output, stage=False):
             raise ValueError(f"Expected indexed variant is absent from the catalog: {case['id']}")
     if stage:
         stage_assets(cases, artwork_root)
+    else:
+        for case in cases:
+            artwork = case["artwork"]
+            if not matches_lock(read_local(artwork_root, artwork["file"], MAX_ARTWORK_BYTES), artwork):
+                raise ValueError(f"Local corpus artwork differs from its lock: {artwork['file']}")
     reports = []
     for case in cases:
         start = time.monotonic()

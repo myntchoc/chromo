@@ -98,20 +98,18 @@ The current benchmark did not OCR, embed, redistribute or quality-score them.
 | Carrie & Lowell Live | |
 
 The original 13 releases remain excluded from automated analysis. The
-independent study below adds ten openly licensed releases. The first controlled
+independent study below covers 19 openly licensed releases. The first controlled
 study used 39 generated covers. Human compatibility and visual-rubric scores
 remain unmeasured.
 
 ## Independent cover recognition
 
-The [reviewed corpus](../../typography/corpus-independent.json) contains ten
-releases by six artist groups with Creative Commons artwork licenses. Each
+The [reviewed corpus](../../typography/corpus-independent.json) contains 19
+releases by 12 artist groups with Creative Commons artwork licenses. Each
 entry links to its rights and attribution record and pins the inputs by SHA-256.
-Nine covers use the original image bytes. The licensed *On the Northline*
+Eighteen covers use the original image bytes. The licensed *On the Northline*
 cover uses a 960-pixel PNG prepared from the pinned 3,595-pixel original to
 stay within the worker's image limit. The 500-release target remains open.
-Wikimedia rate limiting prevented nine additional reviewed covers from
-being retrieved during this run.
 
 Artwork and artist groups were assigned to development, calibration and
 held-out sets before OCR. The [evaluator](../../typography/evaluate_corpus.py)
@@ -120,8 +118,9 @@ transcription, and independent title box overlap at intersection-over-union
 of at least 0.50. One printed title can occupy several boxes. The pooled
 result describes this collection. The reported Wilson intervals assume
 independent observations and therefore do not account for related releases.
-All ten covers used the English OCR pack. Four of the seven held-out covers
-come from one artist group.
+The first ten covers used the English OCR pack. Four of the seven covers
+originally held out came from one artist group. This table records the original
+V7 split before its results were inspected.
 
 | Measure | Development | Calibration | Held-out | Pooled |
 | --- | ---: | ---: | ---: | ---: |
@@ -146,6 +145,42 @@ attempt. All ten artwork aliases returned resolved profiles with the
 neutral title fallback, and every profile's OCR text, region role and match
 agreed with the standalone report. This checks the local profile path for
 the corpus. Hosted behavior remains open.
+
+### V8 split-title recognition
+
+The worker associates two or three high-confidence, vertically ordered rows
+when they form the exact normalized release title in one orientation. For
+spaced alphabetic titles the rows must break at a word boundary. The worker
+keeps each row's text, confidence and rectangle and does not rank fonts on
+the grouped evidence. Whole-title reads and verified font claims keep their
+existing paths.
+
+On the original ten covers V8 recovered both title fragments of *The Technicolour
+Liquid Audio Machine*. It raised title association from 2/8 to 3/8 while literal
+whole-title transcription stayed at 2/8. The local durable job persisted both
+fragments with neutral title fallback. Four generated covers at 0°, 15°, −30°
+and 90° recovered both artificial title rows. The original synthetic recognition
+suite retained 15/15 top-five recall, 14/14 accepted-match precision, 6/6 unknown
+rejections and 3/3 blank rejections on its evaluation subset.
+
+The current manifest moves the inspected groups to development or calibration
+and holds out six newly obtained artist groups. Each of the nine added releases
+has a manual title annotation and uses the English OCR pack. The added covers
+include self-titled releases, low-contrast titles and small lettering. The
+expanded set still lacks independently documented typeface labels.
+
+| Expanded corpus | V7 | V8 |
+| --- | ---: | ---: |
+| Title association across 19 covers | 2/17 | 3/17 |
+| Title association on six newly held-out artist groups | 0/6 | 0/6 |
+| Literal whole-title transcription | 2/17 | 2/17 |
+| Annotated boxes overlapping OCR | 10/23 | 10/23 |
+| False title association on an untitled cover | 0/2 | 0/2 |
+
+Both versions used the same 19 inputs and catalog. The pooled improvement
+comes from the development case that motivated the change. For example, one
+remaining issue on *What We Bring* is a single OCR line containing both
+the artist and album title. V8 did not associate that title.
 
 ## Player and shaping measurements
 

@@ -128,6 +128,8 @@ test("imported TTML preserves word and line timing with implicit paragraph start
   await expect(word).toHaveText("bay!”");
   await expect(page.locator(".lyric-active [data-sung]")).toHaveText("“Quiet,");
   await expect(word).toHaveAttribute("style", /--word-progress:/);
+  await expect(word).toHaveCSS("text-decoration-line", "none");
+  await expect(word).toHaveCSS("background-image", /linear-gradient/);
   await expect(page.locator(".lyric-parallel")).toHaveCount(0);
   await seek(3.2);
   await expect(word).toHaveText("“Quiet,");
@@ -152,6 +154,43 @@ test("imported TTML preserves word and line timing with implicit paragraph start
   await expect.poll(() => page.evaluate(() => [...new Set([...document.fonts]
     .filter((font) => font.status === "loaded" && /Noto Sans (Arabic|JP)/.test(font.family))
     .map((font) => font.family.replaceAll('"', "")))].sort())).toEqual(["Noto Sans Arabic", "Noto Sans JP"]);
+});
+
+test("timed lyrics glide upward without overshoot and settle immediately on seek", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/player?track=porch-light");
+  const audio = page.locator("audio");
+  const seek = (time: number) => audio.evaluate((element: HTMLAudioElement, seconds) => { element.currentTime = seconds; }, time);
+  await seek(4.1);
+  const strip = page.locator(".lyric-flow-strip");
+  await expect(strip.locator(".lyric-active")).toHaveText("Leave the porch light on");
+  await expect(strip.locator("p").filter({ hasText: "Blue drifts across the lawn" })).toHaveCount(1);
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+
+  const samples = await strip.evaluate((element) => new Promise<number[]>((resolve) => {
+    const values: number[] = [];
+    const started = performance.now();
+    function frame() {
+      if (element.querySelector(".lyric-active")?.textContent?.includes("Blue drifts")) {
+        values.push(element.getBoundingClientRect().top);
+      }
+      if (performance.now() - started < 1800) requestAnimationFrame(frame);
+      else resolve(values);
+    }
+    requestAnimationFrame(frame);
+  }));
+  expect(samples.length).toBeGreaterThan(12);
+  expect((samples[0] ?? 0) - (samples.at(-1) ?? 0)).toBeGreaterThan(12);
+  expect(samples.every((sample, index) => sample <= (samples[index - 1] ?? sample) + 1)).toBe(true);
+
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await seek(1.3);
+  await expect(strip.locator(".lyric-active")).toHaveText("Leave the porch light on");
+  expect(await strip.evaluate((element) => element.getAnimations().length)).toBe(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await seek(5.3);
+  await expect(strip.locator(".lyric-active")).toHaveText("Blue drifts across the lawn");
+  expect(await strip.evaluate((element) => element.getAnimations().length)).toBe(0);
 });
 
 test("local lyrics without language tags load the Japanese font when they contain kana", async ({ page }) => {

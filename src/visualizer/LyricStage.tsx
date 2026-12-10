@@ -77,7 +77,8 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
   recordingId: string; seekCount?: number; playing?: boolean;
   empty?: { artist?: string; message?: string };
 }) {
-  const lanes = vocalLinesByLane(lyrics.kind === "timed" ? lyrics.lines : noLines);
+  const timedLines = lyrics.kind === "timed" ? lyrics.lines : noLines;
+  const lanes = useMemo(() => vocalLinesByLane(timedLines), [timedLines]);
   const simultaneous = lanes.flatMap((lane) => {
     const index = soundingLineIndex(lane, positionMs);
     const cue = lane[index];
@@ -99,24 +100,56 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
   const isReading = density === "reading";
   const [readerFocused, setReaderFocused] = useState(false);
   const readerAccessible = isReading || readerFocused;
-  const previousCue = useRef({ recordingId, seekCount, index, positionMs });
-  const stack = useRef<HTMLDivElement>(null);
-  const slide = useRef<Animation | undefined>(undefined);
+  const shortGap = playing && !active && previous?.endMs !== undefined && next &&
+    next.startMs - previous.endMs <= 500 && lyricDensity(previousText) !== "reading";
+  const flowing = playing !== undefined && Boolean(active || shortGap) && simultaneous.length <= 1 && !readerAccessible;
+  const strip = useRef<HTMLDivElement>(null);
+  const glide = useRef<Animation | undefined>(undefined);
+  const visibleStart = Math.max(0, index - 2);
+  const visibleCues = flowing ? lines.slice(visibleStart, index + 5) : noLines;
+  const previousCue = useRef({ recordingId, seekCount, lines, index, positionMs, offset: 0, flowing });
   useLayoutEffect(() => {
     const before = previousCue.current;
-    previousCue.current = { recordingId, seekCount, index, positionMs };
-    if (before.recordingId !== recordingId || before.seekCount !== seekCount ||
-        reducedMotion || !playing || index !== before.index) {
-      slide.current?.cancel();
+    const list = strip.current;
+    const incoming = line.current;
+    const continuous = before.recordingId === recordingId && before.seekCount === seekCount && before.lines === lines &&
+      before.flowing && playing && !reducedMotion;
+    const settledCue = continuous && before.index === index && flowing;
+    const offset = settledCue ? before.offset : list && incoming && flowing ? incoming.offsetTop : 0;
+    previousCue.current = { recordingId, seekCount, lines, index, positionMs, offset, flowing };
+    if (!list || !incoming || !flowing) {
+      glide.current?.cancel();
+      return;
     }
-    if (before.recordingId === recordingId && before.seekCount === seekCount && !reducedMotion &&
-        playing && active && index === before.index + 1 && positionMs > before.positionMs &&
-        positionMs - before.positionMs < 120 && !isReading && simultaneous.length === 1) {
-      slide.current = stack.current?.animate([{ transform: "translateY(.55rem)" }, { transform: "translateY(0)" }],
-        { duration: 210, easing: "cubic-bezier(.2,.8,.2,1)" });
+    if (settledCue) return;
+
+    const previous = incoming.previousElementSibling;
+    const advance = continuous && index === before.index + 1 && positionMs > before.positionMs &&
+      positionMs - before.positionMs < 120 && previous instanceof HTMLElement;
+    const start = advance
+      ? new DOMMatrixReadOnly(getComputedStyle(list).transform).m42 + before.offset - previous.offsetTop
+      : -offset;
+    glide.current?.cancel();
+    list.style.transform = `translateY(${-offset}px)`;
+    if (advance && start > -offset) {
+      glide.current = list.animate([{ transform: `translateY(${start}px)` }, { transform: `translateY(${-offset}px)` }],
+        { duration: 440, easing: "cubic-bezier(.22,.68,.34,1)" });
     }
-  }, [active, index, isReading, playing, positionMs, recordingId, reducedMotion, seekCount, simultaneous.length]);
-  useLyricFit(line, text, density, `${fullscreen}:${readingFont}:${lyrics.kind}`);
+  }, [flowing, index, lines, playing, positionMs, recordingId, reducedMotion, seekCount]);
+  useLayoutEffect(() => {
+    const list = strip.current;
+    if (!flowing || !list) return;
+    const observer = new ResizeObserver(() => {
+      const incoming = line.current;
+      if (!incoming || incoming.offsetTop === previousCue.current.offset) return;
+      glide.current?.cancel();
+      previousCue.current.offset = incoming.offsetTop;
+      list.style.transform = `translateY(${-incoming.offsetTop}px)`;
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [flowing]);
+  useLyricFit(line, text, flowing ? "reading" : density, `${fullscreen}:${readingFont}:${lyrics.kind}`);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: An incoming cue resets the reading area's scroll position.
   useEffect(() => {
@@ -150,13 +183,32 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
     );
   }
 
+  if (flowing) {
+    return <div className="lyric-stage lyric-flow" data-lyric-font={readingFont ? "reading" : undefined} aria-hidden="true">
+      <div className="lyric-flow-strip" ref={strip}>
+        {visibleCues.map((cue, visibleIndex) => {
+          const cuePosition = visibleStart + visibleIndex;
+          const anchor = cuePosition === index;
+          const current = anchor && Boolean(active);
+          const content = lineText(cue);
+          return <p key={cue.id} ref={anchor ? line : undefined}
+            className={current ? "lyric-active" : undefined}
+            data-cue-kind={current ? cue.kind : undefined}
+            lang={lyricLanguage(content, cue.language)} dir="auto">
+            {current ? cueText(cue, positionMs, activeWord, reducedMotion) : content}
+          </p>;
+        })}
+      </div>
+    </div>;
+  }
+
   const phrase = <p ref={line} className={density === "dense" ? "lyric-active lyric-dense" : "lyric-active"}
     dir="auto" lang={lyricLanguage(text, active?.language)} data-title={!active || undefined} data-cue-kind={active?.kind}>
     {active ? cueText(active, positionMs, activeWord, reducedMotion) : text}
   </p>;
   const timed = lyrics.kind === "timed";
 
-  return <div ref={stack} className="lyric-stage" data-timed={timed || undefined} data-lyric-font={readingFont ? "reading" : undefined}
+  return <div className="lyric-stage" data-timed={timed || undefined} data-lyric-font={readingFont ? "reading" : undefined}
     data-parallel={simultaneous.length > 1 ? true : undefined}>
     {timed && simultaneous.length < 2 && <p className="lyric-nearby" dir="auto" lang={lyricLanguage(previousText, previous?.language)} aria-hidden="true">
       {previousText}

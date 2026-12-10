@@ -245,6 +245,12 @@ body:has(.chromo-demo) { margin: 0; }
 
 .lyric-active[data-cue-kind="words"] { color: var(--lyric-muted); }
 :is(.lyric-active, .lyric-parallel) :is([data-sung], [data-active="true"]) { color: var(--lyric-accent); }
+:is(.lyric-stage[data-reduce-motion], .demo-player[data-high-contrast] .lyric-stage,
+  .studio-youtube-lyrics[data-high-contrast] .lyric-stage)
+  :is(.lyric-active, .lyric-parallel) [data-active="true"] {
+  text-decoration: underline .1em;
+  text-underline-offset: .16em;
+}
 @media (forced-colors: none) {
   @supports (background-clip: text) {
     :where(:not([data-high-contrast]) > .demo-sleeve, .studio-youtube-lyrics:not([data-high-contrast]))

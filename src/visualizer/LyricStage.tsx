@@ -9,7 +9,7 @@ function cueText(line: LyricLine, positionMs: number, activeWord: number, reduce
   return line.words.map((word, index) => {
     const active = index === activeWord;
     const end = wordEndMs(line, index);
-    const hasWordBoundary = word.endMs !== undefined || line.words[index + 1] !== undefined;
+    const hasWordBoundary = Number.isFinite(end);
     const progress = active && !reducedMotion && hasWordBoundary
       ? (positionMs - word.startMs) / (end - word.startMs)
       : undefined;
@@ -190,7 +190,7 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
     return (
       // biome-ignore lint/a11y/noNoninteractiveTabindex: This named, scrollable region must be reachable by keyboard.
       <section className="lyric-stage lyric-plain" aria-label="Untimed lyrics" tabIndex={0}
-        data-lyric-font={readingFont ? "reading" : undefined}>
+        data-lyric-font={readingFont ? "reading" : undefined} data-reduce-motion={reducedMotion || undefined}>
         {lyrics.lines.map(({ id, text: content, lane, language }) => <p key={id} dir="auto" lang={lyricLanguage(content, language)}>
           {lane && lane.kind !== "vocal" && <small className="lyric-lane-label" dir="ltr" lang="en">{lyricLaneLabels[lane.kind]}</small>}
           {content}
@@ -200,7 +200,8 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
   }
 
   if (flowing) {
-    return <div className="lyric-stage lyric-flow" data-lyric-font={readingFont ? "reading" : undefined} aria-hidden="true">
+    return <div className="lyric-stage lyric-flow" data-lyric-font={readingFont ? "reading" : undefined}
+      data-reduce-motion={reducedMotion || undefined} aria-hidden="true">
       <div className="lyric-flow-strip" ref={strip}>
         {visibleCues.map((cue, visibleIndex) => {
           const cuePosition = visibleStart + visibleIndex;
@@ -225,6 +226,7 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
   const timed = lyrics.kind === "timed";
 
   return <div className="lyric-stage" data-timed={timed || undefined} data-lyric-font={readingFont ? "reading" : undefined}
+    data-reduce-motion={reducedMotion || undefined}
     data-parallel={simultaneous.length > 1 ? true : undefined}>
     {timed && simultaneous.length < 2 && <p className="lyric-nearby" dir="auto" lang={lyricLanguage(previousText, previous?.language)} aria-hidden="true">
       {previousText}

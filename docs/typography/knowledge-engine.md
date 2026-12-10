@@ -18,7 +18,7 @@ model or add another database or job queue.
 | Phase | Existing behavior | Remaining work |
 | --- | --- | --- |
 | 7A Providers | Claims can be imported from reviewed JSON manifests. | A provider registry with declared capabilities and access rules, bounded discovery, typed failures, budgets, and a permitted live metadata adapter. |
-| 7B Identity | Operator imports link Spotify, Apple, YouTube, and artwork references to a distinct edition key. | Canonical release IDs, barcodes and audio hashes; metadata disambiguation; persisted resolution evidence; safeguards against inheriting typography through release groups. |
+| 7B Identity | Operator imports link Spotify, Apple, YouTube, artwork hashes, and canonical MusicBrainz/Discogs release identifiers, validated UPC/EANs and local-audio hashes to a distinct edition key. | Automated metadata disambiguation, persisted resolution evidence and conflict status. MusicBrainz release-group IDs are metadata only and cannot resolve an edition by themselves. |
 | 7C Acquisition | Claims have role, font ID, optional variant, source URL, evidence tier, status and note. | Richer provenance and permissions, provider proposals, a separately moderated community submission path, and a legitimately sourced evaluation cohort. |
 | 7D Evidence | Claims can remain visible when a font is not deliverable. Different reviewed font IDs surface a conflict. | Reviewer and revision history, independent-source checks, family alias normalization, edition and role scope checks, withdrawn-claim invalidation, and policy-backed verification. |
 | 7E Substitutes | The resolver serves an authorized documented original, custom lettering or visual candidate. | Reviewed original-to-substitute relationships, a stored reason, license checks, coverage checks, and measurable human comparison. |
@@ -33,6 +33,10 @@ At `abfd0e93`, type checking passed, all 212 TypeScript tests passed, all
 49 Python tests passed, Biome lint passed, and `drizzle-kit check` passed.
 These checks establish a starting point. They do not exercise the new identity
 references or verify an external provider.
+
+The 16.8 ms playback figure in the preceding implementation report is
+historical. This reconnaissance has not repeated the performance benchmark, so
+the current performance baseline remains unverified.
 
 The existing recognition cohort has 45 licensed covers, of which 43 show
 printed titles. V12 associated 10/43 printed titles and 2/16 held-out titles.
@@ -57,8 +61,8 @@ Sources: [MusicBrainz API](https://musicbrainz.org/doc/MusicBrainz_API),
 
 ## First implementation slice
 
-Canonical MusicBrainz release and release-group IDs, Discogs release IDs,
-checksum-validated UPC/EAN values, and local audio SHA-256 identifiers can now
-be represented as distinct reference kinds. They remain explicit aliases to
-operator-reviewed edition records. Accepting a release-group ID alone does
-not merge it with a specific release edition.
+Canonical MusicBrainz release IDs, Discogs release IDs, checksum-validated
+UPC/EAN values, and local audio SHA-256 identifiers can now be represented as
+distinct exact aliases. A release-group ID belongs to the edition metadata and
+cannot independently resolve a profile. Operator-reviewed aliases link
+exact-release references to their edition.

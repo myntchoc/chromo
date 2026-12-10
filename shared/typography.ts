@@ -8,7 +8,8 @@ export const typographyRole = z.enum(typographyRoles);
 export type TypographyRole = z.infer<typeof typographyRole>;
 
 const providerReference = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
-const musicBrainzId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+const musicBrainzId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+  .transform((value) => value.toLowerCase());
 const barcode = z.string().regex(/^(?:[0-9]{8}|[0-9]{12}|[0-9]{13}|[0-9]{14})$/).refine((value) => {
   const digits = [...value].map(Number);
   const checkDigit = digits.pop();
@@ -21,7 +22,6 @@ export const releaseReference = z.discriminatedUnion("provider", [
   z.object({ provider: z.literal("youtube"), id: providerReference }),
   z.object({ provider: z.literal("artwork"), id: assetHash }),
   z.object({ provider: z.literal("musicbrainz-release"), id: musicBrainzId }),
-  z.object({ provider: z.literal("musicbrainz-release-group"), id: musicBrainzId }),
   z.object({ provider: z.literal("discogs-release"), id: z.string().regex(/^[1-9][0-9]{0,11}$/) }),
   z.object({ provider: z.literal("barcode"), id: barcode }),
   z.object({ provider: z.literal("audio"), id: assetHash }),
@@ -101,6 +101,7 @@ export type LetteringAsset = z.infer<typeof letteringAsset>;
 export const edition = z.object({
   key: fontId, title: label, artist: label, edition: label, artworkHash: assetHash.nullable(),
   references: z.array(releaseReference).max(100), evidence: z.string().min(1).max(1000),
+  musicBrainzReleaseGroup: musicBrainzId.optional(),
   direction: direction.optional(),
 });
 export type ReleaseEdition = z.infer<typeof edition>;

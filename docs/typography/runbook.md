@@ -79,9 +79,11 @@ publishing. Only run these commands against the selected isolated environment.
 A minimal fixture manifest is shown below. The artwork hash must equal the hash
 of the supplied file. A metadata-only edition can omit the artwork grant.
 References may identify a Spotify, Apple Music or YouTube item, authorized
-artwork, a MusicBrainz release or release group, a Discogs release, a
-checksum-valid UPC/EAN, or local audio by SHA-256. Each imported reference
-remains explicitly attached to the edition in its reviewed manifest.
+artwork, a MusicBrainz release, a Discogs release, a checksum-valid UPC/EAN,
+or local audio by SHA-256. An optional MusicBrainz release-group ID is stored
+on the edition as disambiguation metadata. It does not independently resolve a
+profile. Each reference alias remains explicitly attached to the edition in
+its reviewed manifest.
 
 ```json
 {

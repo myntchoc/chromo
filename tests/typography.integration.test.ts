@@ -88,6 +88,16 @@ it("reuses an explicitly linked edition and keeps alternate artwork separate", a
   expect(await (await request("profile?provider=spotify&id=unknown")).json()).toEqual({ profile: null });
 });
 
+it("accepts canonical release identifiers at the profile API without guessing an edition", async () => {
+  const reference = "0e1a7c1b-d13b-4f31-b2b2-bd3b7ba27c30";
+  const response = await request(`profile?provider=musicbrainz-release&id=${reference}`);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ profile: null });
+  expect((await request(`profile?provider=musicbrainz-release&id=${reference.toUpperCase()}`)).status).toBe(200);
+  expect((await request("profile?provider=musicbrainz-release&id=not-an-mbid")).status).toBe(400);
+  expect((await request("profile?provider=barcode&id=4006381333932")).status).toBe(400);
+});
+
 it("reads current profile inputs together before reusing the persisted snapshot", async () => {
   const statements: string[] = [];
   const instrumented = typographyRepository(drizzle(engine, { logger: {

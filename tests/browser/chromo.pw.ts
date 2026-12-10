@@ -406,6 +406,8 @@ test("theme preview, override and reset preserve the current recording and playb
   });
   const albumTheme = page.getByRole("button", { name: "Album theme", exact: true });
   await albumTheme.click();
+  await expect(page.getByText(/Timed lines glide upward/)).toBeVisible();
+  await expect(page.getByText(/active word sits in a pink block/)).toHaveCount(0);
   const samples = page.getByRole("group", { name: "Preview an album theme" });
   const preview = samples.getByRole("button", { name: "Paper Sun", exact: true });
   await preview.click();
@@ -983,8 +985,6 @@ test("an embedded cover themes local audio and a separate cover takes priority",
     await expect.poll(() => page.locator("audio").evaluate((audio) => audio instanceof HTMLAudioElement && audio.currentTime)).toBeGreaterThan(0.5);
     if (expected !== "afterimage") {
       await page.getByRole("button", { name: "Album theme", exact: true }).click();
-  await expect(page.getByText(/Timed lines glide upward/)).toBeVisible();
-  await expect(page.getByText(/active word sits in a pink block/)).toHaveCount(0);
       await expect(page.getByText(expected === "paper-sun" ? /cover embedded in this audio file/ : /uses the default palette/)).toBeVisible();
     }
   }

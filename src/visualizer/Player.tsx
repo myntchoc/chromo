@@ -91,9 +91,10 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   const sourceOpener = useRef<HTMLButtonElement>(null);
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(track.kind === "demo" ? demoDuration : 0);
-  // Keep seeks inside the media. WebKit on Linux can fail when seeking exactly to EOF.
-  const lastSeekablePosition = Math.max(0, duration - 0.001);
-  const timelinePosition = duration > 0 && position >= lastSeekablePosition ? duration : position;
+  // Leave room for media-clock rounding when seeking near EOF in WebKit.
+  const lastSeekablePosition = Math.max(duration * 0.99, duration - 0.05);
+  const seekedToEnd = useRef(false);
+  const timelinePosition = seekedToEnd.current || (duration > 0 && position >= duration) ? duration : position;
   const [seekCount, setSeekCount] = useState(0);
   const [playbackState, setPlaybackState] = useState<"paused" | "starting" | "buffering" | "playing">("paused");
   const playing = playbackState !== "paused";
@@ -356,7 +357,7 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
     setError(false);
     if (mascotMotion.current) void meter.current?.start(audio);
     try {
-      if (audio.currentTime > 0 && audio.currentTime >= lastSeekablePosition) seek(0);
+      if (audio.ended || seekedToEnd.current) seek(0);
       await audio.play();
     } catch (cause) {
       if (!(cause instanceof DOMException && cause.name === "AbortError")) {
@@ -369,8 +370,10 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   function seek(seconds: number) {
     const audio = audioRef.current;
     if (!audio) return;
+    const atEnd = duration > 0 && seconds >= duration;
+    seekedToEnd.current = atEnd;
     audio.currentTime = Math.min(seconds, lastSeekablePosition);
-    setPosition(audio.currentTime);
+    setPosition(atEnd ? duration : audio.currentTime);
   }
 
   function playChorus(seconds: number) {

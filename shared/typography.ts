@@ -89,6 +89,12 @@ export const knowledgeClaim = z.object({
 });
 export type KnowledgeClaim = z.infer<typeof knowledgeClaim>;
 
+const localAudio = z.object({
+  sha256: assetHash, trackTitle: label.optional(), isrc: z.string().regex(/^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$/i).optional(),
+  trackNumber: z.int().min(1).max(999).optional(), discNumber: z.int().min(1).max(99).optional(),
+  durationMs: z.int().min(1).max(86_400_000).optional(),
+}).refine((metadata) => Object.keys(metadata).length > 1, "Local audio metadata must include a track field");
+
 export const letteringAsset = z.object({
   id: fontId, hash: assetHash, role: typographyRole, text: label,
   classification: z.enum(["wordmark", "custom", "hand-drawn", "modified", "calligraphy", "illustration", "mixed", "supplied"]),
@@ -101,9 +107,12 @@ export type LetteringAsset = z.infer<typeof letteringAsset>;
 export const edition = z.object({
   key: fontId, title: label, artist: label, edition: label, artworkHash: assetHash.nullable(),
   references: z.array(releaseReference).max(100), evidence: z.string().min(1).max(1000),
+  localAudio: localAudio.optional(),
   musicBrainzReleaseGroup: musicBrainzId.optional(),
   direction: direction.optional(),
-});
+}).refine((release) => release.localAudio === undefined || release.references.some((reference) =>
+  reference.provider === "audio" && reference.id === release.localAudio?.sha256),
+"Local audio metadata must match an audio reference on the same edition");
 export type ReleaseEdition = z.infer<typeof edition>;
 
 export const profileResponse = z.object({

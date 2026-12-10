@@ -84,6 +84,10 @@ or local audio by SHA-256. An optional MusicBrainz release-group ID is stored
 on the edition as disambiguation metadata. It does not independently resolve a
 profile. Each reference alias remains explicitly attached to the edition in
 its reviewed manifest.
+Local audio records may also include the matching track title, ISRC,
+disc/track numbers and duration. The CLI verifies that the metadata hash
+matches an audio reference. It stores metadata only and does not store audio
+bytes.
 
 ```json
 {

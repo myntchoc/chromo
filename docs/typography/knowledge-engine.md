@@ -18,7 +18,7 @@ model or add another database or job queue.
 | Phase | Existing behavior | Remaining work |
 | --- | --- | --- |
 | 7A Providers | Claims can be imported from reviewed JSON manifests. | A provider registry with declared capabilities and access rules, bounded discovery, typed failures, budgets, and a permitted live metadata adapter. |
-| 7B Identity | Operator imports link Spotify, Apple, YouTube, artwork hashes, and canonical MusicBrainz/Discogs release identifiers, validated UPC/EANs and local-audio hashes to a distinct edition key. | Automated metadata disambiguation, persisted resolution evidence and conflict status. MusicBrainz release-group IDs are metadata only and cannot resolve an edition by themselves. |
+| 7B Identity | Operator imports link Spotify, Apple, YouTube, artwork hashes, and canonical MusicBrainz/Discogs release identifiers, validated UPC/EANs and local-audio hashes to a distinct edition key. Hash-bound local metadata accepts track title, ISRC, disc/track numbers and duration. | Automated metadata disambiguation, persisted resolution evidence and conflict status. MusicBrainz release-group IDs are metadata only and cannot resolve an edition by themselves. |
 | 7C Acquisition | Claims have role, font ID, optional variant, source URL, evidence tier, status and note. | Richer provenance and permissions, provider proposals, a separately moderated community submission path, and a legitimately sourced evaluation cohort. |
 | 7D Evidence | Claims can remain visible when a font is not deliverable. Different reviewed font IDs surface a conflict. | Reviewer and revision history, independent-source checks, family alias normalization, edition and role scope checks, withdrawn-claim invalidation, and policy-backed verification. |
 | 7E Substitutes | The resolver serves an authorized documented original, custom lettering or visual candidate. | Reviewed original-to-substitute relationships, a stored reason, license checks, coverage checks, and measurable human comparison. |
@@ -62,7 +62,8 @@ Sources: [MusicBrainz API](https://musicbrainz.org/doc/MusicBrainz_API),
 ## First implementation slice
 
 Canonical MusicBrainz release IDs, Discogs release IDs, checksum-validated
-UPC/EAN values, and local audio SHA-256 identifiers can now be represented as
-distinct exact aliases. A release-group ID belongs to the edition metadata and
-cannot independently resolve a profile. Operator-reviewed aliases link
-exact-release references to their edition.
+UPC/EAN values, and local audio SHA-256 identifiers can be represented as
+distinct exact aliases. Local track metadata must carry the same audio hash as
+the alias. A release-group ID belongs to edition metadata and cannot
+independently resolve a profile. Operator-reviewed aliases link exact-release
+references to their edition.

@@ -23,7 +23,7 @@ model or add another database or job queue.
 | 7D Evidence | Imports preserve immutable claim rows, increment revisions and link superseded claims. Official or documented identity stays verified even when the cover treatment is modified; rendering authorization remains separate. | Independent-source checks, family alias normalization, richer conflict resolution, role/edition scope enforcement, and withdrawal invalidation tests. |
 | 7E Substitutes | The resolver serves an authorized documented original, custom lettering or visual candidate. | Reviewed original-to-substitute relationships, a stored reason, license checks, coverage checks, and measurable human comparison. |
 | 7F Resolution | Profile reads reuse completed recognition per role. A reviewed album-title attribution skips new title work without blocking an unresolved artist-name role. New jobs cover the exact set of missing roles; legacy jobs cover both. Personal overrides stay separate. | Safe profile upgrades at playback boundaries and warm-cache discovery guarantees remain open. |
-| 7G Persistence | Editions, references, versioned knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. Withdrawing an artwork analysis grant restricts queued and completed jobs and clears derived recognition results. | Negative discovery caching, provider request budgets, a complete source policy audit, and invalidation tests for knowledge withdrawal and substitute changes. |
+| 7G Persistence | Editions, references, versioned knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. Withdrawing an artwork analysis grant restricts queued and completed jobs and clears derived recognition results. Profile reads requeue a stale role scope when a reviewed claim is withdrawn. | Negative discovery caching, provider request budgets, a complete source policy audit, and broader invalidation coverage for knowledge and substitute changes. |
 | 7H Corrections | The inspector exposes evidence and accepts rate-limited visual feedback and personal overrides. | Inaccurate-attribution reports, evidence submissions, moderation, audit and rollback, plus a clear original-versus-rendered substitute explanation. |
 | 7I Evaluation | A 45-cover, five-manifest licensed OCR set and masked player comparisons are available. | Independent typeface labels and held-out knowledge cases, cohort metrics, all ten end-to-end scenarios, hosted rehearsal and an honest production-readiness report. |
 
@@ -132,3 +132,36 @@ Older v12 results are not treated as coverage for the v13 recognizer, so the
 new artist matching behavior can be generated rather than hidden by a legacy
 completed job. Current v13 cohort accuracy and workload metrics remain
 unmeasured.
+
+## CHROMO-03 role-scope verification follow-up
+
+Commit `954229f3` adds the additive role-scope migration, role-aware profile
+resolution and worker inputs. Commit `a324cbf8` fixes the reviewed-claim
+withdrawal path: when that role becomes unresolved again, a profile read
+reactivates the existing stale or restricted job for that exact scope, clearing
+its old result, lease and attempts. Grant invalidation uses NULL-safe source
+checks so a missing source cannot leave derived OCR data available. The
+regression test exercises adding and then withdrawing an artist claim and
+confirms that the same artist-only job returns to `pending`.
+
+The focused final verification on the current commit passed all 18 typography
+integration tests, TypeScript, Drizzle migration consistency and Biome lint:
+
+```sh
+rtk bypass npx vitest run tests/typography.integration.test.ts
+npm run typecheck
+npm run db:check
+rtk bypass npm run lint
+```
+
+The broader regression before the focused follow-up passed 238 TypeScript tests,
+50 Python tests, type checking, lint, migration consistency and production
+build. The build emitted the existing large JavaScript chunk warning. Chromium
+and WebKit desktop/mobile review is documented in the
+[implementation checklist](implementation.md); this follow-up changes server
+queue handling only and does not alter rendered UI. The visual artifact remains
+at `/Users/mynt/.codex/visualizations/2026/12/10/01a25f91-495e-7342-b114-47cae8b24661/typography/typography-review.html`.
+
+The role-scoped recognizer supports album-title and artist-name only. It has not
+been measured on an independent cohort; legacy v12 statistics do not establish
+v13 accuracy, typeface identification, or production readiness.

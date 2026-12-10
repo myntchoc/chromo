@@ -130,6 +130,7 @@ test("imported TTML preserves word and line timing with implicit paragraph start
   await expect(word).toHaveAttribute("style", /--word-progress:/);
   await expect(word).toHaveCSS("text-decoration-line", "none");
   await expect(word).toHaveCSS("background-image", /linear-gradient/);
+  await expect(word).toHaveCSS("filter", /drop-shadow/);
   await expect(page.locator(".lyric-parallel")).toHaveCount(0);
   await seek(3.2);
   await expect(word).toHaveText("“Quiet,");
@@ -191,6 +192,36 @@ test("timed lyrics glide upward without overshoot and settle immediately on seek
   await seek(5.3);
   await expect(strip.locator(".lyric-active")).toHaveText("Blue drifts across the lawn");
   expect(await strip.evaluate((element) => element.getAnimations().length)).toBe(0);
+});
+
+test("a cue that outgrows the glide becomes keyboard-scrollable after text resize", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.goto("/player");
+  const cue = "風の音を聞きながら遠くまで歩いて行く夜の街に小さな灯りがともる".repeat(3);
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  await page.getByRole("dialog", { name: "Lyrics source" }).getByRole("button", { name: "Import lyrics", exact: true }).click();
+  const importer = page.getByRole("dialog", { name: "Import lyrics" });
+  await importer.getByLabel("Import lyrics for this recording").setInputFiles({
+    name: "wrapped.lrc", mimeType: "text/plain", buffer: Buffer.from(`[00:01.00] ${cue}\n[00:09.00] 終わり`),
+  });
+  await importer.getByRole("button", { name: "Back to lyrics" }).click();
+  const audio = page.locator("audio");
+  await audio.evaluate((node: HTMLAudioElement) => { node.currentTime = 2.1; });
+  await expect(page.locator(".lyric-flow .lyric-active")).toHaveText(cue);
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  const reader = page.getByRole("region", { name: "Current lyric" });
+  await expect(reader).toHaveText(cue);
+  await expect(reader).toHaveAttribute("tabindex", "0");
+  await reader.focus();
+  await reader.press("End");
+  await expect.poll(() => reader.evaluate((element) =>
+    element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThan(2);
+
+  await reader.press("Tab");
+  await audio.evaluate((node: HTMLAudioElement) => { node.currentTime = 9.5; });
+  await expect(page.locator(".lyric-flow .lyric-active")).toHaveText("終わり");
 });
 
 test("local lyrics without language tags load the Japanese font when they contain kana", async ({ page }) => {
@@ -383,7 +414,8 @@ test("theme preview, override and reset preserve the current recording and playb
   await expect(stage).toHaveAttribute("data-theme", "afterimage");
   await expect(shell).not.toHaveCSS("background-color", automaticColor);
   await expect(stage.locator('.demo-cover[data-cover="blue-hour"]')).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Porch Light", exact: true })).toBeVisible();
+  const trackTitle = page.getByRole("heading", { name: "Porch Light", exact: true });
+  await expect(trackTitle).toHaveCSS("font-family", /Archivo Black/);
   await expect.poll(position).toBeCloseTo(6, 1);
   await expect(audio).toHaveJSProperty("paused", true);
   await page.reload();
@@ -394,6 +426,7 @@ test("theme preview, override and reset preserve the current recording and playb
   await page.getByRole("button", { name: "Back to lyrics", exact: true }).click();
   await expect(stage).toHaveAttribute("data-theme", "blue-hour");
   await expect(shell).toHaveCSS("background-color", automaticColor);
+  await expect(trackTitle).toHaveCSS("font-style", "italic");
 });
 
 test("keyboard source reordering keeps focus and persists the enabled order", async ({ page }) => {

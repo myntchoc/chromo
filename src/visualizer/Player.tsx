@@ -38,10 +38,11 @@ const demoLight: Record<ThemeRecipe, string> = { "blue-hour": "#455474", "paper-
 type AlbumLayout = {
   font: AlbumFont;
   recipe: ThemeRecipe;
+  override?: ThemeRecipe;
   treatment?: NonNullable<ReturnType<typeof useLocalArtwork>["artwork"]>["treatment"];
 };
 
-function useAlbumLayout(layout: AlbumLayout, lyrics: Lyrics, position: number, sample: string) {
+function useAlbumLayout(layout: AlbumLayout, lyrics: Lyrics, position: number, sample: string, playing: boolean) {
   const face = albumFonts[layout.font].face;
   const probe = useMemo(() => ({ face, sample, loaded: document.fonts.check(face, sample) }), [face, sample]);
   const [loadedProbe, setLoadedProbe] = useState(probe.loaded ? probe : undefined);
@@ -60,9 +61,10 @@ function useAlbumLayout(layout: AlbumLayout, lyrics: Lyrics, position: number, s
   useLayoutEffect(() => {
     const previous = previousPosition.current;
     previousPosition.current = position;
-    if (!ready || shown === layout || (lyrics.kind === "timed" && !atLyricBoundary(lyrics, previous, position))) return;
+    const automaticUpdateDuringPlayback = playing && shown.override === layout.override && lyrics.kind === "timed";
+    if (!ready || shown === layout || (automaticUpdateDuringPlayback && !atLyricBoundary(lyrics, previous, position))) return;
     setShown(layout);
-  }, [layout, lyrics, position, ready, shown]);
+  }, [layout, lyrics, playing, position, ready, shown]);
   return shown;
 }
 
@@ -219,9 +221,9 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   const fontId = track.kind === "demo" ? recipeFonts[recipe]
     : (options.theme ? undefined : typeface?.font) ?? artworkFont(artwork, recipe, options.theme);
   const sample = useMemo(() => albumFontSample(track.title, noLyrics), [track.title]);
-  const layout = useMemo<AlbumLayout>(() => ({ font: fontId, recipe, treatment: artwork?.treatment }),
-    [artwork?.treatment, fontId, recipe]);
-  const activeLayout = useAlbumLayout(layout, displayLyrics, positionMs, sample);
+  const layout = useMemo<AlbumLayout>(() => ({ font: fontId, recipe, override: options.theme, treatment: artwork?.treatment }),
+    [artwork?.treatment, fontId, options.theme, recipe]);
+  const activeLayout = useAlbumLayout(layout, displayLyrics, positionMs, sample, playing);
   const font = albumFonts[activeLayout.font];
   const treatment = activeLayout.treatment;
   const light = artwork?.treatment;

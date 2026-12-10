@@ -97,11 +97,12 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
   const activeWord = active ? activeWordIndex(active, positionMs) : -1;
   const line = useRef<HTMLParagraphElement>(null);
   const reader = useRef<HTMLElement>(null);
-  const isReading = density === "reading";
+  const [oversizedCue, setOversizedCue] = useState<LyricLine>();
+  const isReading = density === "reading" || (active !== undefined && active === oversizedCue);
   const [readerFocused, setReaderFocused] = useState(false);
   const readerAccessible = isReading || readerFocused;
   const shortGap = playing && !active && previous?.endMs !== undefined && next &&
-    next.startMs - previous.endMs <= 500 && lyricDensity(previousText) !== "reading";
+    next.startMs - previous.endMs <= 500 && previous !== oversizedCue && lyricDensity(previousText) !== "reading";
   const flowing = playing !== undefined && Boolean(active || shortGap) && simultaneous.length <= 1 && !readerAccessible;
   const strip = useRef<HTMLDivElement>(null);
   const glide = useRef<Animation | undefined>(undefined);
@@ -138,18 +139,33 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
   }, [flowing, index, lines, playing, positionMs, recordingId, reducedMotion, seekCount]);
   useLayoutEffect(() => {
     const list = strip.current;
-    if (!flowing || !list) return;
-    const observer = new ResizeObserver(() => {
+    const stage = list?.parentElement;
+    if (!flowing || !list || !stage) return;
+    const reflow = () => {
       const incoming = line.current;
-      if (!incoming || incoming.offsetTop === previousCue.current.offset) return;
+      if (!incoming) return;
+      if (active && incoming.offsetHeight + list.offsetTop > stage.clientHeight) {
+        setOversizedCue(active);
+        return;
+      }
+      const offset = incoming.offsetTop;
+      if (offset === previousCue.current.offset) return;
       glide.current?.cancel();
-      previousCue.current.offset = incoming.offsetTop;
-      list.style.transform = `translateY(${-incoming.offsetTop}px)`;
-    });
+      previousCue.current.offset = offset;
+      list.style.transform = `translateY(${-offset}px)`;
+    };
+    reflow();
+    const observer = new ResizeObserver(reflow);
     observer.observe(list);
+    observer.observe(stage);
     return () => observer.disconnect();
-  }, [flowing]);
-  useLyricFit(line, text, flowing ? "reading" : density, `${fullscreen}:${readingFont}:${lyrics.kind}`);
+  }, [active, flowing]);
+  useLayoutEffect(() => {
+    if (active && oversizedCue && active !== oversizedCue) {
+      setOversizedCue((cue) => cue === active ? cue : undefined);
+    }
+  }, [active, oversizedCue]);
+  useLyricFit(line, text, flowing || isReading ? "reading" : density, `${fullscreen}:${readingFont}:${lyrics.kind}`);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: An incoming cue resets the reading area's scroll position.
   useEffect(() => {

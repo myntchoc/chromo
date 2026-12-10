@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { demoAudio } from "../../src/visualizer/demo";
-import { ratio, type Rgb } from "../../src/visualizer/palette";
+import { ratio, type Rgb, type ThemeRecipe } from "../../src/visualizer/palette";
 
 const recordings = [
   { title: "Night Recording", album: "Night", color: "#142d60", recipe: "blue-hour" },
@@ -26,7 +26,7 @@ async function holdArtwork(page: Page, fileName: string) {
 
 async function pairRecordings(
   page: Page,
-  selected: readonly (typeof recordings)[number][] = recordings.slice(0, 2),
+  selected: readonly { title: string; album: string; color: string; recipe: ThemeRecipe; accent?: string }[] = recordings.slice(0, 2),
   pendingRecipe?: string,
 ) {
   await page.goto("/import");
@@ -38,19 +38,22 @@ async function pairRecordings(
   });
   await page.getByRole("link", { name: "Open library" }).click();
   const audio = { name: "original.wav", mimeType: "audio/wav", buffer: Buffer.from(await demoAudio(50).arrayBuffer()) };
-  for (const [index, { title, color, recipe }] of selected.entries()) {
+  for (const [index, { title, color, recipe, accent }] of selected.entries()) {
     await page.getByRole("link", { name: `Use local audio for ${title}, entry ${index + 1}` }).click();
     await page.getByLabel("Audio file", { exact: true }).setInputFiles(audio);
-    const dataUrl = await page.evaluate((fill) => {
+    const dataUrl = await page.evaluate(({ fill, accent }) => {
       const canvas = document.createElement("canvas");
-      canvas.width = 32;
-      canvas.height = 32;
+      canvas.width = canvas.height = accent ? 512 : 32;
       const context = canvas.getContext("2d");
       if (!context) throw new Error("Canvas is unavailable");
       context.fillStyle = fill;
-      context.fillRect(0, 0, 32, 32);
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      if (accent) {
+        context.fillStyle = accent;
+        context.fillRect(230, 230, 48, 48);
+      }
       return canvas.toDataURL();
-    }, color);
+    }, { fill: color, accent });
     await page.getByLabel("Album artwork (optional)").setInputFiles({
       name: `${recipe}.png`, mimeType: "image/png", buffer: Buffer.from(dataUrl.split(",")[1] ?? "", "base64"),
     });
@@ -225,6 +228,21 @@ test("slightly different encodings of the same album cover share the presentatio
   await expect(sleeve(page)).toHaveCSS("--cover-width", original.width);
 });
 
+
+test("near-identical covers with different accents keep their own lighting", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await pairRecordings(page, [
+    { ...recordings[0], color: "#080808", accent: "#ff2020" },
+    { ...recordings[3], color: "#080808", accent: "#20ff20" },
+  ]);
+  const shell = page.locator(".chromo-demo[data-listening]");
+  const lighting = () => shell.evaluate((element) => (element as HTMLElement).style.getPropertyValue("--album-light"));
+  await expect.poll(lighting).toBe("#20ff20");
+  await back(page).click();
+  await expect.poll(lighting).toBe("#ff2020");
+  await next(page).click();
+  await expect.poll(lighting).toBe("#20ff20");
+});
 
 test("late artwork keeps the current lyric steady and activates at the next timed cue", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });

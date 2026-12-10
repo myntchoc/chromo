@@ -102,6 +102,13 @@ npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db inspect youtube 
 ```
 
 An album profile request can queue an existing edition with a valid artwork and derived-data grant.
+For a metadata-only example, import
+[`charli-xcx-brat-2024.json`](../../typography/knowledge/charli-xcx-brat-2024.json)
+and inspect `apple 1739079976`. This edition documents the Arial family and
+intentionally rasterized artwork treatment. The profile exposes the attribution
+under Typeface evidence. The entry supplies neither an artwork analysis grant
+nor a deliverable font.
+
 Each worker run also enqueues currently reviewed editions and handles a
 bounded number of jobs. No user request enqueues an external URL or paid work.
 For a hosted deployment, run the worker periodically with a read-only artwork
@@ -193,7 +200,10 @@ cp /tmp/chromo-review/recognition/{archivo-1,bungee-2,no-lettering-2}.png /tmp/c
 npm exec -- tsx scripts/typography-visual.ts \
   "$baseline_url" "$candidate_url" /tmp/chromo-review /tmp/chromo-type-db
 python typography/review.py /tmp/chromo-review \
-  /tmp/chromo-review/recognition/recognition.json /tmp/chromo-corpus-report.json
+  /tmp/chromo-review/recognition/recognition.json /tmp/chromo-corpus-report.json \
+  --specimen-catalog /tmp/chromo-catalog \
+  --specimen-catalog /tmp/chromo-review/recognition/worker
+node scripts/typography-review-browser.mjs /tmp/chromo-review/typography-review.html
 ```
 
 Set `baseline_url` and `candidate_url` to running local builds. The comparison
@@ -205,7 +215,7 @@ path/to/report.json`. Repeat this option for each benchmark. The generator
 verifies each report against its manifest and checks for duplicate covers or
 split conflicts across the combined inputs.
 
-To show same-text candidate specimens, pass the corresponding catalog with
+To include same-text candidate specimens, pass the corresponding catalog with
 `--specimen-catalog /tmp/chromo-catalog`. For the controlled benchmark, pass
 `--specimen-catalog /tmp/chromo-review/recognition/worker`. Repeat the option for
 each distinct catalog version. Keep the private source and delivery notice
@@ -213,6 +223,10 @@ directories available while generating the review. The report shows PNGs for
 up to three candidates per title region when their catalog version, font
 source, notice, delivery permissions, glyph coverage and axis values can be
 verified.
+
+The browser check uses the repository's Playwright Chromium and WebKit
+binaries. It opens the report at desktop and mobile widths, decodes the images,
+tests each filter and tests keyboard disclosure.
 
 Open `/tmp/chromo-review/typography-review.html` in a browser. Keep the generated
 PNGs and their relative paths alongside the HTML. The report checks attribution

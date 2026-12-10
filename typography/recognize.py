@@ -209,6 +209,8 @@ OCR_BIDI_MARKS = str.maketrans("", "", "\u061c\u200e\u200f")
 
 
 def specimen_text(text, reference, scripts):
+    if not set(scripts).difference({"Latn", "Grek", "Cyrl"}):
+        return text
     unspaced = UNSPACED_SCRIPTS.intersection(scripts)
 
     def comparable(value):
@@ -763,7 +765,7 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng"):
                 if geometry:
                     observed, region["perspective"] = geometry
                 reference = title if role == "album-title" else artist
-                sample = specimen_text(text, reference, scripts) if set(scripts) - {"Latn", "Grek", "Cyrl"} else text
+                sample = specimen_text(text, reference, scripts)
                 candidates = rank_candidates(registry_root, fonts, descriptors, sample, observed)
                 joined = longest_joined_run(observed) if uppercase_latin else 0
                 closest = candidates[0]["joinedRun"] if candidates else 0

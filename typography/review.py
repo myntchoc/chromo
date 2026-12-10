@@ -58,9 +58,7 @@ def candidate_images(root, catalog, regions, title):
     for index, region in enumerate(regions):
         if region["role"] != "album-title":
             continue
-        text = region["text"]
-        if set(region["scripts"]) - {"Latn", "Grek", "Cyrl"}:
-            text = specimen_text(text, title, region["scripts"])
+        text = specimen_text(region["text"], title, region["scripts"])
         for candidate in region["candidates"][:3]:
             path = approved_specimen(root, catalog, text, candidate)
             if path is not None:

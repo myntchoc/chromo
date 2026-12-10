@@ -1,5 +1,20 @@
 # Album typography implementation checklist
 
+## Handoff status
+
+The local integration is on `feat/album-typography`. The
+[runbook](runbook.md) covers installation, migration, catalog publication,
+rights-reviewed imports, worker operation, review generation and rollback.
+The [phase gates](#gates) record the evidence and limitations for each phase.
+
+| Acceptance area | Current evidence |
+| --- | --- |
+| Real-cover recognition | 45 licensed covers across five manifests. V12 associated 10/43 printed titles, including 2/16 held-out titles. The target is 500 releases. |
+| Typeface accuracy | The licensed covers lack independent typeface labels. The real-cover recall, match precision and rejection targets remain unevaluated. Controlled results and their caveats are in the [recognition study](#recognition-study). |
+| Review and rendering | The review has 48 cases and 53 local PNGs. Desktop and mobile Chromium and WebKit passed image loading, filter and keyboard checks. The 12 masked licensed player captures cover three albums and had zero measured horizontal clipping. |
+| Human fidelity | No human compatibility or overall visual rubric score has been recorded. See the [rubric](#visual-quality-rubric). |
+| Operations | Catalog, claims, profiles and jobs were verified on an isolated local database. Hosted migrations, latency and worker operations remain unverified. |
+
 ## Repository inventory
 
 The starting point is the committed album presentation branch, `3d766758`.
@@ -31,7 +46,7 @@ rights-cleared font specimens and original synthetic covers for recognition test
 | 4. Procedural typography | Blocked | `TypographyTitle.tsx`, `typography.css`, the existing palette and lyric stage produce procedural lighting, texture, sizing, alignment and motion effects. Synthetic screen captures are available. Discovery rights and human fidelity rubric remain open. |
 | 5. Profiles and jobs | Complete with documented limitations | Migrations `0005` and `0006`, Pages routes, isolated worker, alias and profile tests, deduplication and lease recovery. Local warm profile requests reused the persisted snapshot under load. Hosted migration, operating budgets and hosted cache latency remain unmeasured. |
 | 6. Shaping | Blocked | Browser shaping, on-demand catalog fallback and line-level rendering at unsafe word boundaries. Eleven script samples ran in the player. Chromium and WebKit regression tests cover timed splits, regional Chinese delivery errors and the YouTube transcript fallback. Complete glyph and shaping evidence across browser hosts and language subsets remains open. |
-| 7. Verified knowledge | Complete with documented limitations | Reviewed source records, conflicts, provenance and independent delivery gating. Tested that a verified restricted face retains its attribution and is not served. No new commercial attributions were asserted. |
+| 7. Verified knowledge | Complete with documented limitations | Reviewed source records, conflicts, provenance and independent delivery gating. Tested restricted attribution without serving the font. A reviewed metadata-only BRAT record documents Arial at the family level and the intentionally rasterized cover treatment. No variant or delivery rights were established. |
 | 8. Custom lettering | Complete with documented limitations | Reviewed, hash-bound transparent raster and restricted SVG path formats. Tests reject external SVG resources. Official assets require an appropriate grant and have not been obtained. |
 | 9. Corrections and preferences | Complete with documented limitations | Device and Clerk-scoped versioned choices, preview and reset, plus separate factual and quality reports. Tests cover isolation and persistence. Broader cross-release preference learning and moderation tooling remain open. |
 
@@ -527,7 +542,8 @@ The OCR disclosures include 24 same-text PNG specimens from the top three
 recorded candidates per title region where the exact benchmark catalog permits
 delivery and the font covers the text. Each specimen uses the recorded axis
 settings. The candidate ranks describe OCR evidence. The player captions
-describe the rendered choices.
+describe the rendered choices. The licensed captures show the selected fonts
+in the player and do not include separate specimens for those selections.
 
 The rendered review passed at 1440 × 900 and 390 × 844 in both Chromium and
 WebKit. Each run decoded 53 local PNGs after opening the comparisons and OCR

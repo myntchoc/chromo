@@ -566,7 +566,8 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng"):
                         region["classification"] = "typeface-like"
         regions.append(region)
 
-    return {"model": MODEL, "catalogVersion": registry["version"], "artworkHash": record["sha256"], "regions": regions}
+    model = MODEL if os.environ.get("TYPOGRAPHY_TESSDATA_DIR") else MODEL + "-system-packs"
+    return {"model": model, "catalogVersion": registry["version"], "artworkHash": record["sha256"], "regions": regions}
 
 
 if __name__ == "__main__":

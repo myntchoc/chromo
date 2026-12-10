@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image
 
 from catalog import canonical, digest, specimen_mask, write_atomic
-from recognize import MODEL, analyze
+from recognize import analyze
 
 SAMPLES = (
     ("eng", "archivo", "MORNING SIGNAL", "PAPER WINDOW"),
@@ -52,15 +52,16 @@ def run(root, output):
             matched = next((region for region in regions if region["candidates"]), None)
             source_candidate = next((item for item in matched["candidates"] if item["fontId"] == variant), None) if matched else None
             cases.append(dict(languages=languages, title=title, sourceFont=variant, image=path.name,
-                              detected=bool(regions), ranked=matched is not None,
+                              detected=bool(regions), literalTitle=any(region["text"] == title for region in regions),
+                              ranked=matched is not None,
                               sourceTopFive=bool(source_candidate and source_candidate["retrievalRank"] <= 5),
                               sourceRerankedFirst=bool(matched and matched["candidates"][0]["fontId"] == variant),
                               exactVisualSource=bool(matched and matched["match"] == variant),
                               regions=result["regions"]))
     totals = dict(cases=len(cases))
-    for key in ("detected", "ranked", "sourceTopFive", "sourceRerankedFirst", "exactVisualSource"):
+    for key in ("detected", "literalTitle", "ranked", "sourceTopFive", "sourceRerankedFirst", "exactVisualSource"):
         totals[key] = sum(case[key] for case in cases)
-    report = dict(model=MODEL, catalogVersion=registry["version"], totals=totals, cases=cases)
+    report = dict(model=result["model"], catalogVersion=registry["version"], totals=totals, cases=cases)
     write_atomic(output / "multilingual.json", canonical(report))
     return report
 

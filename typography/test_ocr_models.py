@@ -44,7 +44,6 @@ class PackTest(unittest.TestCase):
             verify_packs(target, "eng", lock)
             with self.assertRaisesRegex(ValueError, "outside the reviewed pack list"):
                 verify_packs(target, "eng+ell", lock)
-            verify_packs.cache_clear()
             (target / "eng.traineddata").write_bytes(b"tampered")
             with self.assertRaisesRegex(ValueError, "pinned revision"):
                 verify_packs(target, "eng", lock)

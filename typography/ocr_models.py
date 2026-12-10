@@ -33,7 +33,6 @@ def verify_file(data, file, expected):
         raise ValueError(f"OCR file does not match the pinned revision: {file}")
 
 
-@lru_cache(maxsize=8)
 def verify_packs(directory, languages, lock_path=LOCK):
     files = read_lock(lock_path)["files"]
     for name in language_names(languages):

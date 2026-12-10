@@ -321,12 +321,15 @@ the model lock file.
 
 | Measure | V6 | V7 |
 | --- | ---: | ---: |
-| Detected album title | 22/26 | 22/26 |
+| OCR associated with the supplied title | 22/26 | 22/26 |
+| Literal OCR transcription of the supplied title | 12/26 | 12/26 |
 | Source in retrieval top five | 20/26 | 20/26 |
 | Source ranked first after visual comparison | 18/26 | 19/26 |
 | Source accepted as an exact visual match | 5/26 | 5/26 |
 
-The two Thai titles improved from 0.40 and 0.46 similarity to 0.90 and
+The benchmark supplies the language packs and title text for each cover. Eight
+ranked cases had one compatible family and could measure coverage without a
+comparative identification. The two Thai titles improved from 0.40 and 0.46 similarity to 0.90 and
 0.96. Both reached the ranking stage with one compatible family, so the worker
 withheld exact identification. The four missed title readings were one Greek,
 one Hebrew, one Simplified Chinese and one mixed Arabic–English cover.
@@ -337,7 +340,8 @@ fonts still need independent evaluation.
 A fresh local PGlite database published the 21-face catalog, imported the
 generated Japanese–English edition, processed one V7 job, and returned its
 album-title evidence through the YouTube alias. The four visually tied CJK
-variants remained unconfirmed. The Docker daemon was unavailable and the worker
+variants remained unconfirmed. A legacy grant with a duplicated language
+processed under a separate key and returned identical recognition evidence. The Docker daemon was unavailable and the worker
 image remains unverified.
 
 With the [local runbook](runbook.md) dependencies and packs installed, run the

@@ -60,7 +60,7 @@ publishing. Only run these commands against the selected isolated environment.
   Tesseract languages such as `jpn+eng`. The pinned pack set is `eng`, `rus`,
   `ell`, `ara`, `heb`, `hin`, `tha`, `jpn`, `kor`, `chi_sim` and `chi_tra`.
   Choose up to four distinct packs in reading priority order. The default is
-  `eng`. The worker checks rights before opening
+  `eng`. The import rejects unlisted packs and duplicate names. The worker checks rights before opening
   the image. Enable `publishEvidence` only if the grant permits public OCR and region evidence. Spotify, Apple Music and YouTube provider artwork stays out of analysis
   by default. The local inspector can read approved artwork on-device and only
   sends its hash to the catalog when the listener requests that lookup.
@@ -115,6 +115,10 @@ packs at job time and fails the job if it cannot load one. Run
 resource limits and an isolated development database first. The Docker daemon
 was unavailable during local verification, so the native commands are the
 verified path.
+
+`process` requires `TYPOGRAPHY_TESSDATA_DIR` so local and hosted jobs use the
+same pinned data. Standalone recognition with system packs emits a separate
+model name for development comparisons.
 
 The job key scopes artwork, release text, catalog and model versions. Jobs have
 90-second leases, at most three attempts and exponential retry backoff.

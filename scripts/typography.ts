@@ -27,12 +27,7 @@ const grant = z.object({
   source: z.enum(["owned", "licensed"]), analyze: z.literal(true), retainDerived: z.literal(true),
   publishEvidence: z.boolean().default(false), sha256: assetHash,
   file: z.string().min(1).max(300), evidence: z.string().min(1).max(1000),
-  languages: z.string().regex(/^[a-z0-9_]+(?:\+[a-z0-9_]+){0,3}$/)
-    .refine((value) => {
-      const languages = value.split("+");
-      return new Set(languages).size === languages.length;
-    }, "OCR languages must be distinct")
-    .default("eng"),
+  languages: z.string().regex(/^[a-z0-9_]+(?:\+[a-z0-9_]+){0,3}$/).default("eng"),
 });
 const operatorRelease = z.object({
   release: edition, artwork: grant.optional(),
@@ -145,7 +140,16 @@ async function importRelease(db: Db, path: string) {
   const config = operatorRelease.parse(JSON.parse((await readLocal(folder, path.split("/").at(-1) ?? "", 256 * 1024)).toString()));
   const { release, artwork } = config;
   if (artwork && release.artworkHash !== artwork.sha256) throw new Error("Grant must match the release edition");
-  if (artwork) await localPath(folder, artwork.file);
+  if (artwork) {
+    const languages = artwork.languages.split("+");
+    if (new Set(languages).size !== languages.length) throw new Error("OCR languages must be distinct");
+    const lock = z.object({ files: z.record(z.string(), z.unknown()) }).parse(
+      JSON.parse(await readFile(new URL("../typography/ocr-models.json", import.meta.url), "utf8")),
+    );
+    const unsupported = languages.find((language) => !Object.hasOwn(lock.files, `${language}.traineddata`));
+    if (unsupported) throw new Error(`Unsupported OCR language pack: ${unsupported}`);
+    await localPath(folder, artwork.file);
+  }
   const keys = [...new Set(release.references.map(({ provider, id }) => {
     if (provider === "artwork" && id !== release.artworkHash) throw new Error("Artwork alias must match the edition");
     return `${provider}:${id}`;
@@ -285,7 +289,7 @@ async function consume(db: Db, catalog: string, catalogVersion: string, artworkR
       const manifest = join(temporary, "grant.json");
       await writeFile(manifest, JSON.stringify({ ...artwork, file: "source" }));
       const { stdout } = await runPython("recognize.py", [manifest, catalog, "--title", release.title,
-        "--artist", release.artist, "--languages", artwork.languages]);
+        "--artist", release.artist, "--languages", [...new Set(artwork.languages.split("+"))].join("+")]);
       const result = recognition.parse(JSON.parse(stdout));
       if (result.artworkHash !== job.artworkHash || result.catalogVersion !== job.catalogVersion || result.model !== modelVersion) {
         throw new Error("Analysis returned a different input version");
@@ -309,6 +313,9 @@ async function consume(db: Db, catalog: string, catalogVersion: string, artworkR
 async function main() {
   const [workspace, action, source, extra, budget] = process.argv.slice(2);
   if (!workspace || !action || !source) throw new Error("Use: typography.ts local:<database-dir>|neon import|publish|process|inspect <source> [artwork-root] [job-limit]");
+  if (action === "process" && !process.env.TYPOGRAPHY_TESSDATA_DIR) {
+    throw new Error("Set TYPOGRAPHY_TESSDATA_DIR to the installed pinned OCR packs before processing");
+  }
   const local = workspace.startsWith("local:") ? new PGlite(resolve(workspace.slice(6))) : undefined;
   try {
     const db = local ? pgliteDrizzle(local) : (() => {

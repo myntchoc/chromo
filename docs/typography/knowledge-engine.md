@@ -1,0 +1,64 @@
+# Album typography knowledge engine
+
+## Reconnaissance
+
+This assessment was made against `feat/album-typography` at
+`abfd0e93`. The [Phase 1–9 implementation checklist](implementation.md)
+and [operational runbook](runbook.md) are the current implementation records.
+The branch already contains the typography catalog, artwork permissions,
+reviewed claim imports, exact and inferred profile resolution, edition aliases,
+background OCR jobs, user font preferences, custom lettering, and the visual
+review report.
+
+The new CHROMO-03 scope extends those features. It does not replace their data
+model or add another database or job queue.
+
+## Gap analysis
+
+| Phase | Existing behavior | Remaining work |
+| --- | --- | --- |
+| 7A Providers | Claims can be imported from reviewed JSON manifests. | A provider registry with declared capabilities and access rules, bounded discovery, typed failures, budgets, and a permitted live metadata adapter. |
+| 7B Identity | Operator imports link Spotify, Apple, YouTube, and artwork references to a distinct edition key. | Canonical release IDs, barcodes and audio hashes; metadata disambiguation; persisted resolution evidence; safeguards against inheriting typography through release groups. |
+| 7C Acquisition | Claims have role, font ID, optional variant, source URL, evidence tier, status and note. | Richer provenance and permissions, provider proposals, a separately moderated community submission path, and a legitimately sourced evaluation cohort. |
+| 7D Evidence | Claims can remain visible when a font is not deliverable. Different reviewed font IDs surface a conflict. | Reviewer and revision history, independent-source checks, family alias normalization, edition and role scope checks, withdrawn-claim invalidation, and policy-backed verification. |
+| 7E Substitutes | The resolver serves an authorized documented original, custom lettering or visual candidate. | Reviewed original-to-substitute relationships, a stored reason, license checks, coverage checks, and measurable human comparison. |
+| 7F Resolution | A cached edition profile resolves each typography role, and personal overrides are separate. | Demonstrate zero redundant analysis on a fully resolved role, safe enrichment for unknown releases, and non-disruptive upgrades when evidence improves. |
+| 7G Persistence | Editions, references, knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. | Claim history, source access policy, negative discovery caching, discovery budgets, and invalidation tests for knowledge and license changes. |
+| 7H Corrections | The inspector exposes evidence and accepts rate-limited visual feedback and personal overrides. | Inaccurate-attribution reports, evidence submissions, moderation, audit and rollback, plus a clear original-versus-rendered substitute explanation. |
+| 7I Evaluation | A 45-cover, five-manifest licensed OCR set and masked player comparisons are available. | Independent typeface labels and held-out knowledge cases, cohort metrics, all ten end-to-end scenarios, hosted rehearsal and an honest production-readiness report. |
+
+## Reproduced branch baseline
+
+At `abfd0e93`, type checking passed, all 212 TypeScript tests passed, all
+49 Python tests passed, Biome lint passed, and `drizzle-kit check` passed.
+These checks establish a starting point. They do not exercise the new identity
+references or verify an external provider.
+
+The existing recognition cohort has 45 licensed covers, of which 43 show
+printed titles. V12 associated 10/43 printed titles and 2/16 held-out titles.
+Its typeface accuracy cannot be measured because those covers lack independent
+typeface labels. Do not count these figures as knowledge-engine coverage.
+
+## Provider access boundary
+
+MusicBrainz's API documentation requires a meaningful User-Agent and limits
+clients to at most one request per second. Its public web service is described
+as free for non-commercial use. Production eligibility, a shared rate limit,
+request caching, and retention must be resolved before automatically enabling
+the adapter. Unreviewed providers stay disabled for automated discovery.
+
+The first live BRAT lookup returned HTTP 503. The API was not retried. This
+does not establish whether the cause was this request, the shared host rate
+limit, or service load. The provider is not verified against a live response.
+
+Sources: [MusicBrainz API](https://musicbrainz.org/doc/MusicBrainz_API),
+[MusicBrainz rate limiting](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting),
+[MusicBrainz database license](https://musicbrainz.org/doc/MusicBrainz_Database/License).
+
+## First implementation slice
+
+Canonical MusicBrainz release and release-group IDs, Discogs release IDs,
+checksum-validated UPC/EAN values, and local audio SHA-256 identifiers can now
+be represented as distinct reference kinds. They remain explicit aliases to
+operator-reviewed edition records. Accepting a release-group ID alone does
+not merge it with a specific release edition.

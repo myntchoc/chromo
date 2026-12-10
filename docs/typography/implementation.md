@@ -6,6 +6,9 @@ The local integration is on `feat/album-typography`. The
 [runbook](runbook.md) covers installation, migration, catalog publication,
 rights-reviewed imports, worker operation, review generation and rollback.
 The [phase gates](#gates) record the evidence and limitations for each phase.
+The current CHROMO-03 reconnaissance, phase gap analysis and canonical
+identifier work are tracked in the
+[knowledge-engine handoff](knowledge-engine.md).
 
 | Acceptance area | Current evidence |
 | --- | --- |

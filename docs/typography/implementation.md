@@ -26,7 +26,7 @@ rights-cleared font specimens and original synthetic covers for recognition test
 | Phase | Status | Components and verification |
 | --- | --- | --- |
 | 1. Catalog and licensing | Complete with documented limitations | `typography/catalog.py`, starter source adapter, catalog publisher and delivery API. Ingested and published 21 pinned fonts to isolated PostgreSQL. Outer worker deployment and integration gates remain separate. |
-| 2. Detection and retrieval | Blocked | `typography/recognize.py` detects real title regions and rejects uncertain matches. V5 indexed retrieval was 15/15 on the original evaluation and 38/40 on fresh synthetic labels. V7 placed the source in the retrieval top five on 20/26 multilingual synthetic titles. V10 associated 5/17 printed titles in the 19-cover corpus and 0/6 in the held-out split. A larger corpus, independent typeface labels and generalization across scripts and stylization remain open. |
+| 2. Detection and retrieval | Blocked | `typography/recognize.py` detects real title regions and rejects uncertain matches. V5 indexed retrieval was 15/15 on the original evaluation and 38/40 on fresh synthetic labels. V7 placed the source in the retrieval top five on 20/26 multilingual synthetic titles. V11 associated 6/17 printed titles in the 19-cover corpus and 0/6 in the held-out split. A larger corpus, independent typeface labels and generalization across scripts and stylization remain open. |
 | 3. Reranking | Complete with documented limitations | Same-text overlap and nine or fewer variable-axis specimens per candidate. V5 controlled top-five after reranking was 15/15 on original labels and 39/40 on fresh labels. No broad independent evaluation of transforms, typography scripts, or variable axes. |
 | 4. Procedural typography | Blocked | `TypographyTitle.tsx`, `typography.css`, the existing palette and lyric stage produce procedural lighting, texture, sizing, alignment and motion effects. Synthetic screen captures are available. Discovery rights and human fidelity rubric remain open. |
 | 5. Profiles and jobs | Complete with documented limitations | Migrations `0005` and `0006`, Pages routes, isolated worker, alias and profile tests, deduplication and lease recovery. Local warm profile requests reused the persisted snapshot under load. Hosted migration, operating budgets and hosted cache latency remain unmeasured. |
@@ -248,6 +248,38 @@ and 3/3 blank-cover rejections. The seven controlled orientation and
 lettering cases passed their expected outcome checks within the revised
 retry budget.
 
+### V11 sharpening retry
+
+A development-only preprocessing probe recovered one previously missed title
+across six printed-title misses. The grayscale sharpening pass now runs after
+local contrast when upright OCR found text and time remains in the existing
+budget. The worker requires one complete exact metadata reading with confidence
+of at least 0.90. A second complete region at 0.80 or higher makes the evidence
+ambiguous. Font ranking still compares ink from the original image. The
+contrast retry retains its existing time reservation, so a slow analysis may
+skip sharpening.
+
+The local worker completed an approved job for *On the Northline*. Its persisted
+album profile recorded `on THE NORTHLINE` at 0.910 OCR confidence and kept the
+neutral title fallback. The detected box overlapped the hand annotation at
+0.450 IoU, below the 0.50 criterion.
+The case came from development and has no independently verified typeface.
+
+| Expanded corpus | V10 | V11 |
+| --- | ---: | ---: |
+| Title association across 19 covers | 5/17 | 6/17 |
+| Title association on six held-out artist groups | 0/6 | 0/6 |
+| Literal whole-title transcription | 4/17 | 4/17 |
+| Annotated boxes overlapping OCR | 12/23 | 12/23 |
+| False title associations on untitled covers | 0/2 | 0/2 |
+
+The pooled Wilson 95% intervals for title association were 13%–53% in V10 and
+17%–59% in V11. The original generated evaluation retained 15/15 top-five
+recall, 14/14 accepted match precision, 6/6 unknown rejection and 3/3 blank
+rejection. The seven controlled orientation and lettering checks also passed.
+These runs leave held-out association and independently labeled real-cover
+font retrieval open.
+
 ## Player and shaping measurements
 
 The [browser capture script](../../scripts/typography-visual.ts) drove the actual
@@ -329,13 +361,14 @@ require separate measurements.
 ### Unified visual review
 
 The [review generator](../../typography/review.py) combines 12 historical
-player screenshots across three generated covers, the controlled V10 OCR
-results, the 19-cover independent corpus, and four locally persisted profiles.
+player screenshots across three generated covers, the controlled V11 OCR
+results, the 19-cover independent corpus, and five locally persisted profiles.
 The generated comparison includes title-region overlays, two OCR specimens,
 candidate ranks and similarities, measured horizontal clipping, and captioned
 track-title fonts and materials. The independent cases show annotated title
 transcriptions, attributed artwork references, OCR bounds, and automated
-findings. Their three supplied album-title snapshots all resolved to neutral
+findings. The review flags a missed title box even if an unrelated OCR region
+overlaps that box. Their four supplied album-title snapshots all resolved to neutral
 fallback. Cases without a snapshot remain distinguishable from a neutral
 decision. The archive contains only generated artwork and specimens.
 

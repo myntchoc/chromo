@@ -16,12 +16,12 @@ from pathlib import Path
 from statistics import median
 
 from fontTools import unicodedata
-from PIL import Image, ImageChops, ImageFilter, ImageFont, ImageOps, features
+from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageFont, ImageOps, features
 
 from catalog import ASSET_ID, canonical, digest, read_local, specimen_mask, write_atomic
 from ocr_models import language_names, verify_packs
 
-MODEL = "tesseract-glyph-shape-v10"
+MODEL = "tesseract-glyph-shape-v11"
 MAX_ARTWORK_BYTES = 16 * 1024 * 1024
 MAX_PIXELS = 12_000_000
 MAX_REGIONS = 12
@@ -340,6 +340,16 @@ def estimated_rotation(mask):
     return angle if scores[angle] > scores[0] * 1.13 else 0
 
 
+def recover_enhanced_title(enhanced, original, languages, deadline, title, artist, association):
+    matches = [row for row in bounded_ocr(enhanced, languages, deadline)
+               if row["ocrConfidence"] >= .80 and len(text_key(row["text"])) >= 3
+               and role_of(row["text"], title, artist) == "album-title"]
+    if len(matches) == 1 and matches[0]["ocrConfidence"] >= .90:
+        row = matches[0]
+        return DetectedLine(row["text"], row["ocrConfidence"], row["rect"], original, association=association)
+    return None
+
+
 def detect_lines(image, languages, title, artist):
     budget = time.monotonic() + 32
 
@@ -418,15 +428,16 @@ def detect_lines(image, languages, title, artist):
         if not upright_artist and not recovered_artist:
             recovered_artist = [line for line in candidates if line.confidence >= .80 and
                                 role_of(line.text, title, artist) == "artist-name"][:1]
-    if enhanced is not None and not recovered_fragments:
-        matches = [row for row in bounded_ocr(enhanced, languages, budget)
-                   if row["ocrConfidence"] >= .90 and len(text_key(row["text"])) >= 3
-                   and role_of(row["text"], title, artist) == "album-title"]
-        if len(matches) == 1:
-            row = matches[0]
-            recovered = DetectedLine(row["text"], row["ocrConfidence"], row["rect"], image,
-                                     association="contrast-recovery")
-            return [recovered, *recovered_artist, *lines][:MAX_REGIONS]
+    if first is None and not upright_fragments and not recovered_fragments:
+        if enhanced is not None:
+            recovered = recover_enhanced_title(enhanced, image, languages, budget, title, artist, "contrast-recovery")
+            if recovered:
+                return [recovered, *recovered_artist, *lines][:MAX_REGIONS]
+        if lines and budget - time.monotonic() >= .4:
+            sharpened = ImageEnhance.Sharpness(gray).enhance(3)
+            recovered = recover_enhanced_title(sharpened, image, languages, budget, title, artist, "sharpening-recovery")
+            if recovered:
+                return [recovered, *recovered_artist, *lines][:MAX_REGIONS]
     return [*recovered_fragments, *recovered_artist, *lines][:MAX_REGIONS]
 
 

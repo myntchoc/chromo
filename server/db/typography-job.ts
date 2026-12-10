@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 
-export const typographyModelVersion = "tesseract-glyph-shape-v10";
+export const typographyModelVersion = "tesseract-glyph-shape-v11";
 
 export function typographyJobId(catalogVersion: string) {
   return sql`encode(sha256(convert_to(jsonb_build_array(e.key, e.release->>'artworkHash', e.release->>'title',

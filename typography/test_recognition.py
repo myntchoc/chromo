@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from catalog import digest
 from lettering import normalize
@@ -63,6 +63,37 @@ class RecognitionTest(unittest.TestCase):
             [recovery] = detect_lines(image, "eng", "Title", "Fixture Artist")
         self.assertEqual(recovery.association, "contrast-recovery")
         self.assertEqual(elapsed, 32)
+
+    def test_sharpening_recovers_one_exact_title_with_original_geometry(self):
+        image = Image.new("RGB", (300, 300), "#aaaaaa")
+        ImageDraw.Draw(image).rectangle((40, 55, 100, 70), fill="#666666")
+        gray_pixels = image.convert("L").tobytes()
+        imperfect = ocr_line([("NORTHLING", 93, (30, 50, 140, 74))])
+        correct = ocr_line([("NORTHLINE", 91, (30, 50, 140, 74))])
+        duplicate = ocr_line([("NORTHLINE", 93, (30, 150, 140, 174))])
+        weak = ocr_line([("NORTHLINE", 89, (30, 50, 140, 74))])
+        weaker_duplicate = ocr_line([("NORTHLINE", 89, (30, 150, 140, 174))])
+        for reads, expected in (([correct], True), ([correct, duplicate], False), ([correct, weaker_duplicate], False),
+                                ([imperfect], False), ([weak], False)):
+            with self.subTest(reads=reads):
+                def retry(frame, *_args):
+                    if frame.mode != "L":
+                        return []
+                    self.assertNotEqual(frame.tobytes(), gray_pixels)
+                    self.assertEqual(frame.size, image.size)
+                    return reads
+
+                with (patch("recognize.tesseract", return_value=[imperfect]),
+                      patch("recognize.retry_lines", return_value=[]),
+                      patch("recognize.local_contrast", return_value=None),
+                      patch("recognize.bounded_ocr", side_effect=retry)):
+                    lines = detect_lines(image, "eng", "Northline", "Fixture Artist")
+                recovered = [line for line in lines if line.association == "sharpening-recovery"]
+                self.assertEqual(len(recovered), int(expected))
+                if recovered:
+                    self.assertIs(recovered[0].normalized, image)
+                    self.assertEqual(recovered[0].rect, [30, 50, 140, 74])
+                    self.assertEqual(recovered[0].text, "NORTHLINE")
 
     def test_shared_credit_line_recovers_title_and_artist_word_bounds(self):
         header = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"

@@ -148,6 +148,9 @@ need to be configured for a public rollout.
 - Record the installed binary and language pack versions alongside each
   environment. When changing them, bump the worker model version in Python
   and TypeScript before reprocessing if output compatibility can change.
+  Stop the old worker schedule before switching model versions. Resume with
+  the matching Pages and worker builds so two worker versions do not mark
+  each other's queued jobs stale.
 
 ## Independent artwork benchmark
 

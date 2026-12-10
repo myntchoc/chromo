@@ -58,6 +58,7 @@ export const recognition = z.object({
     text: z.string().max(100), ocrConfidence: z.number().min(0).max(1),
     bounds: z.tuple([fraction, fraction, fraction, fraction]),
     orientation: z.number().min(-180).max(180),
+    perspective: z.object({ rightHeightRatio: z.number().min(.59).max(1.7), supportingGlyphs: z.int().min(5).max(40) }).optional(),
     role: z.enum(["album-title", "artist-name", "ambiguous", "other"]),
     classification: z.enum(["unclassified", "typeface-like", "unresolved-lettering", "connected-lettering"]),
     scripts: z.array(z.string().length(4)).max(32),

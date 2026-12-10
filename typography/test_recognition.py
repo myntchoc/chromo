@@ -131,3 +131,33 @@ class GeometryTest(unittest.TestCase):
         [line] = parse_ocr_lines("\n".join([header, *rows]), (500, 81))
         self.assertEqual(line["text"], "MORNING | LIGHT")
         self.assertEqual(line["rect"], [30, 13, 445, 65])
+
+    def test_perspective_normalization_requires_consistent_glyph_edges(self):
+        from PIL import ImageDraw
+        from evaluate_perspective import project
+        from recognize import normalize_perspective
+
+        mask = Image.new("L", (310, 60))
+        draw = ImageDraw.Draw(mask)
+        for x in range(0, 310, 39):
+            draw.rectangle((x, 0, x + 18, 59), fill=255)
+        self.assertIsNone(normalize_perspective(mask))
+        projected = project(mask, .65)
+        result = normalize_perspective(projected.crop(projected.getbbox()))
+        self.assertIsNotNone(result)
+        corrected, geometry = result
+        self.assertAlmostEqual(geometry["rightHeightRatio"], .65, delta=.08)
+        self.assertGreaterEqual(geometry["supportingGlyphs"], 6)
+        left = corrected.crop((0, 0, corrected.width // 4, corrected.height)).getbbox()
+        right = corrected.crop((corrected.width * 3 // 4, 0, corrected.width, corrected.height)).getbbox()
+        self.assertLessEqual(abs((left[3] - left[1]) - (right[3] - right[1])), 4)
+
+    def test_perspective_normalization_rejects_irregular_decorative_extents(self):
+        from PIL import ImageDraw
+        from recognize import normalize_perspective
+
+        mask = Image.new("L", (310, 75))
+        draw = ImageDraw.Draw(mask)
+        for x, height in enumerate((15, 60, 20, 53, 15, 47, 20, 33)):
+            draw.rectangle((x * 38, 30 - height // 2, x * 38 + 14, 30 + height // 2), fill=255)
+        self.assertIsNone(normalize_perspective(mask))

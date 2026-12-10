@@ -20,7 +20,7 @@ from PIL import Image, ImageFont, ImageOps, features
 
 from catalog import ASSET_ID, canonical, digest, read_local, specimen_mask, write_atomic
 
-MODEL = "tesseract-glyph-shape-v5"
+MODEL = "tesseract-glyph-shape-v6"
 MAX_ARTWORK_BYTES = 16 * 1024 * 1024
 MAX_PIXELS = 12_000_000
 MAX_REGIONS = 12
@@ -306,6 +306,73 @@ def longest_joined_run(mask):
     return longest * mask.width / (width * mask.height)
 
 
+def glyph_bands(mask):
+    """Estimate cap and baseline envelopes from horizontally separated glyphs."""
+    pixels = mask.point(lambda value: 255 if value >= 128 else 0)
+    projection = pixels.resize((pixels.width, 1), Image.Resampling.BOX).get_flattened_data()
+    start = None
+    for x, value in enumerate((*projection, 0)):
+        if value:
+            start = x if start is None else start
+        elif start is not None:
+            bounds = pixels.crop((start, 0, x, pixels.height)).getbbox()
+            if bounds and x - start >= 2:
+                yield ((start + x) / (2 * mask.width), bounds[1], bounds[3])
+            start = None
+
+
+def edge_line(samples, edge):
+    """Fit the edge using median slopes between well-separated glyphs."""
+    slopes = [(second[edge] - first[edge]) / (second[0] - first[0])
+              for index, first in enumerate(samples) for second in samples[index + 1:] if second[0] - first[0] >= .20]
+    if not slopes:
+        return None
+    slope = median(slopes)
+    edge_at_left = median(sample[edge] - slope * sample[0] for sample in samples)
+    return edge_at_left, slope
+
+
+def normalize_perspective(mask):
+    """Rectify a supported horizontal trapezoid without consulting font candidates."""
+    if mask.width < 3 * mask.height or mask.width > 1200:
+        return None
+    samples = list(glyph_bands(mask))
+    if not 5 <= len(samples) <= 40:
+        return None
+    cap = edge_line(samples, 1)
+    base = edge_line(samples, 2)
+    if cap is None or base is None:
+        return None
+    top_left, top_slope = cap
+    bottom_left, bottom_slope = base
+    top_right = top_left + top_slope
+    left_height = bottom_left - top_left
+    right_height = bottom_left + bottom_slope - top_right
+    smallest, largest = sorted((left_height, right_height))
+    if smallest < 12 or not .59 <= smallest / largest <= .80:
+        return None
+    if abs(top_slope + bottom_slope) > .42 * smallest:
+        return None
+    tolerance = largest * .12
+    supporting = sum(abs(top - top_left - x * top_slope) <= tolerance and
+                     abs(bottom - bottom_left - x * bottom_slope) <= tolerance
+                     for x, top, bottom in samples)
+    if supporting < max(5, .80 * len(samples)):
+        return None
+
+    scale = left_height / right_height
+    height = round((left_height + right_height) / 2)
+    padding = max(2, round(height * .09))
+    corrected = mask.transform((mask.width, height + 2 * padding), Image.Transform.PERSPECTIVE, (
+        scale, 0, 0, (top_right * scale - top_left) / mask.width, left_height / height,
+        top_left - padding * left_height / height, (scale - 1) / mask.width, 0,
+    ), resample=Image.Resampling.BILINEAR)
+    bounds = corrected.getbbox()
+    if bounds:
+        return corrected.crop(bounds), {"rightHeightRatio": round(right_height / left_height, 4),
+                                        "supportingGlyphs": supporting}
+
+
 def silhouette(mask, size):
     return tuple(value / 255 for value in mask.resize(size, Image.Resampling.BOX).get_flattened_data())
 
@@ -451,8 +518,12 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng"):
         if eligible and role in ("album-title", "artist-name"):
             observed = observed_mask(line.normalized, line.rect)
             if observed is not None:
+                uppercase_latin = scripts == ["Latn"] and text.isupper()
+                geometry = normalize_perspective(observed) if uppercase_latin else None
+                if geometry:
+                    observed, region["perspective"] = geometry
                 candidates = rank_candidates(registry_root, fonts, descriptors, text, observed)
-                joined = longest_joined_run(observed) if scripts == ["Latn"] and text.isupper() else 0
+                joined = longest_joined_run(observed) if uppercase_latin else 0
                 closest = candidates[0]["joinedRun"] if candidates else 0
                 suspicious = joined >= 2.6 and joined > closest + 1.0
                 region["classification"] = "connected-lettering" if suspicious else "unresolved-lettering"

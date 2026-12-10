@@ -471,7 +471,7 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
 .demo-transcript { border-top: 1px solid var(--studio-border); margin: 1rem 0; color: var(--muted); }
 .demo-transcript summary { cursor: pointer; padding: .75rem .3rem; }
 .demo-transcript p { margin-block: .35rem; overflow-wrap: anywhere; }
-:where(.chromo-demo, .demo-player, .studio-youtube-lyrics) {
+:where(.chromo-demo, .demo-player, .studio-youtube-layout) {
   --lyric-reading-family: "Noto Sans", "Noto Sans Arabic",
     var(--additional-reading-fonts, system-ui), system-ui, sans-serif;
 }

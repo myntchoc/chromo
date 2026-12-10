@@ -85,6 +85,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   let allowed = false;
   let sdkRequests = 0;
   let embeds = 0;
+  const requestedReadingFonts: string[] = [];
   await page.clock.install();
 
   await context.route(/^https?:/, async (route) => {
@@ -156,7 +157,14 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
         { id: "verse-1", text: "Earlier test cue" },
         { id: "verse-2", text: "Untimed verse" },
         { id: "verse-3", text: "Later test cue" },
-      ] } } });
+      ], untimedAnnotations: [{
+        id: "translation-1", text: "清晨的陽光", language: "zh-Hant-TW", lane: { kind: "translation", id: "zh-translation" },
+      }] } } });
+    }
+    if (url.pathname === "/api/typography/font") {
+      const id = url.searchParams.get("id");
+      if (id) requestedReadingFonts.push(id);
+      return route.fulfill({ status: 404 });
     }
     return route.continue();
   });
@@ -219,6 +227,10 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await expect(current).toHaveText("Earlier test cue");
   await transcript.click();
   await expect(page.locator(".demo-transcript").getByText("Later test cue")).toBeVisible();
+  const translation = page.locator('.demo-transcript p[lang="zh-Hant-TW"]');
+  await expect(translation).toHaveText("Translation清晨的陽光");
+  await expect.poll(() => requestedReadingFonts).toEqual(["notosanstc.regular"]);
+  await expect(translation).toHaveCSS("font-family", /system-ui.*Noto Sans/);
   await expect(iframe).toBeInViewport({ ratio: 1 });
   await page.evaluate(() => window.dispatchEvent(new Event("fixture-clock-error")));
   await expect(retry).toBeVisible();

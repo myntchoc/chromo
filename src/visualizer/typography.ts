@@ -8,6 +8,7 @@ import {
 import { lineText, type Lyrics } from "../../shared/lyric-timeline";
 import { readSessionToken } from "../session-token";
 import type { CoverComposition } from "./cover-composition";
+import { lyricLanguage } from "./lyric-layout";
 
 const profilePayload = z.object({ profile: profileResponse.nullable() });
 const fontPayload = z.object({ font: renderingFont });
@@ -281,9 +282,19 @@ const additionalScriptFonts = {
 } as const;
 type ScriptFont = keyof typeof additionalScriptFonts;
 
-export function useCatalogReadingFonts(samples: readonly { text: string; language?: string }[]) {
+export function useReadingFonts(lyrics: Lyrics, title: string) {
+  const samples = useMemo((): { text: string; language?: string }[] => {
+    const lines = lyrics.kind === "none" ? [] : lyrics.lines;
+    const annotations = lyrics.kind === "timed" ? [...(lyrics.untimedTranscript ?? []), ...(lyrics.untimedAnnotations ?? [])] : [];
+    return [{ text: title }, ...[...lines, ...annotations].map((line) => ({
+      text: "kind" in line ? lineText(line) : line.text, language: line.language,
+    }))];
+  }, [lyrics, title]);
   const [current, setLoaded] = useState<{ samples: typeof samples; fonts: { id: ScriptFont; name: string }[] }>();
   useEffect(() => {
+    if (samples.some(({ text, language }) => /^ja(?:-|$)/i.test(lyricLanguage(text, language) ?? ""))) {
+      void import("@fontsource/noto-sans-jp/400.css").catch(() => {});
+    }
     const needed = new Map<ScriptFont, { script: Set<string>; adjacent: Set<string> }>();
     const add = (id: ScriptFont, text: string) => {
       const pattern = additionalScriptFonts[id];
@@ -301,7 +312,7 @@ export function useCatalogReadingFonts(samples: readonly { text: string; languag
       add("notosansthai.regular", text);
       add("notosanskr.regular", text);
       if (/^zh-(?:hant|tw|hk|mo)(?:-|$)/i.test(language ?? "")) add("notosanstc.regular", text);
-      if (/^zh(?:-(?:hans|cn|sg))?$/i.test(language ?? "")) add("notosanssc.regular", text);
+      if (/^zh(?:-(?:hans|cn|sg)(?:-|$)|$)/i.test(language ?? "")) add("notosanssc.regular", text);
     }
     if (!needed.size) {
       setLoaded(undefined);

@@ -19,11 +19,11 @@ import { type ChangeSourceOptions, type SongOptions, sourceOffset } from "./sour
 import { usePlayerFullscreen } from "./fullscreen";
 import { LyricStage } from "./LyricStage";
 import { LyricTranscript } from "./LyricTranscript";
-import { lyricLanguage, needsReadingFont, needsReadingFontForText } from "./lyric-layout";
+import { needsReadingFont, needsReadingFontForText } from "./lyric-layout";
 import { type ArtworkCache, artworkFont, useLocalArtwork } from "./local-artwork";
 import { listeningColors, type ThemeRecipe } from "./palette";
 import { TypographyTitle } from "./TypographyTitle";
-import { typographyPresentation, useCatalogReadingFonts, useLocalTypographyRelease, useLyricRoleFonts, useSelectedFont, useTypographyFont,
+import { typographyPresentation, useLocalTypographyRelease, useLyricRoleFonts, useReadingFonts, useSelectedFont, useTypographyFont,
   useTypographyPreference, useTypographyProfile } from "./typography";
 import "./typography.css";
 import { formatTime } from "./media-time";
@@ -32,7 +32,7 @@ import { resolvePlaybackSources } from "./playback-sources";
 import { type LyricAccess, useRemoteLyrics } from "./remote-lyrics";
 import { atLyricBoundary, type LyricCandidate, playbackLyrics } from "./sources";
 import type { UnisonCache } from "./unison-cache";
-import { type LyricLine, lineText, type Lyrics, lyricsTier, type TextLyricLine } from "../../shared/lyric-timeline";
+import { type Lyrics, lyricsTier } from "../../shared/lyric-timeline";
 import "./player.css";
 import "./fullscreen.css";
 
@@ -171,14 +171,6 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   const held = samePin && candidates.some(({ id }) => id === selection.source?.id) ? selection.source : undefined;
   const selected = held ?? preferred;
   const lyrics = selected?.lyrics ?? noLyrics;
-  useEffect(() => {
-    const japanese = (line: LyricLine | TextLyricLine) =>
-      /^ja(?:-|$)/i.test(lyricLanguage("kind" in line ? lineText(line) : line.text, line.language) ?? "");
-    if (lyricLanguage(track.title) === "ja" || (lyrics.kind !== "none" && lyrics.lines.some(japanese)) ||
-      (lyrics.kind === "timed" && (lyrics.untimedTranscript?.some(japanese) || lyrics.untimedAnnotations?.some(japanese)))) {
-      void import("@fontsource/noto-sans-jp/400.css").catch(() => {});
-    }
-  }, [lyrics, track.title]);
   const lyricFormat = selected?.format;
   const durationMs = Math.round(duration * 1000);
   const displayLyrics = useMemo(() => playbackLyrics(lyrics, lyricFormat, durationMs), [lyrics, lyricFormat, durationMs]);
@@ -202,12 +194,7 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
     seekCount, selected?.id, selectedOffset, selection.source]);
 
   const automatic = pinned && selected?.id === pinned.id ? bestAuto : selected;
-  const readingSamples = useMemo(() => [
-    { text: track.title }, ...(lyrics.kind === "none" ? [] : lyrics.lines.map((line) => ({
-      text: "kind" in line ? lineText(line) : line.text, language: line.language,
-    }))),
-  ], [lyrics, track.title]);
-  const readingStyle = useCatalogReadingFonts(readingSamples);
+  const readingStyle = useReadingFonts(lyrics, track.title);
   const scriptFallback = useMemo(() => needsReadingFont(lyrics, track.title), [lyrics, track.title]);
   const readingFont = preferences.preferReadingFont || scriptFallback;
   const tier = lyricsTier(lyrics);

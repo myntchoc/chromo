@@ -30,7 +30,7 @@ rights-cleared font specimens and original synthetic covers for recognition test
 | 3. Reranking | Complete with documented limitations | Same-text overlap and nine or fewer variable-axis specimens per candidate. V5 controlled top-five after reranking was 15/15 on original labels and 39/40 on fresh labels. No broad independent evaluation of transforms, typography scripts, or variable axes. |
 | 4. Procedural typography | Blocked | `TypographyTitle.tsx`, `typography.css`, the existing palette and lyric stage produce procedural lighting, texture, sizing, alignment and motion effects. Synthetic screen captures are available. Discovery rights and human fidelity rubric remain open. |
 | 5. Profiles and jobs | Complete with documented limitations | Migrations `0005` and `0006`, Pages routes, isolated worker, alias and profile tests, deduplication and lease recovery. A local run persisted a resolved profile. Hosted migration, operating budgets and cache latency at load remain unmeasured. |
-| 6. Shaping | Blocked | Browser shaping, system and on-demand catalog fallback plus phrase-level complex-script protection. Eleven script samples ran in the player. The Arabic fixture retained one shaped line across a timed split. Complete glyph and shaping evidence across all requested scripts, browser hosts and language subsets remains open. |
+| 6. Shaping | Blocked | Browser shaping, on-demand catalog fallback and line-level rendering at unsafe word boundaries. Eleven script samples ran in the player. Chromium and WebKit regression tests cover timed splits, regional Chinese delivery errors and the YouTube transcript fallback. Complete glyph and shaping evidence across browser hosts and language subsets remains open. |
 | 7. Verified knowledge | Complete with documented limitations | Reviewed source records, conflicts, provenance and independent delivery gating. Tested that a verified restricted face retains its attribution and is not served. No new commercial attributions were asserted. |
 | 8. Custom lettering | Complete with documented limitations | Reviewed, hash-bound transparent raster and restricted SVG path formats. Tests reject external SVG resources. Official assets require an appropriate grant and have not been obtained. |
 | 9. Corrections and preferences | Complete with documented limitations | Device and Clerk-scoped versioned choices, preview and reset, plus separate factual and quality reports. Tests cover isolation and persistence. Broader cross-release preference learning and moderation tooling remain open. |
@@ -121,6 +121,20 @@ For the Arabic fixture, deliberately timed pieces of one joined word displayed
 as a single RTL phrase with zero word-span boundaries. This is a Chromium smoke
 test. It does not establish glyph coverage for every character or platform,
 and it does not verify visual shaping correctness across a broad corpus.
+
+[Browser regression tests](../../tests/browser/lyric-shaping.pw.ts) exercise
+timed parts that cut through a decomposed Latin accent, an English word with
+an `ffi` sequence, an Arabic phrase containing Latin text, a Myanmar conjunct,
+and a Hangul syllable written as jamo. The player keeps one paragraph of
+uninterrupted text active over each pair of timestamps. Imported TTML with
+word boundaries still advances the highlight based on the media clock.
+
+The main player and YouTube player share reading font selection for timed
+lyrics, untimed transcripts and translations. The browser tests exercise a
+`zh-Hans-SG` lyric with failed subset and full-font downloads, and a
+`zh-Hant-TW` YouTube translation that falls back when its catalog lookup
+fails. These checks verify the font request sequence, readable layout and
+timing on test devices. Cross-platform glyph coverage remains open.
 
 The catalog has 21 WOFF2 files totaling 23,909,768 bytes. The largest face is
 7,781,144 bytes, which remains a risk on a slow connection even though it is

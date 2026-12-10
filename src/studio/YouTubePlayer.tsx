@@ -10,7 +10,7 @@ import { useLyricAccess } from "../visualizer/remote-lyrics";
 import { tierLabels } from "../visualizer/SourcePanel";
 import { TypographyInspector } from "../visualizer/TypographyInspector";
 import { TypographyTitle } from "../visualizer/TypographyTitle";
-import { typographyPresentation, useLyricRoleFonts, useSelectedFont, useTypographyFont, useTypographyPreference, useTypographyProfile } from "../visualizer/typography";
+import { typographyPresentation, useLyricRoleFonts, useReadingFonts, useSelectedFont, useTypographyFont, useTypographyPreference, useTypographyProfile } from "../visualizer/typography";
 import { atLyricBoundary } from "../visualizer/sources";
 import { maxTimingOffsetMs } from "../visualizer/source-options";
 
@@ -110,6 +110,7 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
   const durationMs = recording?.durationMs;
   const timedStage = useMemo(() => lyrics && durationMs !== undefined ? lyricsWithDisplayEnds(lyrics, durationMs) : lyrics,
     [lyrics, durationMs]);
+  const readingStyle = useReadingFonts(lyrics ?? noLyrics, title);
   const roleFonts = useLyricRoleFonts(lyrics ?? noLyrics, profile, preferences.preferReadingFont);
   const visual = useMemo(() => ({ selected, family, track, trackFamily, roleFonts }), [selected, family, track, trackFamily, roleFonts]);
   const [shown, setShown] = useState(visual);
@@ -300,7 +301,7 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
   }
 
   const synced = timedStage && position !== undefined;
-  return <div className="studio-youtube-layout" style={shown.roleFonts}>
+  return <div className="studio-youtube-layout" style={{ ...readingStyle, ...shown.roleFonts }}>
     <div className="studio-youtube-video" ref={host} />
     <div className="studio-youtube-details">
       {(canLookUp || lyrics) && <section className="studio-youtube-lyrics" aria-label={synced ? "Synced lyrics" : "Lyrics"}

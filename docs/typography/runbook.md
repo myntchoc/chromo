@@ -260,6 +260,10 @@ The player uses the exact approved artwork bytes with generated audio. The
 screenshots mask visible cover imagery and retain the typography, surrounding
 palette and layout. The unified report checks the artwork and screenshot hashes
 and the updated player’s returned profile ID before embedding the PNGs.
+The selected-font specimens crop track and album title text from those
+hash-checked, masked screenshots using bounds recorded by Chromium.
+The crops retain the actual rendered materials and do not ship font files.
+Captures without recorded title bounds still show the full comparison.
 Licensed capture uses the pinned corpus validator and Pillow through
 `TYPOGRAPHY_PYTHON`. The capture requires loopback origins and records each
 server’s entry bundle hash alongside its supplied commit.

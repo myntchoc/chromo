@@ -11,7 +11,7 @@ from urllib.parse import quote, urlsplit
 from catalog import canonical, digest, write_atomic
 from evaluate_corpus import CONFIDENT_TITLE_OCR, overlaps, title_regions, validate_cases
 from recognize import specimen_text
-from review_specimens import approved_specimen, specimen_catalogs
+from review_specimens import approved_specimen, player_specimens, specimen_catalogs
 
 FILTERS = {
     "method": "Resolution",
@@ -204,11 +204,11 @@ def licensed_comparisons(root, paths, cases, profiles):
 
 
 def player_comparison(root, captures, licensed=False):
-    views, defects = [], []
+    views, specimens, defects = [], [], []
     for device, version in PLAYER_VIEWS:
         view, directory = next((view, directory) for view, directory in captures
                                if (view["device"], view["version"]) == (device, version))
-        _, ref = image_path(root, directory, view["file"])
+        filename, ref = image_path(root, directory, view["file"])
         label = f"{device.title()} · {'Previous' if version == 'before' else 'Updated'}"
         build = view["build"][:8] if licensed else ""
         style = " · ".join(escape(value) for value in (view.get("font"), view.get("material")) if value)
@@ -224,14 +224,24 @@ def player_comparison(root, captures, licensed=False):
             caption += f"<br>Album heading · {album}" + (f" · {album_geometry}" if album_geometry else "")
         views.append(f'<figure><a href="{ref}"><img loading="lazy" src="{ref}" alt="{label} player capture"></a>'
                      f"<figcaption>{caption}</figcaption></figure>")
+        if view.get("titleBounds"):
+            for role, (path, (width, height)) in player_specimens(root, filename, view["titleBounds"]).items():
+                heading = "Album heading" if role == "album" else "Track title"
+                specimen_ref = quote(path.relative_to(root).as_posix())
+                specimens.append(f'<figure><img loading="lazy" src="{specimen_ref}" width="{width}" height="{height}" '
+                                 f'alt="{heading} lettering from the {label} player capture">'
+                                 f'<figcaption>{heading} · {label}</figcaption></figure>')
         if view["clips"] or view["overflow"]:
             defects.append(f"{label} had measured horizontal clipping or overflow.")
     disclosure = "The captions show the font and available styling for the pictured titles."
     if licensed:
         disclosure += " The player used the referenced cover and generated audio. The screenshots mask the cover image."
+    selected_fonts = ('<details><summary>Selected player font specimens</summary>'
+                      '<p>Title crops preserve the rendered fonts and materials.</p>'
+                      f'<div class="views">{"".join(specimens)}</div></details>') if specimens else ""
     expanded = "" if licensed else " open"
     return (f'<details{expanded}><summary>Desktop and mobile player comparison</summary><p>{disclosure}</p>'
-            f'<div class="views">{"".join(views)}</div></details>', defects)
+            f'<div class="views">{"".join(views)}</div>{selected_fonts}</details>', defects)
 
 
 def generate(root, recognition_path, corpus_path, profile_paths, additional_corpora=(), licensed_captures=(), catalog_roots=()):

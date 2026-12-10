@@ -87,7 +87,8 @@ const captured: { fixture: string; album: string; version: string; device: strin
   frames: number[]; material?: string | null; font: string | null; clips: boolean; overflow: boolean;
   geometry?: Record<string, string> | null; build?: string; artworkSha256?: string; screenshotSha256?: string;
   coverMasked?: boolean; profileId?: string; albumMethod?: string; servedBundleSha256?: string;
-  albumFont?: string | null; albumMaterial?: string | null; albumGeometry?: Record<string, string> | null }[] = [];
+  albumFont?: string | null; albumMaterial?: string | null; albumGeometry?: Record<string, string> | null;
+  titleBounds?: Record<string, number[] | null> }[] = [];
 const builds = licensed ? { before: licensed[3], after: licensed[4] } : undefined;
 const servedBundles = new Map<string, string>();
 const maskColor = "#565f68";
@@ -206,6 +207,21 @@ try {
             return [Math.floor(rect.x + scrollX + rect.width / 2), Math.floor(rect.y + scrollY + rect.height / 2)];
           })) : [];
           if (licensed && !masks.length) throw new Error(`No cover images to mask: ${fixture.cover}`);
+          const titleBounds = await page.evaluate(() => {
+            const [track, album] = ["#track-title", ".demo-stage-heading > span:first-child"].map((selector) => {
+              const title = document.querySelector(selector);
+              const text = title?.querySelector(".album-typography-title") ?? title;
+              if (!text?.textContent?.trim() || text.querySelector("img")) return null;
+              const range = document.createRange();
+              range.selectNodeContents(text);
+              const { left, top, right, bottom, width, height } = range.getBoundingClientRect();
+              if (width <= 0 || height <= 0) return null;
+              return [Math.max(0, Math.floor(left + scrollX) - 3), Math.max(0, Math.floor(top + scrollY) - 3),
+                Math.min(document.documentElement.scrollWidth, Math.ceil(right + scrollX) + 3),
+                Math.min(document.documentElement.scrollHeight, Math.ceil(bottom + scrollY) + 3)];
+            });
+            return { track: track ?? null, album: album ?? null };
+          });
           const screenshot = await page.screenshot({ fullPage: true,
             ...(licensed && { mask: [covers], maskColor }),
           });
@@ -219,7 +235,7 @@ try {
             ].join("\n"), JSON.stringify(masks), maskColor], { input: screenshot });
           }
           await writeFile(join(directory, file), screenshot);
-          captured.push({ fixture: fixture.cover, album: fixture.album, version, device: screen.key, file, initializationMs, ...metrics,
+          captured.push({ fixture: fixture.cover, album: fixture.album, version, device: screen.key, file, initializationMs, ...metrics, titleBounds,
             ...(licensed && { artworkSha256: fixture.artworkHash, screenshotSha256: checksum(screenshot), coverMasked: true,
               build: builds?.[version], servedBundleSha256: servedBundles.get(version),
               profileId: profile?.id, albumMethod: profile?.roles["album-title"]?.method }),

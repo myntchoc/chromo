@@ -5,11 +5,27 @@ from pathlib import Path
 from PIL import Image
 
 from catalog import canonical, digest, ingest
-from review_specimens import approved_specimen, specimen_catalogs
+from review_specimens import approved_specimen, player_specimens, specimen_catalogs
 from test_catalog import fixture_font
 
 
 class ReviewSpecimensTest(unittest.TestCase):
+    def test_player_specimens_crop_only_the_recorded_title_pixels(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "masked-capture.png"
+            capture = Image.new("RGB", (40, 20), "black")
+            capture.paste("white", (10, 5, 30, 15))
+            capture.save(source)
+            crops = player_specimens(root, source, {"album": [10, 5, 30, 15], "track": None})
+            self.assertEqual(list(crops), ["album"])
+            path, size = crops["album"]
+            self.assertEqual(size, (20, 10))
+            with Image.open(path) as crop:
+                self.assertEqual(crop.tobytes(), capture.crop((10, 5, 30, 15)).tobytes())
+            with self.assertRaisesRegex(ValueError, "outside its capture"):
+                player_specimens(root, source, {"album": [-1, 5, 30, 15]})
+
     def test_only_renders_hash_verified_fonts_with_reviewed_delivery(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

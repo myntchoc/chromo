@@ -54,12 +54,33 @@ def approved_specimen(output_root, catalog, text, candidate):
     mask.thumbnail((592, 88), Image.Resampling.LANCZOS)
     specimen = Image.new("RGB", (640, 120), "#fff7e9")
     specimen.paste("#231d18", (24, (specimen.height - mask.height) // 2), mask)
+    return write_specimen(output_root, "candidate-specimens", specimen)
+
+
+def player_specimens(output_root, screenshot, title_bounds):
+    with Image.open(screenshot) as capture:
+        specimens = {}
+        for role in ("album", "track"):
+            bounds = title_bounds.get(role)
+            if bounds is None:
+                continue
+            if (not isinstance(bounds, list) or len(bounds) != 4 or any(type(value) is not int for value in bounds)):
+                raise ValueError("Expected integer player specimen bounds")
+            left, top, right, bottom = bounds
+            if not (0 <= left < right <= capture.width and 0 <= top < bottom <= capture.height):
+                raise ValueError("Player specimen is outside its capture")
+            crop = capture.crop(bounds).convert("RGB")
+            specimens[role] = (write_specimen(output_root, "player-specimens", crop), crop.size)
+    return specimens
+
+
+def write_specimen(output_root, folder, image):
     buffer = io.BytesIO()
-    specimen.save(buffer, format="PNG")
+    image.save(buffer, format="PNG")
     contents = buffer.getvalue()
-    directory = output_root.resolve(strict=True) / "candidate-specimens"
+    directory = output_root.resolve(strict=True) / folder
     if directory.resolve() != directory:
-        raise ValueError("Candidate specimen directory must stay inside the review")
+        raise ValueError("Specimen directory must stay inside the review")
     path = directory / (digest(contents) + ".png")
     if (not path.is_file() or path.is_symlink() or path.stat().st_size != len(contents)
             or path.read_bytes() != contents):

@@ -11,7 +11,7 @@ The [phase gates](#gates) record the evidence and limitations for each phase.
 | --- | --- |
 | Real-cover recognition | 45 licensed covers across five manifests. V12 associated 10/43 printed titles, including 2/16 held-out titles. The target is 500 releases. |
 | Typeface accuracy | The licensed covers lack independent typeface labels. The real-cover recall, match precision and rejection targets remain unevaluated. Controlled results and their caveats are in the [recognition study](#recognition-study). |
-| Review and rendering | The review has 48 cases and 53 local PNGs. Desktop and mobile Chromium and WebKit passed image loading, filter and keyboard checks. The 12 masked licensed player captures cover three albums and had zero measured horizontal clipping. |
+| Review and rendering | The review has 48 cases and 77 local PNGs, including 24 selected player title specimens. Desktop and mobile Chromium and WebKit passed image loading, filter and keyboard checks. The 12 masked licensed player captures cover three albums and had zero measured horizontal clipping. |
 | Human fidelity | No human compatibility or overall visual rubric score has been recorded. See the [rubric](#visual-quality-rubric). |
 | Operations | Catalog, claims, profiles and jobs were verified on an isolated local database. Hosted migrations, latency and worker operations remain unverified. |
 
@@ -526,7 +526,7 @@ and specimens.
 
 The review also pairs 12 Chromium captures for three licensed releases across
 desktop and mobile. The previous rendering uses `3d766758` and the updated
-rendering uses `3f34684c`. The local player loaded each exact licensed cover
+rendering uses `c77ef1ce`. The local player loaded each exact licensed cover
 with generated audio and matched the updated artwork hash to its resolved
 profile. Capture checks associate the profile response with the rendered
 inspector, fingerprint the served entry bundles, and verify the mask color
@@ -542,11 +542,13 @@ The OCR disclosures include 24 same-text PNG specimens from the top three
 recorded candidates per title region where the exact benchmark catalog permits
 delivery and the font covers the text. Each specimen uses the recorded axis
 settings. The candidate ranks describe OCR evidence. The player captions
-describe the rendered choices. The licensed captures show the selected fonts
-in the player and do not include separate specimens for those selections.
+describe the rendered choices. The 24 selected-font specimens crop the track
+titles and album headings directly from the 12 verified masked player
+captures. They preserve the actual rendered legibility and material. The
+licensed previews still use DM Sans for the album headings.
 
 The rendered review passed at 1440 × 900 and 390 × 844 in both Chromium and
-WebKit. Each run decoded 53 local PNGs after opening the comparisons and OCR
+WebKit. Each run decoded 77 local PNGs after opening the comparisons and OCR
 disclosures, counted 48 cases and 45 credited source links, and exercised the
 five filters, keyboard disclosure and reset. None had horizontal page overflow or script
 errors. These checks cover the review interface. The player screenshots use

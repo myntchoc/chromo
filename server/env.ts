@@ -21,6 +21,7 @@ export interface Env {
   RESEND_FROM_EMAIL?: string;
   PLAYLIST_IMPORT_USER_ID?: string;
   YOUTUBE_DATA_API_KEY?: string;
+  ENABLE_PUBLIC_YOUTUBE_IMPORT?: string;
   ENABLE_PRIVATE_YOUTUBE_IMPORT?: string;
   YOUTUBE_OAUTH_CLIENT_ID?: string;
   YOUTUBE_OAUTH_CLIENT_SECRET?: string;
@@ -140,11 +141,13 @@ export function appleMusicWebToken(env: Env, origin: string) {
 }
 
 export function parsePlaylistImportEnv(env: Env) {
-  if (env.APP_ENV !== "local" && env.APP_ENV !== "preview") return null;
+  const previewOrLocal = env.APP_ENV === "local" || env.APP_ENV === "preview";
+  const productionPublicYouTube = env.APP_ENV === "production" && env.ENABLE_PUBLIC_YOUTUBE_IMPORT === "true";
+  if (!previewOrLocal && !productionPublicYouTube) return null;
   const owner = userId.safeParse(env.PLAYLIST_IMPORT_USER_ID);
   if (!owner.success) return null;
   const youtube = youtubeDataKey.safeParse(env.YOUTUBE_DATA_API_KEY);
-  const youtubeOAuth = env.ENABLE_PRIVATE_YOUTUBE_IMPORT === "true"
+  const youtubeOAuth = previewOrLocal && env.ENABLE_PRIVATE_YOUTUBE_IMPORT === "true"
     ? z.object({
       YOUTUBE_OAUTH_CLIENT_ID: z.string().max(180).regex(/^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/),
       YOUTUBE_OAUTH_CLIENT_SECRET: z.string().min(16).max(256).regex(/^[a-zA-Z0-9_-]+$/),
@@ -155,9 +158,9 @@ export function parsePlaylistImportEnv(env: Env) {
     owner: owner.data,
     youtubeKey: youtube.success ? youtube.data : undefined,
     youtubeOAuth: youtubeOAuth?.success ? { clientId: youtubeOAuth.data.YOUTUBE_OAUTH_CLIENT_ID, secret: youtubeOAuth.data.YOUTUBE_OAUTH_CLIENT_SECRET } : undefined,
-    appleToken: apple.success ? apple.data : undefined,
-    allowAppleLibrary: env.ENABLE_APPLE_MUSIC_LIBRARY_IMPORT === "true",
-    spotifyClientId: spotify.success ? spotify.data : undefined,
+    appleToken: previewOrLocal && apple.success ? apple.data : undefined,
+    allowAppleLibrary: previewOrLocal && env.ENABLE_APPLE_MUSIC_LIBRARY_IMPORT === "true",
+    spotifyClientId: previewOrLocal && spotify.success ? spotify.data : undefined,
   };
 }
 

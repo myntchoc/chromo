@@ -387,6 +387,17 @@ describe("playlist import availability", () => {
     expect(await (await call("user_alice", canonical, { ...configured,
       YOUTUBE_DATA_API_KEY: undefined, APPLE_MUSIC_WEB_DEVELOPER_TOKEN: configured.APPLE_MUSIC_DEVELOPER_TOKEN })).json())
       .toEqual({ ...disabled, spotify: true, youtubePrivate: true, appleCatalog: true });
+    const production: Env = {
+      ...configured, APP_ENV: "production",
+      CLERK_PUBLISHABLE_KEY: configured.CLERK_PUBLISHABLE_KEY?.replace("pk_test_", "pk_live_"),
+      CLERK_SECRET_KEY: "sk_live_fixture",
+    };
+    expect(await (await call("user_alice", canonical, production)).json()).toEqual(disabled);
+    const publicYouTube: Env = { ...production, ENABLE_PUBLIC_YOUTUBE_IMPORT: "true" };
+    expect(await (await call("user_alice", canonical, publicYouTube)).json()).toEqual({ ...disabled, youtubePublic: true });
+    expect(await (await call("user_bob", canonical, publicYouTube)).json()).toEqual(disabled);
+    expect(await (await call("user_alice", canonical, { ...publicYouTube, YOUTUBE_DATA_API_KEY: undefined })).json())
+      .toEqual(disabled);
     expect(external).not.toHaveBeenCalled();
     expect(database).not.toHaveBeenCalled();
   });

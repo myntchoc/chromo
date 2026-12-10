@@ -1,0 +1,75 @@
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+
+from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.ttGlyphPen import TTGlyphPen
+
+from catalog import ingest
+
+
+def fixture_font(path):
+    font = FontBuilder(1000, isTTF=True)
+    font.setupGlyphOrder([".notdef", "A", "B"])
+    font.setupCharacterMap({65: "A", 66: "B"})
+    pen = TTGlyphPen(None)
+    pen.moveTo((20, 0))
+    pen.lineTo((280, 700))
+    pen.lineTo((540, 0))
+    pen.closePath()
+    glyph = pen.glyph()
+    font.setupGlyf({".notdef": TTGlyphPen(None).glyph(), "A": glyph, "B": glyph})
+    font.setupHorizontalMetrics({key: (560, 0) for key in [".notdef", "A", "B"]})
+    font.setupHorizontalHeader(ascent=800, descent=-200)
+    font.setupNameTable({"familyName": "Fixture Display", "styleName": "Regular", "version": "Version 1.0"})
+    font.setupOS2(sTypoAscender=800, sTypoDescender=-200, usWinAscent=800, usWinDescent=200, fsType=0)
+    font.setupPost()
+    font.save(path)
+
+
+class CatalogTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        fixture_font(self.root / "fixture.ttf")
+        (self.root / "OFL.txt").write_text("Synthetic test fixture notice", encoding="utf-8")
+        self.source = dict(id="fixture.regular", family_id="fixture", file="fixture.ttf",
+                           sha256=hashlib.sha256((self.root / "fixture.ttf").read_bytes()).hexdigest(),
+                           adapter="independent", source="https://example.org/font",
+                           license="OFL-1.1", notice="OFL.txt", analyze=True, web=True,
+                           convert=True, specimen="AB", classification="display")
+
+    def test_ingest_publishes_only_authorized_font_and_reuses_existing_asset(self):
+        private = dict(self.source, id="fixture.private", web=False)
+        first = ingest([self.source, private], self.root, self.root / "out")
+        self.assertEqual(first["fonts"]["fixture.regular"]["coverage"], [[65, 66]])
+        self.assertEqual(first["fonts"]["fixture.regular"]["scripts"], ["Latn"])
+        self.assertIsNone(first["fonts"]["fixture.private"]["delivery"])
+        delivery = first["fonts"]["fixture.regular"]["delivery"]
+        asset = self.root / "out" / "delivery" / delivery["file"]
+        self.assertEqual(asset.read_bytes()[:4], b"wOF2")
+        stamp = asset.stat().st_mtime_ns
+        self.assertEqual(ingest([private, self.source], self.root, self.root / "out"), first)
+        self.assertEqual(asset.stat().st_mtime_ns, stamp)
+        self.assertEqual(len(list((self.root / "out" / "private").glob("*.ttf"))), 1)
+
+    def test_rejects_unapproved_source_hash_and_embedding_restriction(self):
+        for change in ({"sha256": "0" * 64}, {"web": True, "convert": False},
+                       {"adapter": "google-fonts", "source": "https://example.org/font"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                ingest([dict(self.source, **change)], self.root, self.root / "out")
+        self.assertFalse((self.root / "out" / "registry.json").exists())
+
+    def test_metadata_only_entry_requires_no_font_bytes(self):
+        entry = {key: value for key, value in self.source.items()
+                 if key not in {"file", "sha256", "notice", "specimen"}}
+        entry.update(analyze=False, web=False, convert=False, family="Unavailable Face", variant="Regular")
+        result = ingest([entry], self.root, self.root / "out")
+        self.assertIsNone(result["fonts"]["fixture.regular"]["delivery"])
+        self.assertIsNone(result["fonts"]["fixture.regular"]["analysis"])
+
+
+if __name__ == "__main__":
+    unittest.main()

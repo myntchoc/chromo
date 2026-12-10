@@ -1,0 +1,132 @@
+# Operate the album typography catalog
+
+The web application runs on Cloudflare Pages. Typography metadata, release aliases,
+published assets and account preferences use the same isolated Neon PostgreSQL
+environment as Chromo. Use a dedicated operator database role for publishing and
+processing. The Pages role should only read catalog, assets, editions, claims and jobs,
+and write profile snapshots and authenticated preference and feedback records.
+
+## Local setup
+
+Install the repository's Node 24 runtime, Python 3.11 or newer, Tesseract 5, and
+the OCR language packs needed by your fixture. The development verification used
+Tesseract 5.5.5 with English. Use a Python wheel with RAQM support for non-Latin
+specimens and confirm it with `python -c 'from PIL import features; print(features.check_feature("raqm"))'`.
+
+```sh
+npm ci
+python3 -m venv /tmp/chromo-typography-python
+/tmp/chromo-typography-python/bin/pip install -r typography/requirements.txt
+/tmp/chromo-typography-python/bin/python typography/bootstrap.py /tmp/chromo-font-sources
+/tmp/chromo-typography-python/bin/python typography/catalog.py /tmp/chromo-font-sources/manifest.json /tmp/chromo-catalog
+npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db publish /tmp/chromo-catalog
+```
+
+`local:` uses a disposable PGlite directory and applies the checked-in migration.
+The `neon` target needs `TYPOGRAPHY_DATABASE_URL` and `TYPOGRAPHY_NEON_DATABASE_HOST`
+with Chromo's existing Neon connection restrictions. Apply the application
+migration with the existing development or preview migration runner before
+publishing. Only run these commands against the selected isolated environment.
+
+## Rights and ingestion
+
+- The pinned starter file has source and notice hashes for 21 OFL faces. The
+  bootstrap fetches only from the pinned Google Fonts revision. Additional
+  independent, commercial and user-authorized files use the same manifest
+  format, supplied from a reviewed local directory. The worker fetches no URLs.
+- Set the `analyze`, `web` and `convert` grants independently. A metadata-only
+  typeface has no font file and grants set to false. To register it, supply
+  `family` and `variant` instead. Operator review must confirm the license
+  text and permission to deliver a converted file, including any reserved
+  family names. The converter changes the container and retains shaping tables.
+- Public assets have content-addressed keys. The active catalog controls
+  delivery of the WOFF2 and its notice. Unpublished inputs and inference specimens
+  remain in the private worker directory. Publish a replacement manifest to
+  retire an entry. Existing browser and edge responses can live for five minutes.
+- Supply editions by canonical key. Only put multiple provider references in one
+  edition after confirming their equivalence. A YouTube reference is an explicitly
+  mapped video ID. Spotify and Apple use the imported track identifier until the
+  corresponding release identifier is available. Artwork aliases are exact bytes,
+  so re-encoded covers need an explicit reviewed mapping. A conflict aborts import.
+- Supply cover bytes from an owned or individually licensed source. A grant records
+  the file under the private artwork root, its SHA-256, evidence string, and installed
+  Tesseract languages such as `eng+jpn`. The worker checks rights before opening
+  the image. Spotify, Apple Music and YouTube provider artwork stays out of analysis
+  by default. The local inspector can read approved artwork on-device and only
+  sends its hash to the catalog when the listener requests that lookup.
+- Claims use independent `id` values and `reviewed`, `proposed`, or `withdrawn`
+  status. Conflicting reviewed claims remain visible. Record a correction
+  as a new claim and explicitly withdraw the old claim. Incoming feedback does
+  not update knowledge.
+- Custom lettering requires an approved source hash, a normalized rendition hash,
+  the matching role and text, license and proportional-scaling permission. The
+  CLI accepts transparent PNG or WebP and a restricted path-only SVG subset.
+  Use `python typography/lettering.py <file> <source-sha256> <normalized-output>`
+  to inspect the normalized file and record its hash.
+
+## Release import and job processing
+
+A minimal fixture manifest is shown below. The artwork hash must equal the hash
+of the supplied file. A metadata-only edition can omit the artwork grant.
+
+```json
+{
+  "release": {
+    "key": "signal-room.original",
+    "title": "Signal Room",
+    "artist": "Fixture Artist",
+    "edition": "Original",
+    "artworkHash": null,
+    "references": [{"provider": "youtube", "id": "fixture_video"}],
+    "evidence": "Operator-reviewed release and video mapping."
+  }
+}
+```
+
+```sh
+npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db import /path/to/approved/edition.json
+TYPOGRAPHY_PYTHON=/tmp/chromo-typography-python/bin/python \
+  npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db process /tmp/chromo-catalog /path/to/approved 10
+npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db inspect youtube fixture_video
+```
+
+An album profile request only reads or materializes a profile from existing
+inputs. Each worker run enqueues currently reviewed editions and handles a
+bounded number of jobs. No user request enqueues an external URL or paid work.
+For a hosted deployment, run the worker periodically with a read-only artwork
+mount, a writable directory for the catalog descriptors, an isolated restricted
+network policy, and the chosen Neon credentials. The included Dockerfile is
+for the worker. Build with `docker build -f typography/Dockerfile .`. Run
+`process` with the same arguments as the CLI, a read-only artwork volume,
+resource limits and an isolated development database first. The Docker daemon
+was unavailable during local verification, so the native commands are the
+verified path.
+
+The job key scopes artwork, release text, catalog and model versions. Jobs have
+90-second leases, at most three attempts and exponential retry backoff.
+Log fields include job ID, duration, rejection count and outcome. The API
+does not publish worker input filenames, raw image bytes, credentials or
+unreviewed feedback. Add an alert for rising failed jobs and use bounded
+scheduled runs for predictable cost. Cloudflare request rate policies still
+need to be configured for a public rollout.
+
+## Troubleshooting and rollback
+
+- A provisional profile may indicate waiting analysis, missing permission,
+  an unavailable asset, insufficient evidence or a coverage fallback. Inspect
+  the persistent worker status and catalog version. Re-run the same processing
+  command after resolving a retryable failure.
+- A new catalog/model or changed artwork, language pack selection or edition
+  metadata yields a new job key. Keep the last approved catalog and release
+  manifests for rollback. Restore the appropriate manifest, publish and process
+  it against the same edition references. Cached historical profile rows remain
+  available for audit. The selected runtime profile resolves only against the
+  current inputs and delivery grants.
+- Roll back application code before considering schema rollback. The new
+  schema is additive. Keep the historical rows if they are needed for audit.
+  Revoking an artwork grant suppresses current recognition. For a takedown,
+  also purge historical derived data, worker source copies and CDN caches as
+  the license or rights request requires.
+- Record the installed binary and language pack versions alongside each
+  environment. When changing them, bump the worker model version in Python
+  and TypeScript before reprocessing if output compatibility can change.

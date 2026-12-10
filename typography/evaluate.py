@@ -1,0 +1,157 @@
+"""Generate original test covers and measure real OCR, retrieval, and rejection."""
+
+import argparse
+import html
+import json
+import resource
+import time
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+from catalog import canonical, digest, specimen_mask, write_atomic
+from recognize import analyze
+
+CALIBRATION = ["archivo", "instrumentserif", "spacemono", "orbitron", "caveat"]
+HELD_OUT = ["dmsans", "oswald", "cinzel", "bungee", "atkinsonhyperlegible"]
+UNKNOWN = ["crimsontext", "bebasneue"]
+COLORS = [("#102036", "#fef4e1"), ("#f2bf45", "#1a2034"), ("#1b4934", "#e5f6d8")]
+LABELS = {
+    "calibration": ["SIGNAL ROOM", "WESTERN LIGHT", "DAYBREAK RADIO"],
+    "evaluation": ["MORNING LIGHT", "NORTH WINDOW", "COLD HORIZON"],
+}
+
+
+def cover(root, fonts, face, title, variant, path):
+    background, foreground = COLORS[variant]
+    composition = Image.new("RGB", (800, 600), background)
+    draw = ImageDraw.Draw(composition)
+    if variant == 0:
+        draw.rectangle((54, 48, 740, 548), outline=foreground, width=3)
+        draw.arc((530, 350, 715, 535), 35, 295, fill=foreground, width=8)
+    elif variant == 1:
+        for offset in range(4):
+            draw.line(((555 + offset * 12, 529), (725, 367 + offset * 12)), fill=foreground, width=4)
+    else:
+        draw.ellipse((422, 370, 650, 560), outline=foreground, width=7)
+        draw.ellipse((502, 440, 635, 555), outline=foreground, width=2)
+    if face:
+        data = (root / "private" / fonts[f"{face}.regular"]["analysis"]["file"]).read_bytes()
+        mask = specimen_mask(data, title)
+        scale = min(1.25, 596 / mask.width)
+        mask = mask.resize((round(mask.width * scale), round(mask.height * scale)), Image.Resampling.LANCZOS)
+        composition.paste(foreground, (102, 140 + 20 * variant), mask)
+    composition.save(path)
+
+
+def stats(results, split):
+    items = [entry for entry in results if entry["split"] == split]
+    known = [entry for entry in items if entry["expect"] == "indexed"]
+    unknown = [entry for entry in items if entry["expect"] != "indexed"]
+    accepted = [entry for entry in items if entry["selected"]]
+    return {
+        "samples": len(items),
+        "top5_retrieval": [sum(any(candidate["fontId"] == entry["font"] and candidate["retrievalRank"] <= 5
+                                  for candidate in entry["candidates"]) for entry in known), len(known)],
+        "top5_reranked": [sum(any(candidate["fontId"] == entry["font"] for candidate in entry["candidates"][:5])
+                                 for entry in known), len(known)],
+        "high_confidence_precision": [sum(entry["selected"] == entry["font"] and entry["expect"] == "indexed"
+                                          for entry in accepted), len(accepted)],
+        "unknown_rejection": [sum(entry["selected"] is None for entry in unknown), len(unknown)],
+        "indexed_accepted": [sum(entry["selected"] == entry["font"] for entry in known), len(known)],
+        "title_ocr": [sum(entry["titleRegion"] is not None for entry in known), len(known)],
+        "median_analysis_ms": sorted(entry["ms"] for entry in items)[len(items) // 2],
+    }
+
+
+def run(root, output):
+    output.mkdir(parents=True, exist_ok=True)
+    original = json.loads((root / "registry.json").read_bytes())
+    fonts = original["fonts"]
+    evaluation_catalog = dict(original, fonts={key: value for key, value in fonts.items()
+                                               if value["familyId"] not in UNKNOWN and (value["classification"] != "reading" or value["familyId"] == "atkinsonhyperlegible")})
+    evaluation_catalog["version"] = digest(canonical(evaluation_catalog["fonts"]))
+    scratch = output / "worker"
+    scratch.mkdir(exist_ok=True)
+    if not (scratch / "private").is_symlink():
+        (scratch / "private").symlink_to(root / "private", target_is_directory=True)
+    write_atomic(scratch / "registry.json", canonical(evaluation_catalog))
+
+    results = []
+    for split, group in (("calibration", CALIBRATION), ("evaluation", HELD_OUT + UNKNOWN + [None])):
+        for face in group:
+            for variant, label in enumerate(LABELS[split]):
+                case = f"{face or 'no-lettering'}-{variant + 1}"
+                path = output / (case + ".png")
+                cover(root, fonts, face, label, variant, path)
+                grant = {"source": "owned", "analyze": True, "evidence": "Original generated benchmark cover",
+                         "file": path.name, "sha256": digest(path.read_bytes())}
+                start = time.monotonic()
+                evidence = analyze(grant, output, scratch, label, "Fixture Artist")
+                duration = round((time.monotonic() - start) * 1000)
+                region = next((region for region in evidence["regions"] if region["role"] == "album-title"), None)
+                candidates = region["candidates"] if region else []
+                selected = region["match"] if region else None
+                results.append({"id": case, "split": split, "title": label, "font": f"{face}.regular" if face else None,
+                                "image": path.name, "titleRegion": region, "candidates": candidates, "selected": selected, "ms": duration,
+                                "expect": "blank" if not face else "unknown" if face in UNKNOWN else "indexed"})
+    summary = {
+        "model": "tesseract-glyph-shape-v3", "catalog": evaluation_catalog["version"],
+        "calibration": stats(results, "calibration"), "evaluation": stats(results, "evaluation"),
+        "worker_python_peak_rss_native_units": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+        "ocr_child_peak_rss_native_units": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
+    }
+    write_atomic(output / "recognition.json", canonical({"summary": summary, "cases": results}))
+    write_atomic(output / "recognition.html", review(results, summary).encode())
+    return summary
+
+
+def review(results, summary):
+    rows = []
+    for entry in results:
+        region = entry["titleRegion"]
+        bounds = region["bounds"] if region else None
+        overlay = ""
+        if bounds:
+            left, top, right, bottom = (100 * number for number in bounds)
+            overlay = f'<span class="bounds" style="left:{left}%;top:{top}%;width:{right-left}%;height:{bottom-top}%"></span>'
+        candidates = ", ".join(f'{item["fontId"]} ({item["similarity"]:.2f})' for item in entry["candidates"][:5]) or "None"
+        row = f"""<article data-result="{html.escape('visual-match' if entry['selected'] else 'neutral-fallback')}"
+            data-script="{('Latin' if region else 'Unknown')}" data-split="{entry['split']}"
+            data-failure="{str(entry['expect'] == 'indexed' and entry['font'] != entry['selected']).lower()}">
+        <h2>{html.escape(entry['title'])}</h2><figure><img src="{entry['image']}" alt="Generated artwork for {html.escape(entry['title'])}" width="800" height="600">{overlay}</figure>
+        <dl><dt>Source face</dt><dd>{html.escape(entry['font'] or 'No lettering')}</dd>
+        <dt>Selected candidate</dt><dd>{html.escape(entry['selected'] or 'Rejected')}</dd>
+        <dt>Ranked candidates and similarities</dt><dd>{html.escape(candidates)}</dd>
+        <dt>Worker duration</dt><dd>{entry['ms']} ms</dd></dl></article>"""
+        rows.append(row)
+    return """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Chromo typography recognition review</title>
+    <style>body{font:1rem/1.5 system-ui;margin:2rem;max-width:85rem;background:#101426;color:#f4f4fa}
+    #cases{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(19rem,100%),1fr));gap:1rem}
+    article{padding:1rem;background:#252840;border-radius:.5rem}figure{margin:0;position:relative}
+    img{display:block;width:100%;height:auto}.bounds{position:absolute;outline:2px solid #56eefa}
+    pre{white-space:pre-wrap}dt{font-weight:650}dd{margin:0 0 .45rem}</style>
+    <h1>Chromo typography recognition review</h1><p>Original generated covers with licensed type samples.
+    Similarities summarize model agreement. They have no interpretation as accuracy percentages.</p>""" + (
+        "<details><summary>Measured results</summary><pre>" + html.escape(json.dumps(summary, indent=2)) + "</pre></details>" +
+        """<p><label>Resolution <select id="resultFilter"><option value="">All</option><option>visual-match</option><option>neutral-fallback</option></select></label>
+        <label>Split <select id="splitFilter"><option value="">All</option><option>calibration</option><option>evaluation</option></select></label>
+        <label>Script <select id="scriptFilter"><option value="">All</option><option>Latin</option><option>Unknown</option></select></label>
+        <label><input type="checkbox" id="failures">Show misses</label></p>
+        <main id="cases">""" + "".join(rows) + """</main><script>
+        const filters = Object.fromEntries(["result","split","script"].map(key=>[key,document.getElementById(key+"Filter")]));
+        const failures = document.getElementById("failures");
+        document.querySelectorAll("select,input").forEach(control=>control.addEventListener("change",()=>{
+          document.querySelectorAll("article").forEach(card=>{card.hidden = Object.entries(filters).some(([key,input])=>
+            input.value && card.dataset[key]!==input.value) || (failures.checked && card.dataset.failure!=="true");});
+        }));</script></html>"""
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("registry", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    print(json.dumps(run(args.registry.resolve(), args.output.resolve()), indent=2))

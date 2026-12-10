@@ -5,6 +5,9 @@ import { albumLabels } from "./demo";
 import type { useLocalArtwork } from "./local-artwork";
 import { isThemeRecipe, mascotPalettes, type ThemeRecipe } from "./palette";
 import type { PlaybackTrack } from "./playback";
+import type { AlbumTypographyProfile } from "../../shared/typography";
+import { TypographyInspector } from "./TypographyInspector";
+import type { useTypographyPreference } from "./typography";
 import "./album-inspector.css";
 
 const themes = Object.keys(albumLabels).filter(isThemeRecipe);
@@ -19,7 +22,7 @@ const colorRoles = [
   ["Accent", "--inspect-accent"], ["Active lyric", "--inspect-lyric"], ["Chromo", "--inspect-mascot"],
 ];
 
-export function AlbumThemeInspector({ track, album, recipe, fontId, local, override, readingFont, preferReadingFont, onOverride, onBack }: {
+export function AlbumThemeInspector({ track, album, recipe, fontId, local, override, readingFont, preferReadingFont, onOverride, onBack, typography, albumPreference, trackPreference, canLookup, onLookup, getToken }: {
   track: PlaybackTrack;
   album: string;
   recipe: ThemeRecipe;
@@ -30,6 +33,12 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
   preferReadingFont: boolean;
   onOverride: (theme: ThemeRecipe | undefined) => void;
   onBack: () => void;
+  typography?: AlbumTypographyProfile | null;
+  albumPreference: ReturnType<typeof useTypographyPreference>;
+  trackPreference: ReturnType<typeof useTypographyPreference>;
+  canLookup: boolean;
+  onLookup: () => void;
+  getToken?: () => Promise<string | null>;
 }) {
   const [preview, setPreview] = useState<ThemeRecipe>();
   const overrideDialog = useRef<HTMLDialogElement>(null);
@@ -38,7 +47,7 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
   const theme = preview ?? recipe;
   const coverTheme = preview ?? track.theme;
   const title = preview ? albumLabels[preview] : album;
-  const { artwork, typeface, reading, unavailable, canReadLettering, readLettering, scan } = local;
+  const { artwork, reading, unavailable, canReadLettering, readLettering, scan } = local;
   const palette = !override && artwork?.profile.palette;
   const mascot = palette ? palette.mascot : mascotPalettes[theme];
   const font = albumFonts[preview ? recipeFonts[preview] : fontId];
@@ -49,11 +58,8 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
     : demo ? coverTheme === "afterimage" && original ? "The cover’s angles suggest a bold sans."
       : original ? coverTheme === "blue-hour" ? "The cover uses this italic typeface." : "The cover uses this serif typeface."
       : "Display type and palette are assigned to this demo album."
-    : typeface?.kind === "match" ? `${font.name} is a close visual approximation of the cover lettering.`
-    : typeface?.kind === "style" ? `The cover lettering suggests a ${typeface.style} style. Using ${font.name}.`
-    : scan?.kind === "found" ? `No close font match. Using ${font.name} as a neutral title face.`
     : artwork ? artwork.embedded ? "The palette comes from the cover embedded in this audio file."
-      : "The palette comes from your artwork. The title uses a neutral typeface when cover lettering is unclear."
+      : "The palette comes from your artwork."
     : unavailable ? "The artwork could not be read. This recording uses the default palette."
     : reading ? "Checking the recording for album artwork…" : "This local recording uses the default palette.";
 
@@ -101,7 +107,14 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
         <MascotStatus state={unavailable ? "error" : reading ? "adapting" : undefined}>
           {provenance}
         </MascotStatus>
-        <p className="album-font-preview">{font.name}</p>
+        {demo ? <p className="album-font-preview">{font.name}</p> : <>
+          <TypographyInspector text={album} getToken={getToken} profile={typography} preference={albumPreference} provisional={override ? undefined : artwork?.direction} />
+          <TypographyInspector text={track.title} titleRole="track-title" profile={typography} preference={trackPreference}
+            provisional={override ? undefined : artwork?.direction} />
+          {canLookup && <button type="button" onClick={onLookup}>Check the catalog for this cover</button>}
+          {canLookup && <p>Shares a fingerprint of the cover with Chromo.</p>}
+          {typography === null && <p>Chromo has no catalog profile for this cover.</p>}
+        </>}
         <p>{preferReadingFont ? "Lyrics use your reading font preference."
           : readingFont ? "Lyrics use reading fonts for the scripts in this recording." : "Reading fonts for other scripts"}</p>
         {demo && <div className="album-inspector-direction">
@@ -114,7 +127,7 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
               : scan?.kind === "found" ? `Read “${scan.result.text}” on the cover.`
               : scan?.kind === "empty" ? "No clear English lettering found."
               : scan?.kind === "unavailable" ? "Cover lettering could not be read. You can try again."
-              : "Reads English lettering on this device."}
+              : "Select this only if you have permission to analyze the cover. Reads English lettering on this device."}
           </p>
         </div>}
         <button ref={overrideTrigger} type="button" className="album-inspector-override"

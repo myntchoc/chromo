@@ -1,0 +1,208 @@
+import { neon } from "@neondatabase/serverless";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/neon-http";
+import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import type { UserId } from "../../shared/contracts";
+import {
+  type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
+  type ReleaseEdition, type ReleaseReference, type TypographyFeedback, type TypographyOverride,
+  type TypographyRole, assetHash, catalogFont, neutralDirection, renderingFont, typographyRoles,
+} from "../../shared/typography";
+import {
+  profiles, typographyAssets, typographyCatalog, typographyEditions, typographyFeedback,
+  typographyJobs, typographyKnowledge, typographyLettering, typographyOverrides, typographyProfiles,
+  typographyReferences,
+} from "./schema";
+
+import { typographyJobId } from "./typography-job";
+
+const resolverVersion = "typography-1";
+const hashOf = async (value: string) => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+};
+
+type Catalog = (typeof typographyCatalog.$inferSelect)[];
+
+function authorizedFont(catalog: Catalog, id: string) {
+  const row = catalog.find((item) => item.key === id);
+  if (!row?.renderHash || !row.noticeHash) return;
+  const font = renderingFont.safeParse({ ...row.entry, id, hash: row.renderHash, notice: row.noticeHash });
+  return font.success ? font.data : undefined;
+}
+
+type RoleProfile = NonNullable<AlbumTypographyProfile["roles"][TypographyRole]>;
+
+function identificationFor(claims: KnowledgeClaim[]): RoleProfile["identification"] {
+  const reviewed = claims.filter((claim) => claim.status === "reviewed" && claim.tier !== "unverified");
+  const verified = reviewed.find((claim) => !claim.customModification && ["official", "documented"].includes(claim.tier));
+  if (new Set(reviewed.map((claim) => claim.fontId)).size > 1) return { status: "conflicting", claims };
+  const preferred = verified ?? reviewed[0];
+  if (preferred) return { status: verified ? "verified" : "probable", fontId: preferred.fontId, claims };
+}
+
+function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Catalog, recognition: Recognition | null,
+  claims: KnowledgeClaim[], lettering: LetteringAsset[]): RoleProfile {
+  const identification = identificationFor(claims.filter((claim) => claim.role === role));
+  const verified = identification?.status === "verified" && identification.fontId
+    ? authorizedFont(catalog, identification.fontId) : undefined;
+  const asset = lettering.find((item) => item.role === role && (
+    (role === "album-title" && item.text === release.title) || (role === "artist-name" && item.text === release.artist)
+  ));
+  const regions = recognition?.regions.filter((region) => region.role === role) ?? [];
+  const candidateIds = [...new Set(regions.flatMap(({ candidates }) => candidates.map(({ fontId }) => fontId)))];
+  const alternatives = candidateIds.flatMap((id) => {
+    const font = authorizedFont(catalog, id);
+    return font ? [catalogFont.parse(font)] : [];
+  }).slice(0, 12);
+  if (verified) return { method: "verified-original", font: verified, identification, alternatives };
+  if (asset) return { method: "authorized-lettering", lettering: asset, identification, alternatives };
+  const matches = new Set(regions.flatMap((region) => region.match ? [region.match] : []));
+  const match = matches.size === 1 ? regions.find((region) => region.match)?.match : undefined;
+  const font = match ? authorizedFont(catalog, match) : undefined;
+  const axes = match ? regions.flatMap((region) => region.candidates).find((candidate) => candidate.fontId === match)?.axes : undefined;
+  if (font) return { method: "visual-match", font, axes, identification, alternatives };
+  return { method: release.direction && ["album-title", "artist-name", "track-title"].includes(role) ? "procedural" : "neutral-fallback",
+    identification, alternatives };
+}
+
+export function neonTypographyRepository(url: string) {
+  return typographyRepository(drizzle(neon(url, { fetchOptions: { redirect: "error" } })));
+}
+
+export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
+  async function font(id: string) {
+    const rows = await db.select().from(typographyCatalog)
+      .where(and(eq(typographyCatalog.key, id), eq(typographyCatalog.active, true)));
+    return authorizedFont(rows, id);
+  }
+
+  async function getOverride(owner: UserId, release: string, role: TypographyRole) {
+    const [latest] = await db.select({ version: typographyOverrides.version, value: typographyOverrides.value })
+      .from(typographyOverrides).where(and(eq(typographyOverrides.owner, owner),
+        eq(typographyOverrides.editionKey, release), eq(typographyOverrides.role, role)))
+      .orderBy(desc(typographyOverrides.version)).limit(1);
+    return latest ?? { version: 0, value: null };
+  }
+
+  return {
+    async profile(reference: ReleaseReference) {
+      const [record] = await db.select({ release: typographyEditions.release, grant: typographyEditions.artworkGrant })
+        .from(typographyReferences)
+        .innerJoin(typographyEditions, eq(typographyEditions.key, typographyReferences.editionKey))
+        .where(and(eq(typographyReferences.key, `${reference.provider}:${reference.id}`), eq(typographyEditions.active, true)));
+      if (!record) return null;
+      const { release, grant } = record;
+      const [activeVersions, claims, lettering] = await Promise.all([
+        db.selectDistinct({ version: typographyCatalog.catalogVersion }).from(typographyCatalog)
+          .where(eq(typographyCatalog.active, true)).limit(2),
+        db.select({ claim: typographyKnowledge.claim }).from(typographyKnowledge)
+          .where(eq(typographyKnowledge.editionKey, release.key)).orderBy(desc(typographyKnowledge.createdAt), typographyKnowledge.id),
+        db.select({ lettering: typographyLettering.lettering }).from(typographyLettering)
+          .where(and(eq(typographyLettering.editionKey, release.key), eq(typographyLettering.active, true)))
+          .orderBy(typographyLettering.id),
+      ]);
+      const catalogVersion = activeVersions.length === 1 ? activeVersions[0]?.version ?? null : null;
+      let analysis: Recognition | null = null;
+      if (release.artworkHash && catalogVersion && grant?.analyze === true &&
+          grant.sha256 === release.artworkHash && (grant.source === "owned" || grant.source === "licensed")) {
+        const [job] = await db.select({ result: typographyJobs.result }).from(typographyJobs).where(and(
+          eq(typographyJobs.editionKey, release.key), eq(typographyJobs.status, "completed"),
+          sql`${typographyJobs.id} = (select ${typographyJobId(catalogVersion)} from typography_editions e
+            where e.key = ${release.key} and e.active)`,
+        )).limit(1);
+        analysis = job?.result ?? null;
+      }
+      const ids = [...new Set([
+        ...claims.map(({ claim }) => claim.fontId),
+        ...analysis?.regions.flatMap(({ candidates }) => candidates.map(({ fontId }) => fontId)) ?? [],
+      ])];
+      const catalog = ids.length && catalogVersion ? await db.select().from(typographyCatalog).where(and(
+        eq(typographyCatalog.active, true), eq(typographyCatalog.catalogVersion, catalogVersion),
+        inArray(typographyCatalog.key, ids),
+      )) : [];
+      const roles: AlbumTypographyProfile["roles"] = {};
+      for (const role of typographyRoles) {
+        roles[role] = roleProfile(role, release, catalog, analysis, claims.map((row) => row.claim),
+          lettering.map((row) => row.lettering));
+      }
+      const snapshot = {
+        schemaVersion: 1, status: analysis || Object.values(roles).some((role) =>
+          role.method === "verified-original" || role.method === "authorized-lettering") ? "resolved" : "provisional",
+        edition: release, resolverVersion, catalogVersion, modelVersion: analysis?.model ?? null,
+        roles, direction: release.direction ?? neutralDirection, recognition: analysis,
+      } satisfies Omit<AlbumTypographyProfile, "id" | "resolvedAt">;
+      const id = await hashOf(JSON.stringify(snapshot));
+      const [cached] = await db.select({ profile: typographyProfiles.profile }).from(typographyProfiles)
+        .where(eq(typographyProfiles.id, id));
+      if (cached) return cached.profile;
+      const profile: AlbumTypographyProfile = { id, resolvedAt: new Date().toISOString(), ...snapshot };
+      const [saved] = await db.insert(typographyProfiles).values({ id, editionKey: release.key, profile })
+        .onConflictDoNothing().returning({ profile: typographyProfiles.profile });
+      if (saved) return saved.profile;
+      const [winner] = await db.select({ profile: typographyProfiles.profile }).from(typographyProfiles)
+        .where(eq(typographyProfiles.id, id));
+      return winner?.profile ?? profile;
+    },
+
+    async catalog(query: string) {
+      const rows = await db.select().from(typographyCatalog)
+        .where(and(eq(typographyCatalog.active, true), sql`${typographyCatalog.renderHash} is not null`,
+          sql`strpos(lower(concat_ws(' ', ${typographyCatalog.entry}->>'family', ${typographyCatalog.entry}->>'variant',
+            ${typographyCatalog.entry}->>'classification', ${typographyCatalog.entry}->>'aliases')), ${query.toLocaleLowerCase()}) > 0`))
+        .orderBy(typographyCatalog.key).limit(30);
+      return rows.flatMap((row) => {
+        const selected = authorizedFont(rows, row.key);
+        return selected ? [catalogFont.parse(selected)] : [];
+      });
+    },
+
+    font,
+
+    async asset(hash: string) {
+      const [asset] = await db.select().from(typographyAssets).where(and(eq(typographyAssets.hash, hash),
+        sql`(exists (select 1 from ${typographyCatalog} where active and (render_hash = ${hash} or notice_hash = ${hash}))
+          or exists (select 1 from ${typographyLettering} l
+            join ${typographyEditions} e on e.key = l.edition_key where l.active and e.active and l.hash = ${hash}))`,
+      ));
+      return asset;
+    },
+
+    getOverride,
+
+    async saveOverride(owner: UserId, release: string, role: TypographyRole, value: TypographyOverride | null) {
+      if (!assetHash.safeParse(release).success) {
+        const [edition] = await db.select({ key: typographyEditions.key }).from(typographyEditions)
+          .where(and(eq(typographyEditions.key, release), eq(typographyEditions.active, true)));
+        if (!edition) return null;
+      }
+      if (value?.fontId && !(await font(value.fontId))) return null;
+      await db.insert(profiles).values({ clerkUserId: owner }).onConflictDoNothing();
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const current = await getOverride(owner, release, role);
+        if (JSON.stringify(current.value) === JSON.stringify(value)) return current;
+        const { version } = current;
+        const [saved] = await db.insert(typographyOverrides).values({ owner, editionKey: release, role, version: version + 1, value })
+          .onConflictDoNothing().returning({ version: typographyOverrides.version, value: typographyOverrides.value });
+        if (saved) return saved;
+      }
+      throw new Error("Concurrent typography override writes");
+    },
+
+    async feedback(owner: UserId, report: TypographyFeedback) {
+      const [edition] = await db.select({ key: typographyEditions.key }).from(typographyEditions)
+        .where(and(eq(typographyEditions.key, report.release), eq(typographyEditions.active, true)));
+      if (!edition) return;
+      await db.insert(profiles).values({ clerkUserId: owner }).onConflictDoNothing();
+      const [saved] = await db.insert(typographyFeedback).select(db.select({
+        id: sql<string>`gen_random_uuid()`.as("id"),
+        owner: sql<string>`${owner}`.as("owner"),
+        report: sql<TypographyFeedback>`${JSON.stringify(report)}::jsonb`.as("report"),
+        createdAt: sql<Date>`now()`.as("created_at"),
+      }).from(profiles).where(and(eq(profiles.clerkUserId, owner),
+        sql`(select count(*) from ${typographyFeedback} where owner = ${owner} and created_at > now() - interval '1 hour') < 10`,
+      ))).returning({ id: typographyFeedback.id });
+      return saved?.id;
+    },
+  };
+}

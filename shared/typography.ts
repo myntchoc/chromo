@@ -1,0 +1,124 @@
+import { z } from "zod";
+
+export const assetHash = z.string().regex(/^[a-f0-9]{64}$/);
+export const fontId = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/);
+const label = z.string().trim().min(1).max(180);
+export const typographyRoles = ["album-title", "track-title", "artist-name", "primary-lyrics", "secondary-lyrics", "translation", "romanization"] as const;
+export const typographyRole = z.enum(typographyRoles);
+export type TypographyRole = z.infer<typeof typographyRole>;
+
+const providerReference = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+export const releaseReference = z.discriminatedUnion("provider", [
+  z.object({ provider: z.literal("spotify"), id: providerReference }),
+  z.object({ provider: z.literal("apple"), id: providerReference }),
+  z.object({ provider: z.literal("youtube"), id: providerReference }),
+  z.object({ provider: z.literal("artwork"), id: assetHash }),
+]);
+export type ReleaseReference = z.infer<typeof releaseReference>;
+
+export const material = z.enum(["flat", "ink", "chrome", "metal", "neon", "glass", "foil", "distressed", "halftone", "iridescent"]);
+export const direction = z.object({
+  material, texture: z.number().min(0).max(1), tracking: z.number().min(-.035).max(.08),
+  width: z.number().min(.85).max(1.12), slant: z.number().min(-10).max(10),
+  composition: z.enum(["start", "center", "end"]),
+  motion: z.enum(["fluid", "mechanical", "elastic", "restrained", "rhythmic", "atmospheric"]),
+});
+export type TypographyDirection = z.infer<typeof direction>;
+export const neutralDirection: TypographyDirection = {
+  material: "flat", texture: 0, tracking: 0, width: 1, slant: 0, composition: "start", motion: "restrained",
+};
+
+export const axisTag = z.string().regex(/^[A-Za-z0-9 ]{4}$/);
+const axes = z.record(axisTag, z.number().min(-100000).max(100000));
+export const renderingFont = z.object({
+  id: fontId, family: label, variant: label, hash: assetHash, notice: assetHash,
+  classification: z.string().max(60),
+  weight: z.number().int().min(1).max(1000), italic: z.boolean(),
+  axes: z.array(z.object({ tag: axisTag, min: z.number(), default: z.number(), max: z.number() })).max(64),
+  coverage: z.array(z.tuple([z.int().min(0).max(0x10ffff), z.int().min(0).max(0x10ffff)])).max(25_000),
+  scripts: z.array(z.string().length(4)).max(180), languages: z.array(z.string().max(40)).max(180),
+});
+export type RenderingFont = z.infer<typeof renderingFont>;
+
+export const catalogFont = z.object({
+  id: fontId, family: label, variant: label, classification: z.string().max(60),
+  scripts: z.array(z.string().length(4)).max(180),
+});
+const fraction = z.number().min(0).max(1);
+const candidate = z.object({
+  fontId, familyId: fontId, similarity: z.number().min(0).max(1), retrievalRank: z.int().min(1).max(12),
+  axes,
+});
+export const recognition = z.object({
+  model: label, catalogVersion: assetHash, artworkHash: assetHash,
+  regions: z.array(z.object({
+    text: z.string().max(100), ocrConfidence: z.number().min(0).max(1),
+    bounds: z.tuple([fraction, fraction, fraction, fraction]),
+    orientation: z.number().min(-180).max(180),
+    role: z.enum(["album-title", "artist-name", "ambiguous", "other"]),
+    classification: z.enum(["unclassified", "typeface-like", "unresolved-lettering"]),
+    scripts: z.array(z.string().length(4)).max(32),
+    candidates: z.array(candidate).max(12), match: fontId.nullable(),
+  })).max(12),
+});
+export type Recognition = z.infer<typeof recognition>;
+
+export const knowledgeClaim = z.object({
+  role: typographyRole, fontId, variant: label.optional(),
+  source: z.url({ protocol: /^https$/ }).max(2048), citedOn: z.iso.date(),
+  tier: z.enum(["official", "documented", "corroborated", "visual", "unverified"]),
+  status: z.enum(["reviewed", "proposed", "withdrawn"]), customModification: z.boolean(),
+  note: z.string().min(1).max(1000),
+});
+export type KnowledgeClaim = z.infer<typeof knowledgeClaim>;
+
+export const letteringAsset = z.object({
+  id: fontId, hash: assetHash, role: typographyRole, text: label,
+  classification: z.enum(["wordmark", "custom", "hand-drawn", "modified", "calligraphy", "illustration", "mixed", "supplied"]),
+  source: z.url({ protocol: /^https$/ }).max(2048), license: label,
+  version: z.int().min(1), transformation: z.literal("scale-proportionally"),
+  width: z.int().min(1).max(2048), height: z.int().min(1).max(2048),
+});
+export type LetteringAsset = z.infer<typeof letteringAsset>;
+
+export const edition = z.object({
+  key: fontId, title: label, artist: label, edition: label, artworkHash: assetHash.nullable(),
+  references: z.array(releaseReference).max(100), evidence: z.string().min(1).max(1000),
+  direction: direction.optional(),
+});
+export type ReleaseEdition = z.infer<typeof edition>;
+
+export const profileResponse = z.object({
+  id: z.string(), edition,
+  resolverVersion: z.string(), modelVersion: z.string().nullable(), catalogVersion: assetHash.nullable(),
+  schemaVersion: z.literal(1), resolvedAt: z.iso.datetime(), status: z.enum(["provisional", "resolved"]),
+  roles: z.partialRecord(typographyRole, z.object({
+    method: z.enum(["verified-original", "visual-match", "authorized-lettering", "procedural", "neutral-fallback"]),
+    font: renderingFont.optional(), lettering: letteringAsset.optional(),
+    identification: z.object({ status: z.enum(["verified", "probable", "conflicting"]),
+      fontId: fontId.optional(), claims: z.array(knowledgeClaim) }).optional(),
+    axes: axes.optional(), alternatives: z.array(catalogFont).max(12),
+  })),
+  direction, recognition: recognition.nullable(),
+});
+export type AlbumTypographyProfile = z.infer<typeof profileResponse>;
+
+export const typographyOverride = z.object({
+  fontId: fontId.optional(), material: material.optional(), tracking: z.number().min(-.035).max(.08).optional(),
+  texture: z.number().min(0).max(1).optional(),
+}).strict();
+export type TypographyOverride = z.infer<typeof typographyOverride>;
+export const overrideRequest = z.object({ release: fontId, role: typographyRole, value: typographyOverride.nullable() }).strict();
+export const feedbackRequest = z.object({
+  release: fontId, role: typographyRole, kind: z.enum(["factual-correction", "candidate-rejection", "rendering-quality"]),
+  text: z.string().trim().min(3).max(800), evidence: z.url({ protocol: /^https$/ }).max(2048).optional(),
+}).strict();
+export type TypographyFeedback = z.infer<typeof feedbackRequest>;
+
+export function fontCovers(font: RenderingFont, text: string) {
+  return Array.from(text).every((char) => {
+    if (/^\p{Default_Ignorable_Code_Point}$/u.test(char)) return true;
+    const code = char.codePointAt(0) ?? 0;
+    return font.coverage.some(([start, end]) => start <= code && code <= end);
+  });
+}

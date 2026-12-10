@@ -1,11 +1,25 @@
-import { type CSSProperties, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type RefObject, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { activeLineIndex, activeWordIndex, type LyricLine, type Lyrics, lineText, soundingLineIndex, vocalLinesByLane, wordEndMs } from "../../shared/lyric-timeline";
+import type { TypographyDirection } from "../../shared/typography";
 import { type LyricDensity, lyricDensity, lyricLanguage } from "./lyric-layout";
+
+const typographyCues = {
+  fluid: { duration: 235, easing: "cubic-bezier(.2,.8,.2,1)" },
+  mechanical: { duration: 145, easing: "ease-out" },
+  elastic: { duration: 240, easing: "cubic-bezier(.22,.85,.24,1)" },
+  restrained: { duration: 190, easing: "ease-out" },
+  rhythmic: { duration: 175, easing: "cubic-bezier(.2,.8,.2,1)" },
+  atmospheric: { duration: 250, easing: "ease-out" },
+} satisfies Record<TypographyDirection["motion"], KeyframeAnimationOptions>;
 
 const noLines: readonly LyricLine[] = [];
 
+const joinedOrComplex = /[\p{Script_Extensions=Arabic}\p{Script_Extensions=Hebrew}\p{Script_Extensions=Devanagari}\p{Script_Extensions=Thai}\p{Script_Extensions=Bengali}\p{Script_Extensions=Syriac}\u200c\u200d]/u;
+
 function cueText(line: LyricLine, positionMs: number, activeWord: number, reducedMotion: boolean) {
   if (line.kind === "line") return line.text;
+  const text = lineText(line);
+  if (joinedOrComplex.test(text)) return text;
   return line.words.map((word, index) => {
     const active = index === activeWord;
     const end = wordEndMs(line, index);
@@ -72,10 +86,12 @@ function useLyricFit(
   }, [paragraph, text, density, view]);
 }
 
-export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen, reducedMotion, readingFont, seekCount, playing, empty }: {
+export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen, reducedMotion, readingFont, seekCount, playing, empty, titlePresentation, typographyMotion }: {
   lyrics: Lyrics; positionMs: number; title: string; fullscreen: boolean; reducedMotion: boolean; readingFont: boolean;
   recordingId: string; seekCount?: number; playing?: boolean;
   empty?: { artist?: string; message?: string };
+  titlePresentation?: ReactNode;
+  typographyMotion?: TypographyDirection["motion"];
 }) {
   const lanes = vocalLinesByLane(lyrics.kind === "timed" ? lyrics.lines : noLines);
   const simultaneous = lanes.flatMap((lane) => {
@@ -113,9 +129,9 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
         playing && active && index === before.index + 1 && positionMs > before.positionMs &&
         positionMs - before.positionMs < 120 && !isReading && simultaneous.length === 1) {
       slide.current = stack.current?.animate([{ transform: "translateY(.55rem)" }, { transform: "translateY(0)" }],
-        { duration: 210, easing: "cubic-bezier(.2,.8,.2,1)" });
+        typographyMotion ? typographyCues[typographyMotion] : { duration: 210, easing: "cubic-bezier(.2,.8,.2,1)" });
     }
-  }, [active, index, isReading, playing, positionMs, recordingId, reducedMotion, seekCount, simultaneous.length]);
+  }, [active, index, isReading, playing, positionMs, recordingId, reducedMotion, seekCount, simultaneous.length, typographyMotion]);
   useLyricFit(line, text, density, `${fullscreen}:${readingFont}:${lyrics.kind}`);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: An incoming cue resets the reading area's scroll position.
@@ -151,8 +167,8 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
   }
 
   const phrase = <p ref={line} className={density === "dense" ? "lyric-active lyric-dense" : "lyric-active"}
-    dir="auto" lang={lyricLanguage(text, active?.language)} data-title={!active || undefined} data-cue-kind={active?.kind}>
-    {active ? cueText(active, positionMs, activeWord, reducedMotion) : text}
+    dir="auto" lang={lyricLanguage(text, active?.language)} data-title={!active || undefined} data-cue-kind={active?.kind === "words" && joinedOrComplex.test(text) ? "line" : active?.kind}>
+    {active ? cueText(active, positionMs, activeWord, reducedMotion) : titlePresentation ?? text}
   </p>;
   const timed = lyrics.kind === "timed";
 

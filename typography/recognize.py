@@ -1,0 +1,326 @@
+"""Analyze rights-cleared album artwork with CPU OCR and catalog retrieval."""
+
+import argparse
+import csv
+import io
+import json
+import math
+import os
+import re
+import subprocess
+import unicodedata as ud
+from collections import defaultdict
+from pathlib import Path
+from statistics import median
+
+from fontTools import unicodedata
+from PIL import Image, ImageFont, ImageOps, features
+
+
+from catalog import ASSET_ID, canonical, digest, read_local, specimen_mask, write_atomic
+
+MODEL = "tesseract-glyph-shape-v3"
+MAX_ARTWORK_BYTES = 16 * 1024 * 1024
+MAX_PIXELS = 12_000_000
+MAX_REGIONS = 12
+CANDIDATE_LIMIT = 12
+MIN_MATCH = 0.84
+MIN_MARGIN = 0.065
+
+
+def approved_artwork(record, root):
+    evidence = record.get("evidence")
+    if (record.get("source") not in ("owned", "licensed") or record.get("analyze") is not True or
+            not isinstance(evidence, str) or not evidence.strip()):
+        raise PermissionError("Artwork requires an explicit analysis grant")
+    raw = read_local(root, record.get("file"), MAX_ARTWORK_BYTES)
+    if digest(raw) != record.get("sha256"):
+        raise PermissionError("Artwork bytes do not match the grant")
+    with Image.open(io.BytesIO(raw), formats=["PNG", "JPEG", "WEBP", "AVIF"]) as image:
+        if image.width * image.height > MAX_PIXELS or getattr(image, "n_frames", 1) != 1:
+            raise ValueError("Artwork dimensions or frame count exceed the worker limit")
+        rgb = ImageOps.exif_transpose(image).convert("RGBA")
+        rgb.thumbnail((960, 960))
+        background = Image.new("RGBA", rgb.size, "white")
+        return Image.alpha_composite(background, rgb).convert("RGB")
+
+
+def tesseract(image, languages, segmentation=11):
+    if not re.fullmatch(r"[a-z0-9_]+(?:\+[a-z0-9_]+){0,3}", languages):
+        raise ValueError("Specify at most four installed OCR languages")
+    raw = io.BytesIO()
+    image.save(raw, format="PNG")
+    env = dict(os.environ, OMP_THREAD_LIMIT="1")
+    result = subprocess.run(["tesseract", "stdin", "stdout", "-l", languages, "--psm", str(segmentation), "tsv"],
+                            input=raw.getvalue(), check=True, timeout=20, capture_output=True, env=env)
+    words = defaultdict(list)
+    for row in csv.DictReader(io.StringIO(result.stdout.decode("utf-8")), delimiter="\t", quoting=csv.QUOTE_NONE):
+        text = (row.get("text") or "").strip()
+        if row["level"] != "5" or not text:
+            continue
+        confidence = float(row["conf"])
+        x, y, width, height = (int(row[key]) for key in ("left", "top", "width", "height"))
+        if confidence < 0 or width < 1 or height < 4 or x < 0 or y < 0 or x + width > image.width or y + height > image.height:
+            continue
+        key = tuple(row[part] for part in ("block_num", "par_num", "line_num"))
+        words[key].append((text, confidence, (x, y, x + width, y + height)))
+    lines = []
+    for line in words.values():
+        text = " ".join(word[0] for word in line)
+        if len(text) > 100:
+            continue
+        boxes = [word[2] for word in line]
+        rect = [min(box[0] for box in boxes), min(box[1] for box in boxes),
+                max(box[2] for box in boxes), max(box[3] for box in boxes)]
+        confidence = sum(word[1] for word in line) / (100 * len(line))
+        lines.append({"text": text, "ocrConfidence": confidence, "rect": rect})
+    return sorted(lines, key=lambda line: -line["ocrConfidence"])[:MAX_REGIONS]
+
+
+def flat_lettering_regions(image):
+    """Find flat-background bands for a second, tighter OCR pass."""
+    gray = ImageOps.grayscale(image)
+    edge = gray.crop((0, 0, image.width, 3))
+    background = median(edge.get_flattened_data())
+    border_variation = median(abs(value - background) for value in edge.get_flattened_data())
+    if border_variation > 12:
+        return []
+    mask = gray.point(lambda value: 255 if abs(value - background) > 45 else 0)
+    row_counts = [sum(mask.crop((0, y, image.width, y + 1)).histogram()[128:]) for y in range(image.height)]
+    bands = []
+    start = None
+    for y, count in enumerate([*row_counts, 0]):
+        if count >= max(6, image.width // 25):
+            start = y if start is None else start
+            continue
+        if start is None:
+            continue
+        if 8 <= y - start <= image.height * .23:
+            region = mask.crop((0, start, image.width, y))
+            columns = [region.crop((x, 0, x + 1, region.height)).getbbox() is not None for x in range(image.width)]
+            islands = sum(value and (index == 0 or not columns[index - 1]) for index, value in enumerate(columns))
+            bounds = region.getbbox()
+            if bounds and islands >= 4 and bounds[2] - bounds[0] >= 2 * region.height:
+                bands.append((sum(row_counts[start:y]), (bounds[0], start, bounds[2], y)))
+        start = None
+    return [rect for _, rect in sorted(bands, reverse=True)[:2]]
+
+
+def retry_lines(image, languages):
+    retries = tesseract(image, languages, segmentation=6)
+    for left, top, right, bottom in flat_lettering_regions(image):
+        padding = max(7, (bottom - top) // 3)
+        x, y = max(0, left - padding), max(0, top - padding)
+        crop = image.crop((x, y, min(image.width, right + padding), min(image.height, bottom + padding)))
+        for line in tesseract(crop, languages, segmentation=7):
+            line["rect"] = [value + offset for value, offset in zip(line["rect"], (x, y, x, y))]
+            retries.append(line)
+    return retries
+
+
+def text_key(text):
+    return "".join(char for char in ud.normalize("NFKC", text).casefold() if ud.category(char)[0] in ("L", "N", "M"))
+
+
+def role_of(text, title, artist):
+    key = text_key(text)
+    if not key:
+        return "other"
+    if key == text_key(artist):
+        return "artist-name" if key != text_key(title) else "ambiguous"
+    if key == text_key(title):
+        return "album-title"
+    return "other"
+
+
+def observed_mask(image, rect):
+    left, top, right, bottom = rect
+    padding = max(2, (bottom - top) // 7)
+    crop = ImageOps.grayscale(image.crop((max(0, left - padding), max(0, top - padding),
+                                         min(image.width, right + padding), min(image.height, bottom + padding))))
+    width, height = crop.size
+    edges = [crop.getpixel((x, y)) for x, y in
+             [(x, y) for x in range(width) for y in (0, height - 1)] +
+             [(x, y) for y in range(1, height - 1) for x in (0, width - 1)]]
+    background = median(edges)
+    if median(abs(pixel - background) for pixel in edges) > 16:
+        return None
+    pixels = tuple(crop.get_flattened_data())
+    polarity = 1 if background < 128 else -1
+    distances = [(pixel - background) * polarity for pixel in pixels]
+    contrast = sorted(distances)[int(.95 * (len(pixels) - 1))]
+    if contrast < 38:
+        return None
+    mask = Image.new("L", crop.size)
+    mask.putdata([255 if value >= max(30, contrast * .44) else 0 for value in distances])
+    bounds = mask.getbbox()
+    if bounds is None or sum(mask.histogram()[128:]) / (width * height) > .65:
+        return None
+    return mask.crop(bounds)
+
+
+def silhouette(mask, size):
+    return tuple(value / 255 for value in mask.resize(size, Image.Resampling.BOX).get_flattened_data())
+
+
+def stats(mask):
+    data = silhouette(mask, (48, 24))
+    width = 48
+    rows = 24
+    horizontal = [data[i:i + width] for i in range(0, width * rows, width)]
+    vertical = list(zip(*horizontal))
+    density = sum(data) / len(data)
+    stroke = sum(abs(a - b) for row in horizontal for a, b in zip(row, row[1:])) / len(data)
+    bars = tuple(sum(sum(row) for row in horizontal[i:i + 6]) / (6 * width) for i in range(0, rows, 6))
+    spaces = sum(max(col) < .25 for col in vertical) / width
+    return (density, stroke, spaces, *bars)
+
+
+def index_catalog(root, registry):
+    indexed = {}
+    for identifier, font in registry["fonts"].items():
+        analysis = font.get("analysis")
+        if not analysis or not font["license"]["analysis"]:
+            continue
+        key = digest(canonical([MODEL, font["sourceHash"], analysis["text"]]))
+        cache = root / "private" / (key + ".features.json")
+        if not cache.exists():
+            with Image.open(root / "private" / analysis["specimen"]) as sample:
+                vector = {"general": stats(sample)}
+            text = analysis["text"].upper()
+            if covers(font, text):
+                data = read_local(root / "private", analysis["file"], 20 * 1024 * 1024)
+                if digest(data) != font["sourceHash"]:
+                    raise ValueError("Indexed source no longer matches the approved font")
+                vector["uppercase"] = stats(specimen_mask(data, text))
+                face = ImageFont.truetype(io.BytesIO(data), 72)
+                if covers(font, "ABCDEFGHIJKLMNOPQRSTUVWXYZ "):
+                    height = specimen_mask(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZ").height
+                    vector["capitalAdvances"] = {char: face.getlength(char) / height for char in "ABCDEFGHIJKLMNOPQRSTUVWXYZ "}
+            write_atomic(cache, canonical(vector))
+        indexed[identifier] = json.loads(cache.read_bytes())
+    return indexed
+
+
+def covers(font, text):
+    return all(ud.category(char) in ("Cf", "Cc") or any(start <= ord(char) <= end for start, end in font["coverage"])
+               for char in text)
+
+
+def compatible_fonts(fonts, index, text):
+    scripts = {unicodedata.script(char) for char in text} - {"Zyyy", "Zinh", "Zzzz"}
+    if scripts - {"Latn", "Grek", "Cyrl"} and not features.check_feature("raqm"):
+        return
+    for identifier, vector in index.items():
+        font = fonts[identifier]
+        if scripts.issubset(font["scripts"]) and covers(font, text):
+            yield identifier, font, vector
+
+
+def distance(first, second):
+    return sum(abs(a - b) for a, b in zip(first, second)) / len(first)
+
+
+def rank_candidates(root, fonts, index, text, observed):
+    observed_stats = stats(observed)
+    uppercase = text.isupper()
+    aspect = observed.width / observed.height
+
+    def retrieval_distance(vector):
+        measures = vector.get("uppercase", vector["general"]) if uppercase else vector["general"]
+        general = distance(observed_stats, measures)
+        advances = vector.get("capitalAdvances")
+        if not uppercase or not advances or any(char not in advances for char in text):
+            return general
+        estimate = sum(advances[char] for char in text)
+        return general + .16 * abs(math.log(estimate / aspect))
+
+    retrieved = sorted(
+        (retrieval_distance(vector), identifier, font)
+        for identifier, font, vector in compatible_fonts(fonts, index, text)
+    )[:CANDIDATE_LIMIT]
+    target = silhouette(observed, (144, 32))
+    ranking = []
+    for rank, (retrieval_distance, identifier, font) in enumerate(retrieved, 1):
+        data = read_local(root / "private", font["analysis"]["file"], 20 * 1024 * 1024)
+        if digest(data) != font["sourceHash"]:
+            raise ValueError("Indexed source no longer matches the approved font")
+        default = [axis["default"] for axis in font["axes"]]
+        options = [default]
+        for i, axis in enumerate(font["axes"]):
+            if axis["tag"] in ("wght", "wdth", "slnt", "opsz"):
+                for edge in ("min", "max"):
+                    coordinates = default.copy()
+                    coordinates[i] = (axis[edge] + coordinates[i]) / 2
+                    if coordinates not in options:
+                        options.append(coordinates)
+        best = None
+        for coordinates in options[:9]:
+            mask = specimen_mask(data, text, coordinates or None)
+            candidate = silhouette(mask, (144, 32))
+            intersection = sum(min(a, b) for a, b in zip(target, candidate))
+            union = sum(max(a, b) for a, b in zip(target, candidate))
+            shape = intersection / union
+            proportions = math.exp(-abs(math.log(observed.width * mask.height / (observed.height * mask.width))))
+            actual = stats(mask)
+            structure = 1 - min(1, 3 * distance(observed_stats, actual))
+            spacing = 1 - min(1, 4 * abs(observed_stats[2] - actual[2]))
+            score = .60 * shape + .15 * structure + .15 * proportions + .10 * spacing
+            if best is None or score > best["similarity"]:
+                best = dict(fontId=identifier, familyId=font["familyId"], retrievalRank=rank, similarity=score,
+                            retrievalDistance=retrieval_distance, shape=shape,
+                            axes={axis["tag"]: value for axis, value in zip(font["axes"], coordinates)})
+        ranking.append(best)
+    return sorted(ranking, key=lambda item: (-item["similarity"], item["fontId"]))
+
+
+def select_match(candidates):
+    if not candidates:
+        return None
+    first = candidates[0]
+    second = next((other for other in candidates if other["familyId"] != first["familyId"]), None)
+    if second and first["similarity"] >= MIN_MATCH and first["similarity"] - second["similarity"] >= MIN_MARGIN:
+        return first["fontId"]
+    return None
+
+
+def analyze(record, source_root, registry_root, title, artist, languages="eng"):
+    image = approved_artwork(record, source_root)
+    registry = json.loads((registry_root / "registry.json").read_bytes())
+    fonts = registry["fonts"]
+    descriptors = index_catalog(registry_root, registry)
+    regions = []
+    lines = tesseract(image, languages)
+    if not any(role_of(line["text"], title, artist) == "album-title" and line["ocrConfidence"] >= .80 for line in lines):
+        retry = retry_lines(image, languages)
+        candidates = {(line["text"], tuple(line["rect"])): line for line in [*lines, *retry]}
+        lines = sorted(candidates.values(), key=lambda line: -line["ocrConfidence"])[:MAX_REGIONS]
+    for line in lines:
+        text = line["text"]
+        role = role_of(text, title, artist)
+        bounds = [round(value / dimension, 5) for value, dimension in zip(line["rect"], image.size * 2)]
+        region = dict(**line, bounds=bounds, role=role, orientation=0, classification="unclassified",
+                      scripts=sorted({unicodedata.script(char) for char in text} - {"Zyyy", "Zinh", "Zzzz"}),
+                      candidates=[], match=None)
+        del region["rect"]
+        if role == "album-title" and line["ocrConfidence"] >= .80 and len(text_key(text)) >= 3:
+            observed = observed_mask(image, line["rect"])
+            if observed is not None:
+                region["candidates"] = rank_candidates(registry_root, fonts, descriptors, text, observed)
+                region["match"] = select_match(region["candidates"])
+                region["classification"] = "typeface-like" if region["match"] else "unresolved-lettering"
+        regions.append(region)
+
+    return {"model": MODEL, "catalogVersion": registry["version"], "artworkHash": record["sha256"], "regions": regions}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("artwork_grant", type=Path)
+    parser.add_argument("registry", type=Path)
+    parser.add_argument("--title", required=True)
+    parser.add_argument("--artist", required=True)
+    parser.add_argument("--languages", default="eng")
+    args = parser.parse_args()
+    print(json.dumps(analyze(json.loads(args.artwork_grant.read_bytes()), args.artwork_grant.parent,
+                             args.registry, args.title, args.artist, args.languages), ensure_ascii=False))

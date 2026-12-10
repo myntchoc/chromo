@@ -1,0 +1,318 @@
+import { useEffect, useState } from "react";
+import { z } from "zod";
+import {
+  type AlbumTypographyProfile, type ReleaseReference, type RenderingFont,
+  type TypographyDirection, type TypographyOverride, type TypographyRole,
+  fontCovers, neutralDirection, profileResponse, renderingFont, typographyOverride,
+} from "../../shared/typography";
+import { readSessionToken } from "../session-token";
+import type { CoverComposition } from "./cover-composition";
+
+const profilePayload = z.object({ profile: profileResponse.nullable() });
+const fontPayload = z.object({ font: renderingFont });
+const overridePayload = z.object({ version: z.int().min(0), value: typographyOverride.nullable() });
+const profiles = new Map<string, { value: AlbumTypographyProfile | null; expires: number }>();
+const faces = new Map<string, { promise: Promise<FontFace>; users: number }>();
+
+export const typographyAsset = (hash: string) => `/api/typography/asset?hash=${hash}`;
+export const typographyLabels = {
+  "verified-original": "Verified original",
+  "visual-match": "Visual approximation",
+  "authorized-lettering": "Custom lettering",
+  procedural: "Artwork-inspired",
+  "neutral-fallback": "Neutral fallback",
+  manual: "Manually selected",
+};
+
+export async function typographyJson(path: string, signal: AbortSignal, options?: RequestInit) {
+  const response = await fetch(`/api/typography/${path}`, { ...options, signal, redirect: "error", credentials: "same-origin" });
+  if (!response.ok) throw new Error("Typography request unavailable");
+  const data: unknown = await response.json();
+  return data;
+}
+
+export async function hashBytes(data: ArrayBuffer) {
+  const hash = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function useTypographyProfile(reference: ReleaseReference | undefined) {
+  const key = reference ? new URLSearchParams(reference).toString() : undefined;
+  const [loaded, setLoaded] = useState<{ key: string; value: AlbumTypographyProfile | null }>();
+  useEffect(() => {
+    if (!key) return;
+    const controller = new AbortController();
+    const cached = profiles.get(key);
+    let timer: ReturnType<typeof setTimeout>;
+    let attempts = 0;
+    async function update(lookupKey: string) {
+      try {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]);
+        const { profile } = profilePayload.parse(await typographyJson(`profile?${lookupKey}`, signal));
+        if (controller.signal.aborted) return;
+        profiles.set(lookupKey, { value: profile, expires: Date.now() + (profile?.status === "resolved" ? 45_000 : 10_000) });
+        if (profiles.size > 32) {
+          const oldest = profiles.keys().next().value;
+          if (oldest) profiles.delete(oldest);
+        }
+        setLoaded({ key: lookupKey, value: profile });
+        if (profile?.status === "provisional" && ++attempts < 3) timer = setTimeout(() => { void update(lookupKey); }, 12_000);
+      } catch {
+        if (!controller.signal.aborted) setLoaded({ key: lookupKey, value: null });
+      }
+    }
+    if (cached && cached.expires > Date.now()) {
+      setLoaded({ key, value: cached.value });
+      if (cached.value?.status === "provisional") timer = setTimeout(() => { void update(key); }, 12_000);
+    } else {
+      void update(key);
+    }
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [key]);
+  return key && loaded?.key === key ? loaded.value : undefined;
+}
+
+function retainFont(font: RenderingFont) {
+  const cached = faces.get(font.hash);
+  if (cached) {
+    cached.users += 1;
+    return cached;
+  }
+  const pending = {
+    users: 1,
+    promise: (async () => {
+      const response = await fetch(typographyAsset(font.hash), { redirect: "error", signal: AbortSignal.timeout(7_000) });
+      if (!response.ok || response.headers.get("content-type") !== "font/woff2") throw new Error("Font delivery unavailable");
+      const bytes = await response.arrayBuffer();
+      if (bytes.byteLength > 8 * 1024 * 1024 || await hashBytes(bytes) !== font.hash) throw new Error("Font integrity mismatch");
+      const axis = font.axes.find(({ tag }) => tag === "wght");
+      const face = await new FontFace(`Chromo-${font.hash}`, bytes, {
+        weight: axis ? `${axis.min} ${axis.max}` : String(font.weight),
+        style: font.italic ? "italic" : "normal",
+      }).load();
+      document.fonts.add(face);
+      return face;
+    })(),
+  };
+  faces.set(font.hash, pending);
+  return pending;
+}
+
+function releaseFont(hash: string, entry: NonNullable<ReturnType<typeof faces.get>>) {
+  entry.users -= 1;
+  window.setTimeout(() => {
+    if (entry.users || faces.get(hash) !== entry) return;
+    faces.delete(hash);
+    void entry.promise.then((face) => document.fonts.delete(face), () => {});
+  }, 30_000);
+}
+
+export function useTypographyFont(font: RenderingFont | undefined, text: string) {
+  const eligible = font && fontCovers(font, text.normalize("NFC")) ? font : undefined;
+  const [loaded, setLoaded] = useState<{ hash: string; family?: string }>();
+  useEffect(() => {
+    if (!eligible) return;
+    let current = true;
+    const entry = retainFont(eligible);
+    void entry.promise.then((face) => {
+      if (current) setLoaded({ hash: eligible.hash, family: face.family });
+    }, () => {
+      if (current) setLoaded({ hash: eligible.hash });
+    });
+    return () => {
+      current = false;
+      // Keep the face through the next lyric handoff and rapid track reactivation.
+      releaseFont(eligible.hash, entry);
+    };
+  }, [eligible]);
+  return {
+    family: eligible && loaded?.hash === eligible.hash ? loaded.family : undefined,
+    failed: Boolean(font && (!eligible || (loaded?.hash === eligible.hash && !loaded.family))),
+  };
+}
+
+export function useSelectedFont(id: string | undefined) {
+  const [loaded, setLoaded] = useState<RenderingFont>();
+  useEffect(() => {
+    if (!id) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]);
+    void typographyJson(`font?id=${encodeURIComponent(id)}`, signal).then((data) => {
+      const parsed = fontPayload.safeParse(data);
+      if (parsed.success && parsed.data.font.id === id && !controller.signal.aborted) setLoaded(parsed.data.font);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [id]);
+  return id && loaded?.id === id ? loaded : undefined;
+}
+
+export function useTypographyPreference(release: string | undefined, role: TypographyRole, getToken?: () => Promise<string | null>) {
+  const key = release ? `chromo-typography-1:${release}:${role}` : undefined;
+  const [saved, setSaved] = useState<{ key: string; value: TypographyOverride | null }>();
+  useEffect(() => {
+    if (!key || !release) return;
+    const controller = new AbortController();
+    if (!getToken) {
+      try {
+        const parsed = typographyOverride.nullable().safeParse(JSON.parse(localStorage.getItem(key) ?? "null"));
+        setSaved({ key, value: parsed.success ? parsed.data : null });
+      } catch { setSaved({ key, value: null }); }
+    } else {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]);
+      void readSessionToken(getToken, signal).then(async (token) => {
+        if (!token) return;
+        const path = `override?${new URLSearchParams({ release, role })}`;
+        const { value } = overridePayload.parse(await typographyJson(path, signal, { headers: { authorization: `Bearer ${token}` } }));
+        if (!controller.signal.aborted) setSaved({ key, value });
+      }).catch(() => {});
+    }
+    return () => controller.abort();
+  }, [getToken, key, release, role]);
+
+  async function save(value: TypographyOverride | null) {
+    if (!key || !release) return false;
+    const parsed = typographyOverride.nullable().parse(value);
+    try {
+      if (getToken) {
+        const signal = AbortSignal.timeout(6_000);
+        const token = await readSessionToken(getToken, signal);
+        if (!token) return false;
+        const result = overridePayload.parse(await typographyJson("override", signal, {
+          method: "PATCH", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify({ release, role, value: parsed }),
+        }));
+        setSaved({ key, value: result.value });
+      } else {
+        if (parsed) localStorage.setItem(key, JSON.stringify(parsed));
+        else localStorage.removeItem(key);
+        setSaved({ key, value: parsed });
+      }
+      return true;
+    } catch { return false; }
+  }
+
+  return { value: key && saved?.key === key ? saved.value : null, save, release };
+}
+
+export function artworkDirection(composition: CoverComposition): TypographyDirection {
+  const { contrast, density, focusX, focusY, accentLight } = composition;
+  const centered = Math.abs(focusX - .5) + Math.abs(focusY - .5) < .16;
+  const angular = density > .23 && contrast > .65;
+  const vivid = Boolean(accentLight) && contrast > .6;
+  const textured = density > .14 && density < .45 && !vivid;
+  return {
+    material: angular ? (vivid ? "neon" : "metal") : vivid ? "iridescent" : textured ? "distressed" : contrast < .2 ? "flat" : "ink",
+    texture: textured ? Math.min(.6, density) : 0,
+    tracking: Math.max(-.02, Math.min(.04, (.21 - density) * .12)),
+    width: angular ? .94 : 1,
+    slant: angular && !centered ? -4 : 0,
+    composition: centered ? "center" : focusX < .5 ? "start" : "end",
+    motion: angular ? "mechanical" : vivid ? "fluid" : textured ? "rhythmic" : "restrained",
+  };
+}
+
+export function typographyPresentation(
+  profile: AlbumTypographyProfile | null | undefined, role: TypographyRole,
+  provisional: TypographyDirection | undefined, preference: TypographyOverride | null | undefined, font: RenderingFont | undefined,
+) {
+  const roleProfile = profile?.roles[role];
+  const automatic = roleProfile?.method === "neutral-fallback" && provisional ? "procedural" :
+    roleProfile?.method ?? (provisional ? "procedural" : "neutral-fallback");
+  const personal = preference && (!preference.fontId || preference.fontId === font?.id) ? preference : undefined;
+  const base = profile?.edition.direction ?? provisional ?? neutralDirection;
+  return {
+    label: typographyLabels[personal ? "manual" : automatic],
+    direction: {
+      ...base, material: personal?.material ?? base.material,
+      texture: personal?.texture ?? base.texture, tracking: personal?.tracking ?? base.tracking,
+    },
+    lettering: personal ? undefined : roleProfile?.lettering,
+    font: personal && font ? font : roleProfile?.font,
+    axes: personal ? undefined : roleProfile?.axes,
+  };
+}
+
+export function useLocalTypographyRelease(file: File | undefined, artist: string, album: string, title: string) {
+  const [art, setArt] = useState<{ file: File; hash: string }>();
+  const [release, setRelease] = useState<{ identity: string; key: string }>();
+  useEffect(() => {
+    if (!file || !crypto.subtle) return;
+    let current = true;
+    void file.arrayBuffer().then(hashBytes).then((hash) => {
+      if (current) setArt({ file, hash });
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [file]);
+  const hash = file && art?.file === file ? art.hash : undefined;
+  const identity = JSON.stringify([artist, album || title, hash ?? "no-art"]);
+  useEffect(() => {
+    if ((file && !hash) || !crypto.subtle) return;
+    let current = true;
+    void hashBytes(new TextEncoder().encode(identity).buffer).then((key) => {
+      if (current) setRelease({ identity, key });
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [file, hash, identity]);
+  return { hash, key: release?.identity === identity ? release.key : undefined };
+}
+
+const additionalScriptFonts = {
+  "notosanshebrew.regular": /\p{Script=Hebrew}/u,
+  "notosansdevanagari.regular": /\p{Script=Devanagari}/u,
+  "notosansthai.regular": /\p{Script=Thai}/u,
+  "notosanskr.regular": /\p{Script=Hangul}/u,
+  "notosanssc.regular": /\p{Script=Han}/u,
+  "notosanstc.regular": /\p{Script=Han}/u,
+} as const;
+type ScriptFont = keyof typeof additionalScriptFonts;
+
+export function useCatalogReadingFonts(samples: readonly { text: string; language?: string }[]) {
+  const [loaded, setLoaded] = useState<{ id: ScriptFont; name: string }[]>([]);
+  useEffect(() => {
+    const needed = new Map<ScriptFont, Set<string>>();
+    const add = (id: ScriptFont, text: string) => {
+      const requested = needed.get(id) ?? new Set<string>();
+      for (const char of text) if (additionalScriptFonts[id].test(char)) requested.add(char);
+      if (requested.size) needed.set(id, requested);
+    };
+    for (const { text, language } of samples) {
+      add("notosanshebrew.regular", text);
+      add("notosansdevanagari.regular", text);
+      add("notosansthai.regular", text);
+      add("notosanskr.regular", text);
+      if (/^zh-(?:hant|tw|hk|mo)(?:-|$)/i.test(language ?? "")) add("notosanstc.regular", text);
+      if (/^zh(?:-(?:hans|cn|sg))?$/i.test(language ?? "")) add("notosanssc.regular", text);
+    }
+    if (!needed.size) {
+      setLoaded([]);
+      return;
+    }
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(9_000)]);
+    const releases: (() => void)[] = [];
+    void Promise.all(Array.from(needed, async ([id, glyphs]) => {
+      try {
+        const asset = fontPayload.parse(await typographyJson(`font?id=${id}`, signal)).font;
+        if (controller.signal.aborted || !fontCovers(asset, Array.from(glyphs).join(""))) return;
+        const entry = retainFont(asset);
+        releases.push(() => releaseFont(asset.hash, entry));
+        return { id, name: (await entry.promise).family };
+      } catch { return; }
+    })).then((results) => {
+      if (!controller.signal.aborted) setLoaded(results.filter((result) => result !== undefined));
+    });
+    return () => {
+      controller.abort();
+      for (const release of releases) release();
+    };
+  }, [samples]);
+  const readingStyle: Record<`--${string}`, string> = {};
+  const general = loaded.filter(({ id }) => id !== "notosanssc.regular" && id !== "notosanstc.regular")
+    .map(({ name }) => `"${name}"`);
+  if (general.length) readingStyle["--additional-reading-fonts"] = general.join(", ");
+  for (const { id, name } of loaded) {
+    if (id === "notosanssc.regular") readingStyle["--reading-zh-hans"] = `"${name}"`;
+    if (id === "notosanstc.regular") readingStyle["--reading-zh-hant"] = `"${name}"`;
+  }
+  return readingStyle;
+}

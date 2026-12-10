@@ -1,0 +1,125 @@
+# Album typography implementation checklist
+
+## Repository inventory
+
+The starting point is the committed album presentation branch, `3d766758`.
+The fidelity artifact documents 13 releases, 52 before-and-after views, and
+DM Sans selected for all 13. Its newest 10-switch sample reported 16.8 ms p95
+over 294 frame intervals. That is a historical browser measurement of the
+prepared switch path. The distributor artwork has no inference grant in the
+handoff. Preserve the case list and public observations for comparison. Use
+rights-cleared font specimens and original synthetic covers for recognition tests.
+
+| Area | Inventory and implementation direction |
+| --- | --- |
+| Listening view | Keep the React/Vite player, browser text shaping, cue-boundary transitions, and the existing palette, mascot, provider and playback logic. |
+| Typography | Replace automatic comparison against bundled specimens in `cover-lettering.ts` and `local-artwork.ts`. Keep bundled interface and reading faces, and demo theme choices. |
+| Inspector | Extend the existing Theme inspector for evidence, alternatives and corrections. |
+| Providers | Spotify import supplies album names, Apple imports can supply Apple artwork, and YouTube uses embedded playback. Provider references and artwork rights are separate. Provider artwork is excluded from recognition unless explicitly cleared through an operator import. |
+| API and storage | Keep Pages Functions, Clerk sessions, Neon HTTP and Drizzle migrations. Verify new migrations on isolated PostgreSQL before rehearsal on Neon. Keep existing preferences and song overrides readable. |
+| Inference | Run font processing and OCR outside Pages. Start with operator-supplied, hash-bound files and a private catalog. Keep generated files, credentials and rights records outside Git unless deliberately cleared. |
+| Dependencies | Evaluate fontTools, Pillow/FreeType/RAQM and Tesseract for catalog and recognition. No additional database or paid service is required for local verification. |
+| Deployment | Production deployment and migrations require separate authorization. Catalog publication must be independent of frontend source or fixed classifier training. |
+
+## Gates
+
+| Phase | Status | Components and verification |
+| --- | --- | --- |
+| 1. Catalog and licensing | Complete with documented limitations | `typography/catalog.py`, starter source adapter, catalog publisher and delivery API. Ingested and published 21 pinned fonts to isolated PostgreSQL. Outer worker deployment and integration gates remain separate. |
+| 2. Detection and retrieval | Blocked | `typography/recognize.py` detects real title regions and rejects uncertain matches. V3 indexed retrieval was 14/15, short of 95%. A broader independently rights-cleared corpus and evaluation of generalization across scripts, perspective and stylization remain open. |
+| 3. Reranking | Complete with documented limitations | Same-text overlap and nine or fewer variable-axis specimens per candidate. V3 controlled top-five after reranking was 15/15. No broad independent evaluation of transforms, typography scripts, or variable axes. |
+| 4. Procedural typography | Blocked | `TypographyTitle.tsx`, `typography.css`, the existing palette and lyric stage produce procedural lighting, texture, sizing, alignment and motion effects. Synthetic screen captures are available. Discovery rights and human fidelity rubric remain open. |
+| 5. Profiles and jobs | Complete with documented limitations | Migration `0005`, Pages routes, isolated worker, alias and profile tests, deduplication and lease recovery. A local run persisted a resolved profile. Hosted migration, operating budgets and cache latency at load remain unmeasured. |
+| 6. Shaping | Blocked | Browser shaping, system and on-demand catalog fallback plus phrase-level complex-script protection. Existing Japanese and Arabic cases run in the player. Complete glyph and shaping evidence across all requested scripts, browser hosts and language subsets remains open. |
+| 7. Verified knowledge | Complete with documented limitations | Reviewed source records, conflicts, provenance and independent delivery gating. Tested that a verified restricted face retains its attribution and is not served. No new commercial attributions were asserted. |
+| 8. Custom lettering | Complete with documented limitations | Reviewed, hash-bound transparent raster and restricted SVG path formats. Tests reject external SVG resources. Official assets require an appropriate grant and have not been obtained. |
+| 9. Corrections and preferences | Complete with documented limitations | Device and Clerk-scoped versioned choices, preview and reset, plus separate factual and quality reports. Tests cover isolation and persistence. Broader cross-release preference learning and moderation tooling remain open. |
+
+## Data flow and service boundaries
+
+Release aliases resolve to one reviewed edition. Edition grants bind exact
+artwork bytes to the worker input. The worker builds model-specific descriptors,
+records OCR bounds, retrieves eligible catalog variants, reranks with same-text
+specimens and stores the pool with its model and catalog versions. Pages resolves
+a profile from that result, verified attributions and authorized lettering.
+Profiles are content-addressed snapshots. The public font and asset routes use the
+active catalog. Account routes apply a Clerk owner to personal adjustments and
+feedback. The player applies typography after the face loads and at a lyric
+boundary when playback is active. The local player can start from a neutral or
+artwork-inspired profile while the optional catalog request runs.
+
+## Recognition study
+
+The [benchmark script](../../typography/evaluate.py) generates original covers
+with pinned OFL faces, distinct family groups for calibration and evaluation,
+and blank and unknown-font controls. “Unknown” means the font was removed from
+the evaluation catalog. This study uses upright Latin lettering. It exercises
+loading and ranking, with limited realism for commercial albums and logos.
+
+| Metric | V1 held-out | V3 held-out | Initial target |
+| --- | ---: | ---: | ---: |
+| Top-five retrieval recall, indexed faces | 10/15 | 14/15 | ≥95% |
+| Top-five after same-text reranking | 13/15 | 15/15 | ≥95% |
+| Accepted match precision | 12/12 | 13/13 | ≥95% |
+| Rejection of unknown or blank samples | 9/9 | 9/9 | ≥90% |
+| Exact title OCR, indexed samples | 13/15 | 15/15 | Diagnostic |
+| Median analysis time, 24 held-out samples | 309 ms | 283 ms | Local observation |
+
+V2 added capitalization-aware glyph and proportion features. V3 retried OCR
+using visually detected flat-background bands, with the same match and margin
+rules. V3 figures are repeated-test results after examining failure modes.
+They do not establish independent final generalization. For scale, 13/13
+precision and 9/9 rejection have approximate Wilson 95% lower bounds of
+77% and 70%, respectively. The parent Python peak RSS was about 62 MiB.
+Separate OCR process peak RSS was about 43 MiB. One local durable-job smoke
+reported 1,356 ms from claim through writeback, including an uncached startup,
+and its public profile resolved as a visual approximation using Archivo.
+
+## Original release references
+
+Retain these cases for comparisons where permissions allow. Commercial artwork,
+typographic artwork, and previous screenshots remain in the private audit folder.
+The current benchmark did not OCR, embed, redistribute or quality-score them.
+
+| Regression cases | Reserved cases |
+| --- | --- |
+| Abbey Road (Remastered) | Metallica (Remastered) |
+| Kind of Blue | Discovery |
+| Jubilee | Punisher |
+| Unknown Pleasures (2019 Digital Master) | A Moon Shaped Pool |
+| The Dark Side of the Moon | |
+| Vespertine | |
+| The Beatles (The White Album) | |
+| The Velvet Underground & Nico (45th Anniversary Edition) | |
+| Carrie & Lowell Live | |
+
+The corpus shortfall is 500 target releases versus zero independently rights-cleared
+commercial releases for this run. The controlled study used 39 generated covers.
+No human compatibility score or 90% visual-rubric score was obtained.
+
+## Player and shaping measurements
+
+The [browser capture script](../../scripts/typography-visual.ts) drove the actual
+player with generated audio and three covers in Chromium at 1440 × 900 and
+390 × 844. The baseline was built from `3d766758` and the candidate used the
+local catalog created by the worker. The candidate captures included the
+Archivo approximation, a procedural treatment, and a cover with no lettering.
+The comparison captured 12 views and reported zero horizontal overflows or
+title clipping by scroll-width measurement. The render-frame p95 was 16.8 ms
+for both builds over 180 samples per build. Median play-control appearance was
+127.5 ms before and 120.5 ms after, six page preparations each. Those short
+local measurements do not establish a production performance gain or budget.
+
+Eleven original phrases exercised Latin, Cyrillic, Greek, Arabic, Hebrew,
+Devanagari, Thai, Japanese, Korean, Simplified Chinese and Traditional Chinese.
+Chromium reported corresponding platform or loaded web fonts for all eleven.
+For the Arabic fixture, deliberately timed pieces of one joined word displayed
+as a single RTL phrase with zero word-span boundaries. This is a Chromium smoke
+test. It does not establish glyph coverage for every character or platform,
+and it does not verify visual shaping correctness across a broad corpus.
+
+The catalog has 21 WOFF2 files totaling 23,909,768 bytes. The largest face is
+7,781,144 bytes, which remains a risk on a slow connection even though it is
+loaded selectively. Static title and shader performance are separate from the
+recorded frame cadence. The hosted profile query, browser memory, rate limits,
+cache performance under load and production font transfers were not measured.

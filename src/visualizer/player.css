@@ -471,10 +471,19 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
 .demo-transcript { border-top: 1px solid var(--studio-border); margin: 1rem 0; color: var(--muted); }
 .demo-transcript summary { cursor: pointer; padding: .75rem .3rem; }
 .demo-transcript p { margin-block: .35rem; overflow-wrap: anywhere; }
-.chromo-demo { --lyric-reading-family: "Noto Sans", "Noto Sans Arabic", system-ui, sans-serif; }
+:where(.chromo-demo, .demo-player, .studio-youtube-lyrics) {
+  --lyric-reading-family: "Noto Sans", "Noto Sans Arabic",
+    var(--additional-reading-fonts, system-ui), system-ui, sans-serif;
+}
 .demo-transcript p[data-lyric-font="reading"] {
   font-family: var(--lyric-reading-family);
   font-size-adjust: from-font;
+}
+:is(.lyric-stage, .demo-transcript) p[lang]:lang(zh, zh-Hans, zh-CN, zh-SG) {
+  font-family: var(--reading-zh-hans, system-ui), var(--lyric-reading-family);
+}
+:is(.lyric-stage, .demo-transcript) p[lang]:lang(zh-Hant, zh-TW, zh-HK, zh-MO) {
+  font-family: var(--reading-zh-hant, system-ui), var(--lyric-reading-family);
 }
 :is(.lyric-stage, .demo-transcript) p[lang]:lang(ja) {
   font-family: "Noto Sans JP", var(--lyric-reading-family);

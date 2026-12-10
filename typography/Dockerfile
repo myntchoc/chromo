@@ -1,0 +1,23 @@
+FROM node:24.21.0-bookworm-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    TYPOGRAPHY_PYTHON=/opt/typography/bin/python \
+    OMP_THREAD_LIMIT=1
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3-venv tesseract-ocr tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY typography/requirements.txt ./typography/requirements.txt
+RUN python3 -m venv /opt/typography \
+    && /opt/typography/bin/pip install --no-cache-dir --only-binary=:all: -r typography/requirements.txt
+COPY typography/*.py typography/google-fonts.json ./typography/
+COPY scripts/typography.ts ./scripts/
+COPY server/env.ts ./server/
+COPY server/db/schema.ts server/db/typography.ts server/db/typography-job.ts ./server/db/
+COPY shared ./shared/
+COPY drizzle ./drizzle/
+USER node
+ENTRYPOINT ["node", "node_modules/tsx/dist/cli.mjs", "scripts/typography.ts"]

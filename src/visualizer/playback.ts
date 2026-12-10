@@ -1,3 +1,4 @@
+import type { ReleaseReference } from "../../shared/typography";
 import type { DemoTrack } from "./demo";
 import type { EmbeddedMedia } from "./embedded-media";
 
@@ -11,6 +12,7 @@ export type LocalTrack = {
   artist: string;
   album: string;
   isrc?: string;
+  providerTypography?: ReleaseReference;
   theme: "blue-hour";
 };
 

@@ -4,6 +4,7 @@ import argparse
 import html
 import json
 import math
+import re
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -18,6 +19,7 @@ FILTERS = {
     "outcome": "Outcome",
 }
 NO_PROFILE = "Profile not captured"
+PLAYER_VIEWS = [(device, version) for device in ("desktop", "mobile") for version in ("before", "after")]
 
 
 def escape(value):
@@ -140,7 +142,74 @@ def corpus_findings(case):
     return findings
 
 
-def generate(root, recognition_path, corpus_path, profile_paths, additional_corpora=()):
+def licensed_comparisons(root, paths, cases, profiles):
+    by_id = {case["id"]: case for case, _ in cases}
+    comparisons = {}
+    for report_path in paths:
+        views = read_json(report_path)
+        build_pairs = [{(view["build"], view["servedBundleSha256"]) for view in views if view["version"] == version}
+                       for version in ("before", "after")]
+        if any(len(pairs) != 1 for pairs in build_pairs):
+            raise ValueError("Capture must use one distinct served build per version")
+        (before_commit, before_bundle), (after_commit, after_bundle) = (next(iter(pairs)) for pairs in build_pairs)
+        if before_commit == after_commit or before_bundle == after_bundle:
+            raise ValueError("Capture must use one distinct served build per version")
+        for view in views:
+            fixture = view["fixture"]
+            case = by_id.get(fixture)
+            if case is None:
+                raise ValueError(f"Capture has no matching licensed corpus case: {fixture}")
+            checksum = case["artwork"]["sha256"]
+            filename, _ = image_path(root, report_path.parent, view["file"])
+            if (view["album"] != case["title"] or view["artworkSha256"] != checksum or view["coverMasked"] is not True
+                    or not re.fullmatch(r"[a-f0-9]{40}", view["build"]) or not re.fullmatch(r"[a-f0-9]{64}", view["servedBundleSha256"])
+                    or digest(filename.read_bytes()) != view["screenshotSha256"]):
+                raise ValueError(f"Capture differs from its licensed case or screenshot lock: {fixture}")
+            if view["version"] == "after":
+                profile = profiles.get(checksum)
+                method = profile["roles"].get("album-title", {}).get("method") if profile else None
+                if not profile or profile["id"] != view["profileId"] or method != view["albumMethod"]:
+                    raise ValueError(f"Capture has no matching resolved profile: {fixture}")
+            comparisons.setdefault(fixture, []).append((view, report_path.parent))
+    for fixture, captures in comparisons.items():
+        views = [(view["device"], view["version"]) for view, _ in captures]
+        if sorted(views) != sorted(PLAYER_VIEWS):
+            raise ValueError(f"Capture requires one previous and updated player view per device: {fixture}")
+    return comparisons
+
+
+def player_comparison(root, captures, licensed=False):
+    views, defects = [], []
+    for device, version in PLAYER_VIEWS:
+        view, directory = next((view, directory) for view, directory in captures
+                               if (view["device"], view["version"]) == (device, version))
+        _, ref = image_path(root, directory, view["file"])
+        label = f"{device.title()} · {'Previous' if version == 'before' else 'Updated'}"
+        build = view["build"][:8] if licensed else ""
+        style = " · ".join(escape(value) for value in (view.get("font"), view.get("material")) if value)
+        geometry = " · ".join(f"{escape(key.title())} {escape(value)}"
+                              for key, value in (view.get("geometry") or {}).items() if value)
+        caption = f"{label} · {build}" if build else label
+        if style:
+            caption += f"<br>Track title · {style}" + (f" · {geometry}" if geometry else "")
+        if licensed and view.get("albumFont"):
+            album = " · ".join(escape(value) for value in (view.get("albumFont"), view.get("albumMaterial")) if value)
+            album_geometry = " · ".join(f"{escape(key.title())} {escape(value)}"
+                                        for key, value in (view.get("albumGeometry") or {}).items() if value)
+            caption += f"<br>Album heading · {album}" + (f" · {album_geometry}" if album_geometry else "")
+        views.append(f'<figure><a href="{ref}"><img loading="lazy" src="{ref}" alt="{label} player capture"></a>'
+                     f"<figcaption>{caption}</figcaption></figure>")
+        if view["clips"] or view["overflow"]:
+            defects.append(f"{label} had measured horizontal clipping or overflow.")
+    disclosure = "The captions show the font and available styling for the pictured titles."
+    if licensed:
+        disclosure += " The player used the referenced cover and generated audio. The screenshots mask the cover image."
+    expanded = "" if licensed else " open"
+    return (f'<details{expanded}><summary>Desktop and mobile player comparison</summary><p>{disclosure}</p>'
+            f'<div class="views">{"".join(views)}</div></details>', defects)
+
+
+def generate(root, recognition_path, corpus_path, profile_paths, additional_corpora=(), licensed_captures=()):
     recognition = read_json(recognition_path)
     manifest = Path(__file__).with_name("corpus-independent.json")
     cases, models = load_corpus_reports([(manifest, corpus_path), *additional_corpora])
@@ -152,6 +221,7 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
         if checksum in profiles:
             raise ValueError("Supply at most one persisted profile per artwork hash")
         profiles[checksum] = profile
+    comparisons = licensed_comparisons(root, licensed_captures, cases, profiles)
     controls = {item["id"]: item for item in recognition["cases"]}
     articles = []
     for fixture in dict.fromkeys(view["fixture"] for view in captures):
@@ -168,7 +238,6 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
         if item["specimen"]:
             _, ref = image_path(root, recognition_path.parent, item["specimen"])
             artwork += f'<figure><img src="{ref}" alt="Specimen for {escape(item["selected"])}"><figcaption>Accepted OCR comparison specimen · {escape(item["selected"])}</figcaption></figure>'
-        views = []
         defects = []
         if item["expect"] == "indexed" and item["selected"] != item["font"]:
             defects.append("The recognition benchmark did not accept the known source face.")
@@ -176,17 +245,8 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
             defects.append("The recognition benchmark accepted a face on an unknown or blank control.")
         if item["expect"] == "blank" and regions:
             defects.append("OCR associated title lettering with a blank control.")
-        for device in ("desktop", "mobile"):
-            for version in ("before", "after"):
-                view = next(v for v in fixture_views if (v["device"], v["version"]) == (device, version))
-                _, ref = image_path(root, root, view["file"])
-                label = f"{device.title()} · {'Previous' if version == 'before' else 'Updated'}"
-                style = " · ".join(escape(value) for value in (view.get("font"), view.get("material")) if value)
-                views.append(f'<figure><a href="{ref}"><img loading="lazy" src="{ref}" alt="{label} player capture"></a><figcaption>{label}'
-                             + (f' · {style}' if style else "") + "</figcaption></figure>")
-                if view["clips"] or view["overflow"]:
-                    defects.append(f"{label} had measured horizontal clipping or overflow.")
-        comparison = f'<details open><summary>Desktop and mobile player comparison</summary><p>Font and material in the captions describe the captured track title.</p><div class="views">{"".join(views)}</div></details>'
+        comparison, clipping = player_comparison(root, [(view, root) for view in fixture_views])
+        defects.extend(clipping)
         articles.append(article(fixture_views[0]["album"], "Generated player fixture", regions, profiles.get(checksum),
                                 defects, f'<div class="artwork-pair">{artwork}</div>{comparison}'))
     for case, model in cases:
@@ -199,7 +259,12 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
         origin = f'Licensed artwork · {case["split"]}'
         if len(models) > 1:
             origin += f" · {model}"
-        articles.append(article(case["title"], origin, case["regions"], profile, corpus_findings(case), context))
+        defects = corpus_findings(case)
+        if case["id"] in comparisons:
+            comparison, clipping = player_comparison(root, comparisons[case["id"]], licensed=True)
+            context += comparison
+            defects.extend(clipping)
+        articles.append(article(case["title"], origin, case["regions"], profile, defects, context))
     model_description = ", ".join(dict.fromkeys([recognition["summary"]["model"], *models]))
     return render(articles, model_description)
 
@@ -224,7 +289,9 @@ if __name__ == "__main__":
     parser.add_argument("profiles", nargs="*", type=Path)
     parser.add_argument("--additional-corpus", action="append", type=Path, nargs=2, default=[],
                         metavar=("MANIFEST", "REPORT"), help="Add a benchmark and its reviewed manifest")
+    parser.add_argument("--licensed-comparisons", action="append", type=Path, default=[],
+                        help="Add masked player screenshots from a licensed capture manifest")
     args = parser.parse_intermixed_args()
     root = args.root.resolve(strict=True)
     write_atomic(root / "typography-review.html",
-                 generate(root, args.recognition, args.corpus, args.profiles, args.additional_corpus).encode())
+                 generate(root, args.recognition, args.corpus, args.profiles, args.additional_corpus, args.licensed_comparisons).encode())

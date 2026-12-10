@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from catalog import canonical, digest
-from review import article, corpus_findings, image_path, licensed_cases, licensed_reference, load_corpus_reports, read_json, render
+from review import article, corpus_findings, image_path, licensed_cases, licensed_comparisons, licensed_reference, load_corpus_reports, read_json, render
 
 
 class ReviewTest(unittest.TestCase):
@@ -99,3 +99,37 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual(corpus_findings(case), [
             "No associated title region overlapped at least one annotated box at 50% intersection over union."
         ])
+
+    def test_licensed_comparisons_require_masked_bytes_and_a_matching_profile(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            report = root / "compare.json"
+            artwork_hash = "a" * 64
+            cases = [({"id": "sample", "title": "Album", "artwork": {"sha256": artwork_hash}}, "v12")]
+            profiles = {artwork_hash: {"id": "profile", "roles": {"album-title": {"method": "neutral-fallback"}}}}
+            views = []
+            for device in ("desktop", "mobile"):
+                for version in ("before", "after"):
+                    filename = f"{device}-{version}.png"
+                    (root / filename).write_bytes(filename.encode())
+                    views.append({
+                        "fixture": "sample", "album": "Album", "device": device, "version": version,
+                        "file": filename, "artworkSha256": artwork_hash, "build": ("b" if version == "before" else "c") * 40,
+                        "servedBundleSha256": ("d" if version == "before" else "e") * 64,
+                        "screenshotSha256": digest(filename.encode()), "coverMasked": True,
+                        "profileId": "profile", "albumMethod": "neutral-fallback",
+                    })
+            report.write_bytes(canonical(views))
+            self.assertEqual(len(licensed_comparisons(root, [report], cases, profiles)["sample"]), 4)
+            with self.assertRaisesRegex(ValueError, "no matching resolved profile"):
+                licensed_comparisons(root, [report], cases, {})
+            for changed in ({"coverMasked": False}, {"screenshotSha256": "c" * 64}, {"artworkSha256": "c" * 64}):
+                report.write_bytes(canonical([dict(views[0], **changed), *views[1:]]))
+                with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "differs from"):
+                    licensed_comparisons(root, [report], cases, profiles)
+            report.write_bytes(canonical(views[:-1]))
+            with self.assertRaisesRegex(ValueError, "one previous and updated player view"):
+                licensed_comparisons(root, [report], cases, profiles)
+            report.write_bytes(canonical([dict(views[0], servedBundleSha256="f" * 64), *views[1:]]))
+            with self.assertRaisesRegex(ValueError, "one distinct served build"):
+                licensed_comparisons(root, [report], cases, profiles)

@@ -60,7 +60,7 @@ export function TypographyInspector({ text, profile, titleRole = "album-title", 
 
   const choices = Array.from(new Map([...alternatives, ...fonts, ...(selected ? [selected] : [])]
     .map((font) => [font.id, font])).values());
-  return <div className="album-inspector-typography">
+  return <div className="album-inspector-typography" data-profile-id={profile?.id}>
     <div className="album-typography-preview">
       <TypographyTitle text={text} direction={display.direction} face={display.font} family={loaded.family}
         axes={display.axes} lettering={display.lettering} />

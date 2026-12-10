@@ -213,3 +213,26 @@ The player previews show the three generated cases. Captured CSS describes the
 track title, and any supplied profile describes the album title. OCR confidence
 and candidate similarities describe the benchmark run. Use the
 [visual rubric](implementation.md#visual-quality-rubric) to record human ratings.
+
+### Capture licensed releases
+
+Use a reviewed corpus manifest and its verified local artwork files. First
+process the selected editions in the isolated database, and save their profile
+responses. Serve the previous and updated builds locally. Record the commit
+for each server and select the corpus case IDs to capture.
+
+```sh
+npm exec -- tsx scripts/typography-visual.ts \
+  "$baseline_url" "$candidate_url" /tmp/chromo-review/licensed-player /tmp/chromo-type-db \
+  --licensed /path/to/manifest.json /path/to/private-artwork \
+  "$previous_commit" "$updated_commit" case-id
+```
+
+Pass more case IDs to capture more releases. Use a separate subdirectory for
+each capture run and supply its `licensed-player-comparisons.json` with
+`--licensed-comparisons` when generating the unified review. Include the
+matching recognition manifest, report, and persisted profiles in that review.
+The player uses the exact approved artwork bytes with generated audio. The
+screenshots mask visible cover imagery and retain the typography, surrounding
+palette and layout. The unified report checks the artwork and screenshot hashes
+and the updated player’s returned profile ID before embedding the PNGs.

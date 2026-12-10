@@ -246,3 +246,58 @@ blank-cover rejection. All 40 indexed cases produced a title region and
 39/40 transcribed the title correctly when capitalization was ignored.
 A tall outer pipe with frame-like geometry can still be ambiguous, and the
 controlled samples do not establish performance on independent real artwork.
+
+
+## Perspective normalization
+
+V6 can rectify a horizontal trapezoid in uppercase Latin lettering. It
+estimates two edges from separated glyph bands after OCR and checks how many
+bands support the fitted geometry. Matching uses the rectified ink only when
+the height difference and fit agreement pass the geometry bounds. This
+decision uses observed glyphs alone. The output canvas preserves ink outside
+the fitted edges, such as detached accents. The worker retains the artwork bounds and
+records the estimated right-to-left height ratio and number of supporting
+bands. Match thresholds remain unchanged.
+
+| Generated comparison group | V5 | V6 |
+| --- | ---: | ---: |
+| Accepted source face on projected lettering | 0/12 | 3/12 |
+| Source face ranked first after same-text reranking | 7/12 | 12/12 |
+| Accepted source face on upright controls | 6/6 | 6/6 |
+| Unknown-font rejection | 6/6 | 6/6 |
+
+The [perspective benchmark](../../typography/evaluate_perspective.py) generates
+24 covers from pinned OFL faces. It includes six indexed families and two
+withheld families, using source-height ratios of 0.65, 1 and 1.48.
+The raw retrieval top-five was 12/12 before and after correction. In the
+local job smoke test, the projected Archivo title resolved to a visual match
+with an estimated ratio of 1.4938 for the 1.48 source projection. All 13 bands
+supported the fit, and the stored profile retained the geometry.
+
+The original 39-cover evaluation and seven rotation and connected-lettering
+checks kept their prior outcomes. These data exercise a restricted transform.
+Nine of twelve projected faces were still withheld by the match gates. The
+worker does not yet establish recovery for general camera perspective,
+overlapping or curved lettering, complex backgrounds, or mixed scripts.
+
+A separate generated validation crosses three different labels with all three
+ratios. It uses four indexed families and two excluded families different
+from those in the controlled projection study. The v5 and v6 workers process
+the same generated images and catalog.
+
+| Validation measure | V5 | V6 |
+| --- | ---: | ---: |
+| Projected indexed source in raw top five | 16/24 | 19/24 |
+| Projected indexed source ranked first after reranking | 9/24 | 19/24 |
+| Accepted projected indexed source | 0/24 | 7/24 |
+| Accepted upright controls | 12/12 | 12/12 |
+| Unknown faces withheld | 18/18 | 18/18 |
+
+Both workers detected 23/24 projected indexed titles and ranked 19/24. The
+V6 source face ranked first in all 19 ranked cases. All 18 unknown titles
+were detected and 17 produced candidates. The fresh-label baseline checks
+also held at 38/40 retrieved top five and 39/40 reranked top five. Run
+`python typography/evaluate_perspective.py /path/to/catalog /path/to/review
+--validation` to reproduce the validation. This adds evidence from new
+fonts and titles within the same projection family. It leaves real-release
+perspective and generalization open.

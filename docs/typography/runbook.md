@@ -177,3 +177,32 @@ admitting them. A pictured font contributes to retrieval or rejection
 metrics only with independently documented typography evidence. Retain author
 credit, the source and the applicable license when sharing artwork. The manifest
 identifies the single resized cover and its original.
+
+## Typography visual review
+
+Generate the controlled recognition report first. Then copy the three generated
+cover PNGs to the review directory so the player comparison uses the same bytes.
+Use the same runtime and pinned OCR packs as the independent benchmark.
+
+```sh
+python typography/evaluate.py /tmp/chromo-catalog /tmp/chromo-review/recognition
+cp /tmp/chromo-review/recognition/{archivo-1,bungee-2,no-lettering-2}.png /tmp/chromo-review/
+npm exec -- tsx scripts/typography-visual.ts \
+  "$baseline_url" "$candidate_url" /tmp/chromo-review /tmp/chromo-type-db
+python typography/review.py /tmp/chromo-review \
+  /tmp/chromo-review/recognition/recognition.json /tmp/chromo-corpus-report.json
+```
+
+Set `baseline_url` and `candidate_url` to running local builds. The comparison
+expects the isolated database to contain the generated Signal Room fixture's
+processed Archivo profile. Append saved profile responses from the local
+typography API as optional JSON arguments. Use one snapshot per artwork hash.
+
+Open `/tmp/chromo-review/typography-review.html` in a browser. Keep the generated
+PNGs and their relative paths alongside the HTML. The report checks attribution
+and recorded artwork hashes against the checked-in manifest. It links
+to the cited artwork revisions without embedding corpus images or font files.
+The player previews show the three generated cases. Captured CSS describes the
+track title, and any supplied profile describes the album title. OCR confidence
+and candidate similarities describe the benchmark run. Use the
+[visual rubric](implementation.md#visual-quality-rubric) to record human ratings.

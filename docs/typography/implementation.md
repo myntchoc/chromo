@@ -326,6 +326,53 @@ for this request. The timings reflect a single local database, one resolved
 profile and no network transit. Hosted Neon, the edge and the browser cache
 require separate measurements.
 
+### Unified visual review
+
+The [review generator](../../typography/review.py) combines 12 historical
+player screenshots across three generated covers, the controlled V10 OCR
+results, the 19-cover independent corpus, and four locally persisted profiles.
+The generated comparison includes title-region overlays, two OCR specimens,
+candidate ranks and similarities, measured horizontal clipping, and captioned
+track-title fonts and materials. The independent cases show annotated title
+transcriptions, attributed artwork references, OCR bounds, and automated
+findings. Their three supplied album-title snapshots all resolved to neutral
+fallback. Cases without a snapshot remain distinguishable from a neutral
+decision. The archive contains only generated artwork and specimens.
+
+The rendered review passed at 1440 × 900 and 390 × 844 in both Chromium and
+WebKit. Each run decoded 17 local PNGs after scrolling to the images, counted
+22 cases and 19 credited source links, and exercised the five filters together,
+keyboard disclosure, and reset. None had horizontal page overflow or script
+errors. These checks cover the review interface. The licensed cases lack
+player captures, and the earlier generated player screenshots do not measure
+the current WebKit player.
+
+### Visual quality rubric
+
+For each release, review the approved source artwork and both player variants
+on desktop and mobile. Use live playback for the motion score. Score each
+criterion from 0 to 100 and record the reason, release edition, browser, viewport
+and build. Leave criteria without evidence unscored. A complete case score is
+the weighted sum. Report the number of complete cases, the case scores, their
+mean against the 90% rubric target, and the share of human-reviewed cases rated
+visually compatible against the separate 85% target. Record the compatibility
+judgment per case alongside the rubric. Keep accessibility defects, clipping,
+lyric synchronization and playback failures as independent gates.
+
+| Criterion | Weight |
+| --- | ---: |
+| Letterform and typographic compatibility | 25% |
+| Album aesthetic fidelity | 20% |
+| Readability | 20% |
+| Material and texture quality | 10% |
+| Composition and hierarchy | 10% |
+| Motion integration | 10% |
+| Technical rendering quality | 5% |
+
+Human scores are pending. The current screenshots support a static comparison
+for the three generated cases. They cannot establish human compatibility,
+motion integration across both builds or licensed-release fidelity.
+
 ## Standards review
 
 Two independent preference defects were fixed. The Save control now waits for

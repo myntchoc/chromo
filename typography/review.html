@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chromo typography review</title>
+<style>
+:root { color-scheme: light; color: #231d18; background: #f5eee2; font: 1rem/1.55 system-ui; }
+body { max-width: 77rem; margin: auto; padding: clamp(1rem, 4vw, 3.5rem); }
+h1, h2 { font-family: Georgia, serif; line-height: 1.04; font-weight: 500; margin: .3em 0; }
+h1 { font-size: clamp(2.5rem, 7vw, 5.5rem); letter-spacing: -.055em; }
+h2 { font-size: clamp(1.7rem, 4vw, 2.7rem); overflow-wrap: anywhere; }
+p { margin: .5rem 0; }
+a { color: #823b29; }
+.origin { color: #6b493d; font: .8rem/1.4 ui-monospace, monospace; }
+form { display: flex; flex-wrap: wrap; gap: .65rem; padding: 1.2rem 0; border-block: 1px solid #bfada0; margin-block-start: 1.8rem; }
+label { display: grid; flex: 1 1 8rem; gap: .25rem; color: #52372d; font-size: .84rem; }
+select { min-width: 0; width: 100%; padding: .5rem; font: inherit; background: #fff9f0; color: #231d18; border: 1px solid #95796a; border-radius: .25rem; }
+article { border-block-start: 1px solid #bfada0; padding-block: 1.35rem; }
+article header { margin-block-end: 1rem; }
+figure { margin: 0; }
+img { display: block; max-width: 100%; height: auto; }
+figcaption { font-size: .85rem; margin-block: .35rem .8rem; }
+.views, .artwork-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; margin-block: .6rem; }
+.artwork { position: relative; width: fit-content; max-width: 100%; }
+.artwork span { position: absolute; outline: 2px solid #74f7fc; pointer-events: none; }
+summary { cursor: pointer; color: #823b29; font-weight: 650; }
+details { margin-block: 1rem; }
+.findings { border-inline-start: .25rem solid #a34730; margin-block: 1rem; padding-inline-start: 1.6rem; }
+@media (width <= 40rem) { .views, .artwork-pair { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header><h1>Chromo typography review</h1>
+<p>Compare generated player captures and inspect OCR evidence from licensed covers.</p>
+<p>OCR runs · {{models}}. The resolution filter describes persisted profiles where available. Player screenshots and OCR specimens are separate measurements. Licensed cases link to the source artwork and have OCR evidence, with player previews available for the generated fixtures.</p></header>
+<form aria-label="Review filters">{{controls}}</form>
+<p role="status" id="count">{{count}} cases</p>
+<main>{{articles}}</main>
+<script>
+const filters = [...document.querySelectorAll('select')];
+const articles = [...document.querySelectorAll('article')];
+function update() {
+  let visible = 0;
+  for (const article of articles) {
+    article.hidden = filters.some(filter =>
+      filter.value && !JSON.parse(article.dataset[filter.name]).includes(filter.value));
+    if (!article.hidden) visible++;
+  }
+  document.getElementById('count').textContent = visible === 1 ? '1 case' : `${visible} cases`;
+}
+document.querySelector('form').addEventListener('change', update);
+update();
+</script>
+</body>
+</html>

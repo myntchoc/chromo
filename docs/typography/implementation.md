@@ -334,11 +334,38 @@ editions. Artwork-alias lookups returned distinct persisted V11 profiles with
 neutral album-title fallback. The first worker run completed eight jobs.
 Repeating the same processing command ran zero jobs.
 
-A development-only crop probe recovered `Thoughts` at 0.963 beside the
-existing `Memories` read. The two boxes satisfied the existing title-fragment
-geometry after projection to the original artwork. This tested a possible
-recovery step on one case. The production worker in this comparison used the
-unchanged V11 recognition path.
+### V12 localized title-fragment retry
+
+When the previous OCR passes cannot associate a title, V12 can retry one area
+around an upright reading of the exact title suffix. This requires a suffix
+confidence of at least 0.90 and one spatially distinct weak reading of the
+expected prefix nearby. Multiple measurements of the same area are allowed.
+The retry uses the unmodified pixels in that area at up to 3× scale, with
+a 960-pixel edge limit, and shares the original deadline. It requires one
+matching crop row with confidence of at least 0.90 and no second crop row at
+0.80 or above. The pair must also pass the original title-fragment alignment
+and ambiguity rules. Both rows retain their own geometry and withhold font
+ranking. Longer analyses may consume the budget before this retry runs.
+
+On the development cover *Thoughts & Memories*, the retry recovered
+`Thoughts` at 0.963 alongside `Memories` at 0.934. The resulting stored
+profile kept neutral album-title fallback. The two individual boxes do not
+reach 0.50 intersection over union with the single annotated title block.
+
+| Sain first batch | V11 | V12 |
+| --- | ---: | ---: |
+| Any album-title association | 2/8 | 3/8 |
+| Album-title association at OCR confidence ≥0.80 | 1/8 | 2/8 |
+| Exact transcription in one OCR region | 1/8 | 1/8 |
+| Annotated boxes overlapping an associated title region | 2/10 | 2/10 |
+
+The worker used the same eight locked inputs and catalog. The one changed
+case was the development cover that motivated the crop. The pooled Wilson
+95% interval for V12 title association is 14%–69%. The 19 historical covers
+and two held-out pilot covers retained identical OCR regions. The 39 original
+generated cases retained their V11 recognition outcomes, and all seven
+orientation and lettering stress checks passed. These runs leave the gain in
+held-out recognition unverified.
 
 ## Player and shaping measurements
 
@@ -421,7 +448,7 @@ require separate measurements.
 ### Unified visual review
 
 The [review generator](../../typography/review.py) combines 12 historical
-player screenshots across three generated covers, the controlled V11 OCR
+player screenshots across three generated covers, the controlled V12 OCR
 results, 29 covers across three independent manifests, and 13 locally
 persisted profiles.
 The generated comparison includes title-region overlays, two OCR specimens,

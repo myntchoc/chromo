@@ -217,6 +217,46 @@ class RecognitionTest(unittest.TestCase):
                                 and entry["match"] is None and not entry["candidates"] for entry in result["regions"]))
             rank.assert_not_called()
 
+    def test_local_retry_requires_source_grounding_and_a_unique_title_pair(self):
+        image = Image.new("RGB", (400, 397), "#aaaaaa")
+        anchor = ocr_line([("MEMORIES", 94, (261, 347, 379, 369))])
+        weak = ocr_line([("THOUGHTS", 38, (244, 323, 358, 352))])
+        same_weak_region = ocr_line([("Thoughts", 42, (245, 324, 359, 353))])
+        other_weak_region = ocr_line([("Thoughts", 65, (220, 322, 300, 345))])
+        strong = ocr_line([("Thoughts", 96, (81, 12, 432, 78))])
+        duplicate = ocr_line([("Thoughts", 85, (80, 45, 430, 80))])
+        overlap = ocr_line([("Thoughts", 96, (81, 65, 432, 118))])
+        for upright, crop, expected_passes, expected in (
+            ([anchor, weak], [strong], 1, True),
+            ([anchor, weak, same_weak_region], [strong], 1, True),
+            ([anchor, weak, other_weak_region], [strong], 0, False),
+            ([anchor], [strong], 0, False),
+            ([anchor, weak], [strong, duplicate], 1, False),
+            ([anchor, weak], [overlap], 1, False),
+        ):
+            with self.subTest(upright=upright, crop=crop):
+                crop_frames = []
+
+                def retry(frame, _languages, _deadline, segmentation=11):
+                    if segmentation == 6:
+                        crop_frames.append(frame.size)
+                        return crop
+                    return []
+
+                with (patch("recognize.tesseract", return_value=upright),
+                      patch("recognize.retry_lines", return_value=[]),
+                      patch("recognize.bounded_ocr", side_effect=retry)):
+                    lines = detect_lines(image, "eng", "Thoughts & Memories", "Fixture Artist")
+                self.assertEqual(crop_frames, [(549, 216)] * expected_passes)
+                fragments = title_fragments(lines, "Thoughts & Memories", "Fixture Artist")
+                if expected:
+                    self.assertEqual(fragments, {0, 1})
+                    self.assertEqual(lines[0].association, "title-fragment-crop")
+                    self.assertEqual(lines[0].rect, [244, 323, 361, 345])
+                    self.assertIs(lines[0].normalized, image)
+                else:
+                    self.assertFalse(fragments)
+
     def test_role_resolution_excludes_artist_wordmarks_and_ambiguous_metadata(self):
         self.assertEqual(role_of("FIXTURE ARTIST", "Field Notes", "Fixture Artist"), "artist-name")
         self.assertEqual(role_of("共同", "共同", "共同"), "ambiguous")

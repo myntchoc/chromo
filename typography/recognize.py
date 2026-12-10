@@ -21,7 +21,7 @@ from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageFont, ImageOp
 from catalog import ASSET_ID, canonical, digest, read_local, specimen_mask, write_atomic
 from ocr_models import language_names, verify_packs
 
-MODEL = "tesseract-glyph-shape-v11"
+MODEL = "tesseract-glyph-shape-v12"
 MAX_ARTWORK_BYTES = 16 * 1024 * 1024
 MAX_PIXELS = 12_000_000
 MAX_REGIONS = 12
@@ -282,6 +282,17 @@ def original_bounds(line, size):
             for value, length in zip((min(xs), min(ys), max(xs), max(ys)), (width, height) * 2)]
 
 
+def title_word_ends(title):
+    return set(accumulate(len(text_key(word)) for word in title.split()))
+
+
+def same_ocr_box(first, second):
+    a, b, c, d = first
+    x, y, right, bottom = second
+    overlap = max(0, min(c, right) - max(a, x)) * max(0, min(d, bottom) - max(b, y))
+    return overlap >= .8 * max((c - a) * (d - b), (right - x) * (bottom - y))
+
+
 def title_fragments(lines, title, artist):
     """Associate distinct OCR rows without inventing a single font specimen."""
     expected, artist_key = text_key(title), text_key(artist)
@@ -293,14 +304,11 @@ def title_fragments(lines, title, artist):
     # Spaced alphabetic titles must break between authored words. A title in
     # an unspaced writing system may instead wrap between individual glyphs.
     spaced = any(unicodedata.script(char) in {"Latn", "Grek", "Cyrl", "Arab", "Hebr"} for char in expected)
-    word_ends = set(accumulate(len(text_key(word)) for word in title.split()))
+    word_ends = title_word_ends(title)
 
     def same_reading(first, second):
-        a, b, c, d = lines[first].rect
-        x, y, right, bottom = lines[second].rect
-        overlap = max(0, min(c, right) - max(a, x)) * max(0, min(d, bottom) - max(b, y))
         return (keys[first] == keys[second] and lines[first].normalized is lines[second].normalized
-                and overlap >= .8 * max((c - a) * (d - b), (right - x) * (bottom - y)))
+                and same_ocr_box(lines[first].rect, lines[second].rect))
 
     def rows_align(first, second):
         a, b, c, d = lines[first].rect
@@ -340,14 +348,73 @@ def estimated_rotation(mask):
     return angle if scores[angle] > scores[0] * 1.13 else 0
 
 
-def recover_enhanced_title(enhanced, original, languages, deadline, title, artist, association):
-    matches = [row for row in bounded_ocr(enhanced, languages, deadline)
-               if row["ocrConfidence"] >= .80 and len(text_key(row["text"])) >= 3
-               and role_of(row["text"], title, artist) == "album-title"]
+def unique_credible_reading(rows, matches_title):
+    matches = [row for row in rows if row["ocrConfidence"] >= .80 and matches_title(row["text"])]
     if len(matches) == 1 and matches[0]["ocrConfidence"] >= .90:
-        row = matches[0]
+        return matches[0]
+    return None
+
+
+def recover_enhanced_title(enhanced, original, languages, deadline, title, artist, association):
+    row = unique_credible_reading(
+        bounded_ocr(enhanced, languages, deadline),
+        lambda text: len(text_key(text)) >= 3 and role_of(text, title, artist) == "album-title",
+    )
+    if row:
         return DetectedLine(row["text"], row["ocrConfidence"], row["rect"], original, association=association)
     return None
+
+
+def recover_title_prefix(image, lines, languages, deadline, title, artist):
+    """Retry one weak title prefix near a credible suffix on the upright cover."""
+    if deadline - time.monotonic() < .4:
+        return None
+    expected, artist_key = text_key(title), text_key(artist)
+    if expected == artist_key:
+        return None
+    word_ends = title_word_ends(title)
+    anchors = []
+    for index, line in enumerate(lines):
+        suffix = text_key(line.text)
+        boundary = len(expected) - len(suffix)
+        if (line.normalized is image and line.confidence >= .90 and suffix != artist_key and len(suffix) >= 4
+                and boundary >= 4 and boundary in word_ends and expected.endswith(suffix)):
+            anchors.append((index, line, expected[:boundary]))
+    if len(anchors) != 1:
+        return None
+    index, anchor, prefix = anchors[0]
+    if prefix == artist_key:
+        return None
+    left, top, right, bottom = anchor.rect
+    height = bottom - top
+    left, top = max(0, left - 2 * height), max(0, top - round(1.25 * height))
+    right, bottom = min(image.width, right + height), min(image.height, bottom + height)
+
+    def contains_center(box, rect):
+        a, b, c, d = rect
+        return box[0] <= (a + c) / 2 <= box[2] and box[1] <= (b + d) / 2 <= box[3]
+
+    crop_box = (left, top, right, bottom)
+    weak = [line for line in lines if line.normalized is image and .25 <= line.confidence < .80
+            and text_key(line.text) == prefix and contains_center(crop_box, line.rect)]
+    if not weak or any(not same_ocr_box(weak[0].rect, line.rect) for line in weak[1:]):
+        return None
+    width, height = right - left, bottom - top
+    scale = min(3, 960 // max(width, height))
+    if scale < 2:
+        return None
+    crop = image.crop(crop_box).resize((width * scale, height * scale), Image.Resampling.LANCZOS)
+    row = unique_credible_reading(bounded_ocr(crop, languages, deadline, 6), lambda text: text_key(text) == prefix)
+    if row is None:
+        return None
+    a, b, c, d = row["rect"]
+    rect = [left + a // scale, top + b // scale, left + math.ceil(c / scale), top + math.ceil(d / scale)]
+    if not any(contains_center(rect, line.rect) for line in weak):
+        return None
+    recovered = DetectedLine(row["text"], row["ocrConfidence"], rect, image, association="title-fragment-crop")
+    if title_fragments([recovered, *lines], title, artist) != {0, index + 1}:
+        return None
+    return recovered, anchor
 
 
 def detect_lines(image, languages, title, artist):
@@ -438,6 +505,10 @@ def detect_lines(image, languages, title, artist):
             recovered = recover_enhanced_title(sharpened, image, languages, budget, title, artist, "sharpening-recovery")
             if recovered:
                 return [recovered, *recovered_artist, *lines][:MAX_REGIONS]
+        pair = recover_title_prefix(image, lines, languages, budget, title, artist)
+        if pair:
+            prefix, suffix = pair
+            return [prefix, suffix, *recovered_artist, *(line for line in lines if line is not suffix)][:MAX_REGIONS]
     return [*recovered_fragments, *recovered_artist, *lines][:MAX_REGIONS]
 
 
@@ -682,7 +753,8 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng"):
             region["association"] = line.association
         eligible = line.confidence >= .80 and len(text_key(text)) >= 3
         if index in fragments:
-            region.update(role="album-title", association="title-fragment", classification="unresolved-lettering")
+            association = "title-fragment-crop" if line.association == "title-fragment-crop" else "title-fragment"
+            region.update(role="album-title", association=association, classification="unresolved-lettering")
         elif eligible and role in ("album-title", "artist-name"):
             observed = observed_mask(line.normalized, line.rect, tight_horizontal=line.association == "shared-ocr-line")
             if observed is not None:

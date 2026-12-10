@@ -1,0 +1,208 @@
+.demo-main.demo-main-inspector {
+  inline-size: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.album-inspector {
+  --inspect-surface: #11182d;
+  --inspect-panel: #202c4c;
+  --inspect-ink: #f4f0ff;
+  --inspect-muted: #b7c3e9;
+  --inspect-accent: #b8cdff;
+  --inspect-accent-ink: #11182d;
+  --inspect-lyric: #dde7ff;
+  --inspect-border: #6c7da9;
+  --inspect-focus: #b8cdff;
+  --focus: var(--inspect-focus);
+  --control-border: var(--inspect-border);
+  min-block-size: calc(100dvh - 5rem);
+  background: var(--inspect-surface);
+  color: var(--inspect-ink);
+}
+
+.album-inspector[data-theme="paper-sun"] {
+  --inspect-surface: #f5e9d2;
+  --inspect-panel: #fff5e5;
+  --inspect-ink: #2c2219;
+  --inspect-muted: #614938;
+  --inspect-accent: #834124;
+  --inspect-accent-ink: #fff5e5;
+  --inspect-lyric: #652d22;
+  --inspect-border: #9c7d64;
+  --inspect-focus: #652d22;
+  color-scheme: light;
+}
+
+.album-inspector[data-theme="afterimage"] {
+  --inspect-surface: #211430;
+  --inspect-panel: #332141;
+  --inspect-ink: #f9f0ff;
+  --inspect-muted: #dbbadb;
+  --inspect-accent: #fba7dc;
+  --inspect-accent-ink: #211430;
+  --inspect-lyric: #ffb5e4;
+  --inspect-border: #90668e;
+  --inspect-focus: #fba7dc;
+}
+
+.album-inspector-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 360fr) minmax(0, 514fr) minmax(0, 370fr);
+  gap: 2.125rem clamp(1rem, 2vw, 1.75rem);
+  inline-size: min(100% - clamp(2.5rem, 9vw, 8rem), 82rem);
+  margin-inline: auto;
+  padding-inline-end: .75rem;
+  padding-block: 2.6875rem max(3rem, env(safe-area-inset-bottom));
+}
+
+.album-inspector-heading,
+.album-inspector-actions { grid-column: 1 / -1; }
+.album-inspector-heading { margin-block-end: clamp(1.25rem, 4.4vw, 3.625rem); }
+.album-inspector-heading h1 {
+  margin: 0;
+  font-size: clamp(2.35rem, 1.55rem + 2.6vw, 3.75rem);
+  line-height: 1.12;
+  letter-spacing: -.045em;
+}
+.album-inspector-heading p { margin: .5rem 0 0; color: var(--inspect-muted); }
+.album-inspector-art figure { margin: 0; }
+.album-inspector-art .demo-cover { inline-size: 100%; }
+.album-inspector-art figcaption { margin-block-start: 1rem; font-size: .75rem; color: var(--inspect-muted); }
+
+.album-inspector-panel {
+  min-inline-size: 0;
+  background: var(--inspect-panel);
+  border: 1px solid var(--inspect-border);
+  border-radius: 1rem;
+  padding: 1.125rem;
+}
+.album-inspector[data-demo] .album-inspector-panel { min-block-size: 28.8125rem; }
+.album-inspector-type { display: flex; flex-direction: column; align-items: start; padding-block-start: 2.25rem; }
+.album-inspector-type h2 { margin: 0; font-size: clamp(1.625rem, 2.2vw, 2rem); line-height: 1.15; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.album-inspector-type p { margin: .5rem 0 0; color: var(--inspect-muted); overflow-wrap: anywhere; font-size: .875rem; font-weight: 400; }
+.album-inspector-type .album-font-preview {
+  align-self: stretch;
+  margin-block: 1.375rem .2rem;
+  padding-block-start: 1.125rem;
+  border-block-start: 1px solid var(--inspect-border);
+  color: var(--inspect-lyric);
+  font: var(--display-style) 400 clamp(2rem, 1.5rem + 1.7vw, 3rem) / 1.16 var(--display);
+}
+.album-inspector-direction { margin-block: 1.375rem 1.5rem; }
+.album-inspector-direction p { font-size: 1rem; }
+.album-inspector-direction p:where(:first-child) { margin-block-start: 0; color: inherit; }
+.album-inspector-ocr { margin-block: 1.25rem; }
+.album-inspector-type .album-inspector-override { margin-block-start: auto; }
+.album-inspector-type > p + .album-inspector-override { margin-block-start: 1.25rem; }
+.chromo-demo .album-inspector :where(button:not(dialog button)) {
+  min-height: 3rem;
+  background: var(--inspect-surface);
+  font-size: .875rem;
+}
+.album-inspector button[aria-disabled="true"] { opacity: .7; cursor: wait; }
+.album-inspector-samples button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--inspect-border); }
+
+.album-inspector-colors h2 { margin: 0 0 1.25rem; font-size: .75rem; font-weight: 500; color: var(--inspect-accent); }
+.album-inspector-swatches {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 8.125rem));
+  gap: .75rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  color: var(--inspect-muted);
+  font-size: .75rem;
+}
+.album-inspector-swatch { display: block; block-size: 2.4375rem; border: 1px solid var(--inspect-border); border-radius: .375rem; margin-block-end: .375rem; }
+.album-inspector-mascot { border-block-start: 1px solid var(--inspect-border); margin-block-start: 1rem; padding-block-start: 2rem; }
+.album-inspector-mascot :is(img, svg) { display: block; margin-inline-start: 1.25rem; }
+.album-inspector-mascot p { margin: 1.75rem 0 1rem; font-size: .8125rem; line-height: 1.35; color: var(--inspect-muted); }
+.album-inspector-actions, .album-inspector-samples { display: flex; flex-wrap: wrap; gap: .75rem; }
+.album-inspector-samples { min-inline-size: 0; border: 0; margin: 0; padding: 0; }
+.album-inspector-samples button { min-inline-size: 7.75rem; }
+.album-inspector .album-inspector-actions > button {
+  min-inline-size: 9rem;
+  color: var(--inspect-accent-ink);
+  background: var(--inspect-accent);
+  border-color: var(--inspect-accent);
+}
+.album-inspector-narrow { display: none; }
+
+.album-inspector dialog.demo-theme-override {
+  --sleeve: var(--inspect-surface);
+  --ink: var(--inspect-ink);
+  --lyric-muted: var(--inspect-muted);
+  --lyric-badge: var(--inspect-accent);
+  --badge-ink: var(--inspect-accent-ink);
+  --crease: var(--inspect-border);
+  --focus: var(--inspect-focus);
+  inline-size: min(33.75rem, 100% - 2.5rem);
+  background: var(--inspect-panel);
+}
+.album-inspector .demo-theme-override header { display: grid; gap: .375rem; }
+.album-inspector .demo-theme-override h2 {
+  max-inline-size: 14ch;
+  font-size: clamp(2rem, 1.5rem + 3.4vw, 2.875rem);
+  line-height: 1.08;
+  text-wrap: balance;
+}
+.album-inspector .demo-theme-override header button {
+  display: grid;
+  place-items: center;
+  grid-row: 1;
+  justify-self: end;
+  inline-size: 2.875rem;
+  block-size: 2.875rem;
+  padding: 0;
+}
+.album-inspector-close-icon { display: none; }
+@media (forced-colors: none) {
+  .album-inspector-close-icon {
+    display: block;
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    background: currentColor;
+    mask-position: center;
+    mask-repeat: no-repeat;
+  }
+  .album-inspector-close-icon + span { display: none; }
+}
+.album-inspector .demo-theme-override > p { line-height: 1.5; }
+.album-inspector .demo-theme-override .demo-theme-current { margin-block: 1.75rem; }
+
+@media (max-width: 57rem) {
+  .album-inspector { min-block-size: calc(100dvh - 4.75rem); }
+  .album-inspector-layout { grid-template-columns: minmax(0, 1fr); gap: .8125rem; padding-inline-end: 0; padding-block-start: 1.5rem; }
+  .album-inspector-heading { margin-block-end: -.4375rem; }
+  .album-inspector-heading h1 { font-size: clamp(2rem, .25rem + 10vw, 2.6875rem); }
+  .album-inspector-wide { display: none; }
+  .album-inspector-narrow { display: revert; }
+  .album-inspector-art { display: flex; align-items: center; gap: 1.25rem; }
+  .album-inspector-art .demo-cover { inline-size: 5rem; }
+  .album-inspector-art button { min-inline-size: 10.125rem; }
+  .album-inspector-samples { gap: .5rem; }
+  .album-inspector-samples button { min-inline-size: 0; flex: 1 1 auto; }
+  .album-inspector[data-demo] .album-inspector-panel { min-block-size: auto; }
+  .album-inspector-type { padding-block-start: 1.875rem; }
+  .album-inspector-type:has(.album-inspector-direction) { padding-block-end: .25rem; }
+  .album-inspector-type .album-font-preview {
+    margin-block: .625rem .25rem;
+    padding-block-start: .5rem;
+    font-size: clamp(1.75rem, .25rem + 7.6vw, 2.125rem);
+  }
+  .album-inspector-direction { margin-block: .625rem 1rem; }
+  .album-inspector-direction p { font-size: .875rem; }
+  .album-inspector-swatches { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .album-inspector-colors { padding-block: .875rem; }
+  .album-inspector-colors h2 { margin-block-end: .875rem; }
+  .album-inspector-swatch { block-size: 1.6875rem; }
+}
+
+@media (max-width: 24rem) {
+  .album-inspector .album-inspector-samples button { padding-inline: .5rem; }
+}
+
+@media (forced-colors: active) {
+  .album-inspector-swatch { forced-color-adjust: none; }
+}

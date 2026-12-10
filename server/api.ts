@@ -1,14 +1,28 @@
 import { version } from "../package.json";
 import { preferencesPatch, type UserId } from "../shared/contracts";
+import { type LyricCapabilities, lyricLookupRequest, unisonLookupRequest } from "../shared/lyric-lookup";
+import { parsePlaylistLink, type PlaylistCapabilities, playlistImportRequest, playlistLimitHeader, playlistStatusHeader, spotifyAuthorizationRequest } from "../shared/playlists";
+import { saveSongOverrides } from "../shared/song-overrides";
+import { importApplePlaylist } from "./apple-playlists";
 import { authenticate } from "./auth";
-import { neonRepository, type Repository } from "./db/repository";
+import { neonRepository, type Repository, type SavedPreferences } from "./db/repository";
 import { resendTestMailer, type TestMailer } from "./email";
-import { type AuthEnv, type Env, type MailEnv, parseAuthEnv, parseDatabaseEnv, parseMailEnv } from "./env";
+import { appleMusicWebToken, type AuthEnv, type Env, type MailEnv, lyricLookupOwner, parseAuthEnv, parseDatabaseEnv, parseMailEnv, parsePlaylistImportEnv } from "./env";
+import { lookupLrclib } from "./lrclib";
+import { readBoundedJson } from "./read-json";
+import { consumePlaylistCursor, savePlaylistCursor } from "./playlist-import-cursor";
+import { importSpotifyPlaylist, readSpotifyPlaylistBatch, spotifyAuthorization, type SpotifyImportState, spotifyImportState, spotifyRedirect } from "./spotify-playlists";
+import { lookupUnison } from "./unison";
+import { exchangeYoutubeCode, readAuthorizedYoutubePlaylist, youtubeImportState } from "./youtube-authorization";
+import { importYoutubePlaylist } from "./youtube-playlists";
 
 export interface ApiServices {
   authenticate(request: Request, env: AuthEnv): Promise<UserId | null>;
   repository(url: string): Repository;
   mailer(env: MailEnv): TestMailer;
+  playlistFetch?: typeof fetch;
+  lookupLyrics?: typeof lookupLrclib;
+  lookupUnison?: typeof lookupUnison;
 }
 
 const services: ApiServices = {
@@ -21,30 +35,17 @@ const methods = new Map([
   ["/api/health", ["GET"]],
   ["/api/me", ["GET"]],
   ["/api/preferences", ["GET", "PATCH"]],
+  ["/api/song-overrides", ["GET", "PATCH"]],
   ["/api/email/test", ["POST"]],
+  ["/api/playlists/capabilities", ["GET"]],
+  ["/api/playlists/import", ["POST"]],
+  ["/api/lyrics/capabilities", ["GET"]],
+  ["/api/lyrics/lookup", ["POST"]],
+  ["/api/lyrics/unison", ["POST"]],
+  ["/api/playlists/spotify/authorize", ["POST"]],
+  ["/api/playlists/apple/authorize", ["POST"]],
+  ["/api/playlists/youtube/authorize", ["POST"]],
 ]);
-
-async function readJson(request: Request): Promise<unknown> {
-  const reader = request.body?.getReader();
-  if (!reader) return undefined;
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let bytes = 0;
-  let text = "";
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.length;
-      if (bytes > 4096) return undefined;
-      text += decoder.decode(value, { stream: true });
-    }
-    return JSON.parse(text + decoder.decode());
-  } catch {
-    return undefined;
-  } finally {
-    await reader.cancel().catch(() => undefined);
-  }
-}
 
 export async function handleApi(request: Request, env: Env, api = services): Promise<Response> {
   const requestId = crypto.randomUUID();
@@ -81,12 +82,180 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
     if (mail && !mail.success) return error(503, "email_unavailable");
     if (mail?.success && owner !== mail.data.EMAIL_TEST_USER_ID) return error(403, "forbidden");
 
+    if (path === "/api/playlists/capabilities" || path === "/api/playlists/import" || path === "/api/playlists/spotify/authorize" ||
+      path === "/api/playlists/apple/authorize" || path === "/api/playlists/youtube/authorize") {
+      const config = parsePlaylistImportEnv(env);
+      const canonical = url.origin === auth.data.APP_URL;
+      const redirect = canonical ? spotifyRedirect(url.origin) : null;
+      const musicKitToken = () => canonical && config?.allowAppleLibrary && config.appleToken && appleMusicWebToken(env, url.origin);
+      if (path === "/api/playlists/capabilities") {
+        const allowed = config?.owner === owner;
+        return json({
+          spotify: Boolean(allowed && config.spotifyClientId && redirect),
+          youtubePublic: Boolean(allowed && config.youtubeKey),
+          youtubePrivate: Boolean(allowed && canonical && config.youtubeOAuth),
+          appleCatalog: Boolean(allowed && config.appleToken),
+          appleLibrary: Boolean(allowed && musicKitToken()),
+        } satisfies PlaylistCapabilities);
+      }
+      if (!config) return error(503, "provider_not_configured");
+      if (owner !== config.owner) return error(403, "forbidden");
+      const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+      if (contentType !== "application/json") return error(415, "unsupported_media_type");
+      const body = await readBoundedJson(request, 4096);
+      if (path === "/api/playlists/apple/authorize") {
+        if (!canonical) return error(403, "origin_not_allowed");
+        const developerToken = musicKitToken();
+        return developerToken ? json({ developerToken }) : error(503, "provider_not_configured");
+      }
+      if (path === "/api/playlists/youtube/authorize") {
+        if (!canonical) return error(403, "origin_not_allowed");
+        return config.youtubeOAuth ? json({ clientId: config.youtubeOAuth.clientId }) : error(503, "provider_not_configured");
+      }
+      if (path === "/api/playlists/spotify/authorize") {
+        if (!config.spotifyClientId) return error(503, "provider_not_configured");
+        if (!redirect) return error(400, "spotify_redirect_unavailable");
+        const start = spotifyAuthorizationRequest.safeParse(body);
+        if (!start.success) return error(400, "invalid_spotify_authorization");
+        return json({ url: spotifyAuthorization(config.spotifyClientId, redirect, start.data.state, start.data.challenge) });
+      }
+      const payload = playlistImportRequest.safeParse(body);
+      if (!payload.success) return error(400, "invalid_playlist");
+      let link: ReturnType<typeof parsePlaylistLink>;
+      try {
+        link = parsePlaylistLink(payload.data.url);
+      } catch {
+        return error(400, "invalid_playlist");
+      }
+      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
+      const { spotifyGrant: grant, youtubeGrant, continuation } = payload.data;
+      const youtubeCursor = continuation?.provider === "youtube" && "cursor" in continuation ? continuation.cursor : undefined;
+      const appleLibrary = link.provider === "apple" && link.collection === "library";
+      const musicUserToken = request.headers.get("music-user-token");
+      let result: Awaited<ReturnType<typeof importYoutubePlaylist>> | null = null;
+      if (grant && link.provider !== "spotify") return error(400, "invalid_playlist");
+      if (youtubeGrant && (link.provider !== "youtube" || continuation)) return error(400, "invalid_playlist");
+      if (continuation && continuation.provider !== link.provider) return error(400, "invalid_playlist");
+      if (!appleLibrary && musicUserToken !== null) return error(400, "invalid_playlist");
+      if (appleLibrary) {
+        if (!config.allowAppleLibrary || !config.appleToken) return error(503, "provider_not_configured");
+        if (url.origin !== auth.data.APP_URL) return error(403, "origin_not_allowed");
+        if (!musicUserToken) return error(400, "apple_authorization_required");
+        if (!/^[!-~]{1,4096}$/.test(musicUserToken) || musicUserToken.includes(",")) {
+          return error(400, "invalid_apple_authorization");
+        }
+      }
+      if (link.provider === "spotify" && config.spotifyClientId) {
+        if (!redirect) return error(400, "spotify_redirect_unavailable");
+        if (grant && continuation) return error(400, "invalid_playlist");
+        const database = parseDatabaseEnv(env);
+        const binding = { namespace: "spotify-import-v1", owner, playlistId: link.id } as const;
+        const saveCursor = database.success ? (state: SpotifyImportState) =>
+          savePlaylistCursor(api.repository(database.data.DATABASE_URL), binding, state) : undefined;
+        if (continuation?.provider === "spotify") {
+          if (!database.success) return error(503, "database_unavailable");
+          const state = await consumePlaylistCursor(api.repository(database.data.DATABASE_URL), binding, continuation.cursor, spotifyImportState);
+          if (!state) return error(422, "spotify_reauthorize");
+          result = await readSpotifyPlaylistBatch(link.id, state, api.playlistFetch, signal, saveCursor);
+        } else {
+          if (!grant) return error(400, "spotify_reauthorize");
+          result = await importSpotifyPlaylist(link.id, config.spotifyClientId, redirect, grant, api.playlistFetch, signal, saveCursor);
+        }
+      } else if (link.provider === "youtube" && (youtubeGrant || youtubeCursor)) {
+        if (!config.youtubeOAuth) return error(503, "provider_not_configured");
+        if (url.origin !== auth.data.APP_URL || origin !== url.origin ||
+          request.headers.get("x-requested-with") !== "XmlHttpRequest") return error(403, "origin_not_allowed");
+        const database = parseDatabaseEnv(env);
+        const binding = { namespace: "youtube-import-v1", owner, playlistId: link.id } as const;
+        const saveCursor = database.success ? (state: { expiresAt: number }) =>
+          savePlaylistCursor(api.repository(database.data.DATABASE_URL), binding, state) : undefined;
+        if (youtubeGrant) {
+          const exchange = await exchangeYoutubeCode(youtubeGrant.code, url.origin, config.youtubeOAuth, api.playlistFetch, signal);
+          result = "code" in exchange ? { kind: "error", code: exchange.code }
+            : await readAuthorizedYoutubePlaylist(link.id, exchange.state, api.playlistFetch, signal, saveCursor);
+        } else if (youtubeCursor) {
+          if (!database.success) return error(503, "database_unavailable");
+          const state = await consumePlaylistCursor(api.repository(database.data.DATABASE_URL), binding, youtubeCursor, youtubeImportState);
+          if (!state) return error(422, "youtube_reauthorize");
+          result = await readAuthorizedYoutubePlaylist(link.id, state, api.playlistFetch, signal, saveCursor);
+        }
+      } else if (link.provider === "youtube" && config.youtubeKey) {
+        result = await importYoutubePlaylist(link.id, config.youtubeKey, api.playlistFetch, signal,
+          continuation?.provider === "youtube" && "pageToken" in continuation ? continuation.pageToken : undefined);
+      } else if (link.provider === "apple" && config.appleToken) {
+        result = await importApplePlaylist(link, config.appleToken, api.playlistFetch, signal,
+          continuation?.provider === "apple" ? continuation.offset : undefined, musicUserToken ?? undefined);
+      }
+      if (!result) return error(503, "provider_not_configured");
+      if (result.kind === "imported") {
+        const { playlist, completion, continuation: next, issue } = result;
+        // Older clients validate playlist entries with a strict schema.
+        const extended = request.headers.get(playlistStatusHeader) === "extended";
+        const omitArtwork = link.provider === "apple" && url.searchParams.get("include") !== "apple-artwork";
+        const entries = extended && !omitArtwork ? playlist.entries : playlist.entries.map((entry) => ({
+          ...entry,
+          availability: !extended && entry.availability === "unsupported" ? "unavailable" : entry.availability,
+          ...(omitArtwork && { appleArtwork: undefined }),
+        }));
+        if (result.reachedImportLimit) headers.set(playlistLimitHeader, "reached");
+        return json({ playlist: { ...playlist, entries }, completion, continuation: next, issue });
+      }
+      const status = {
+        playlist_not_found: 404, playlist_forbidden: 403, playlist_changed: 409, provider_credentials_rejected: 502,
+        provider_rate_limited: 429, provider_unavailable: 502, spotify_reauthorize: 422, youtube_reauthorize: 422,
+      };
+      return error(status[result.code], result.code);
+    }
+
+    if (path === "/api/lyrics/capabilities") {
+      return json({
+        lrclib: lyricLookupOwner(env, "lrclib") === owner,
+        unison: lyricLookupOwner(env, "unison") === owner,
+      } satisfies LyricCapabilities);
+    }
+
+    if (path === "/api/lyrics/lookup" || path === "/api/lyrics/unison") {
+      const unison = path === "/api/lyrics/unison";
+      const allowedOwner = lyricLookupOwner(env, unison ? "unison" : "lrclib");
+      if (!allowedOwner) return error(503, "provider_not_configured");
+      if (owner !== allowedOwner) return error(403, "forbidden");
+      const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+      if (type !== "application/json") return error(415, "unsupported_media_type");
+      const body = await readBoundedJson(request, 4096);
+      if (unison) {
+        const query = unisonLookupRequest.safeParse(body);
+        if (!query.success) return error(400, "invalid_recording");
+        const result = await (api.lookupUnison ?? lookupUnison)(query.data,
+          AbortSignal.any([request.signal, AbortSignal.timeout(6000)]));
+        if (result.kind === "match" && result.lyrics.kind === "timed" && result.lyrics.untimedAnnotations &&
+          url.searchParams.get("include") !== "untimed-annotations") {
+          return json({ ...result, lyrics: { ...result.lyrics, untimedAnnotations: undefined } });
+        }
+        if ("retryAfterSeconds" in result) headers.set("retry-after", String(result.retryAfterSeconds));
+        return json(result, result.kind === "rate_limited" ? 429 : result.kind === "pending" ? 503 : result.kind === "timeout" ? 504 : 200);
+      }
+      const query = lyricLookupRequest.safeParse(body);
+      if (!query.success) return error(400, "invalid_recording");
+      const result = await (api.lookupLyrics ?? lookupLrclib)(query.data,
+        AbortSignal.any([request.signal, AbortSignal.timeout(6000)]));
+      if (result.kind === "rate_limited") headers.set("retry-after", String(result.retryAfterSeconds));
+      return json(result, result.kind === "rate_limited" ? 429 : result.kind === "timeout" ? 504 : 200);
+    }
+
     const database = parseDatabaseEnv(env);
     if (!database.success) return error(503, "database_unavailable");
     const repository = api.repository(database.data.DATABASE_URL);
     if (path === "/api/me") {
       const createdAt = await repository.ensureProfile(owner);
       return json({ userId: owner, profileCreatedAt: createdAt.toISOString() });
+    }
+    if (path === "/api/song-overrides") {
+      if (request.method === "GET") return json(await repository.getSongOverrides(owner));
+      const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+      if (contentType !== "application/json") return error(415, "unsupported_media_type");
+      const patch = saveSongOverrides.safeParse(await readBoundedJson(request, 4096));
+      if (!patch.success) return error(400, "invalid_song_overrides");
+      return json(await repository.saveSongOverrides(owner, patch.data.changes, patch.data.initialize));
     }
     if (mail?.success) {
       const key = `chromo/test/${mail.data.EMAIL_TEST_RUN_ID}`;
@@ -101,13 +270,21 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
       await repository.recordTestEmail(key, { status: "accepted", messageId: result.messageId });
       return json({ status: "accepted" }, 202);
     }
-    if (request.method === "GET") return json(await repository.getPreferences(owner));
+    const preferenceView = url.searchParams.get("view");
+    function preferenceResponse(saved: SavedPreferences) {
+      if (preferenceView === "studio") return json(saved);
+      const { disabledLyricProviders: _disabled, ...readability } = saved;
+      if (preferenceView === "readability") return json(readability);
+      const { highContrast: _contrast, preferReadingFont: _font, ...original } = readability;
+      return json(original);
+    }
+    if (request.method === "GET") return preferenceResponse(await repository.getPreferences(owner));
 
     const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
     if (contentType !== "application/json") return error(415, "unsupported_media_type");
-    const patch = preferencesPatch.safeParse(await readJson(request));
+    const patch = preferencesPatch.safeParse(await readBoundedJson(request, 4096));
     if (!patch.success) return error(400, "invalid_preferences");
-    return json(await repository.updatePreferences(owner, patch.data));
+    return preferenceResponse(await repository.updatePreferences(owner, patch.data));
   } catch {
     console.error(JSON.stringify({ event: "api_failure", route: path, requestId }));
     return error(500, "internal_error");

@@ -18,3 +18,7 @@ coverage/
 *.p12
 *.pfx
 gitleaks-report.*
+
+/local-design/
+/output/playwright/
+/output/playwright-*/

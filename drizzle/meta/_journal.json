@@ -8,6 +8,34 @@
       "when": 1796718484321,
       "tag": "0000_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796736541835,
+      "tag": "0001_lyric_readability",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796736797022,
+      "tag": "0002_lyric_source_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796737621030,
+      "tag": "0003_account_song_overrides",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796739419450,
+      "tag": "0004_spotify_import_cursors",
+      "breakpoints": true
     }
   ]
 }

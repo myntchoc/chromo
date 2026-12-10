@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { extractBands, restingBands, stripeHeight, stripeLimits } from "../src/visualizer/audio-bands";
+import { artworkProfile, ratio, type Rgb } from "../src/visualizer/palette";
+
+function rgb(color: string): Rgb {
+  const byte = (start: number) => Number.parseInt(color.slice(start, start + 2), 16);
+  return [byte(1), byte(3), byte(5)];
+}
+
+describe("artwork themes", () => {
+  it.each([
+    { base: [45, 66, 106, 255], accent: [179, 198, 237, 255], recipe: "blue-hour" },
+    { base: [239, 212, 174, 255], accent: [164, 106, 75, 255], recipe: "paper-sun" },
+    { base: [232, 32, 149, 255], accent: [82, 59, 88, 255], recipe: "afterimage" },
+  ])("keeps $recipe lyrics, labels and mascot features readable", ({ base, accent, recipe }) => {
+    const image = new Uint8ClampedArray([...base, ...base, ...base, ...accent, 0, 0, 0, 0]);
+    const result = artworkProfile(image);
+    expect(result?.recipe).toBe(recipe);
+    if (!result) throw new Error("Expected an artwork palette");
+    const { primary, muted, surface, badgeInk, badge, mascot, accent: lyricAccent } = result.palette;
+    expect(ratio(rgb(primary), rgb(surface))).toBeGreaterThanOrEqual(7);
+    expect(ratio(rgb(muted), rgb(surface))).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(rgb(lyricAccent), rgb(surface))).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(rgb(badgeInk), rgb(badge))).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(rgb(mascot.body), rgb(surface))).toBeGreaterThanOrEqual(3);
+    expect(ratio(rgb(mascot.eye), rgb(mascot.face))).toBeGreaterThanOrEqual(3);
+    expect(ratio(rgb(mascot.outline), rgb(mascot.eye))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("falls back when the artwork is fully transparent", () => {
+    expect(artworkProfile(new Uint8ClampedArray([255, 255, 255, 0]))).toBeUndefined();
+  });
+});
+
+describe("mascot stripes", () => {
+  it("keeps quiet or unavailable frequency bins at rest and isolates each band", () => {
+    const spectrum = new Float32Array(2048).fill(-Infinity);
+    expect(extractBands(spectrum, 48_000, 4096)).toEqual(restingBands);
+    for (const [band, frequency] of [90, 900, 5000].entries()) {
+      const bin = Math.round(frequency * 4096 / 48_000);
+      spectrum[bin] = -12;
+      expect(extractBands(spectrum, 48_000, 4096)).toEqual(restingBands.map((_, index) => Number(index === band)));
+      spectrum[bin] = -Infinity;
+    }
+  });
+
+  it.each(stripeLimits)("keeps $name between the approved rest and peak heights", ({ rest, peak }) => {
+    expect(stripeHeight(rest, peak, -0.2)).toBe(rest);
+    expect(stripeHeight(rest, peak, NaN)).toBe(rest);
+    expect(stripeHeight(rest, peak, 0.5)).toBe((rest + peak) / 2);
+    expect(stripeHeight(rest, peak, 1.2)).toBe(peak);
+  });
+});

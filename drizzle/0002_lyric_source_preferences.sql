@@ -1,0 +1,2 @@
+ALTER TABLE "user_preferences" ADD COLUMN "disabled_lyric_providers" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "user_preferences" ADD CONSTRAINT "preference_disabled_lyric_providers_type" CHECK (jsonb_typeof("user_preferences"."disabled_lyric_providers") = 'array');

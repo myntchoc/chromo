@@ -1,9 +1,10 @@
 import { neon } from "@neondatabase/serverless";
-import { eq, getTableColumns, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, gt, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-http";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { defaultPreferences, type Preferences, type PreferencesPatch, type UserId } from "../../shared/contracts";
-import { emailEvents, preferences, profiles } from "./schema";
+import type { SavedSongOverrides, SongOverridePatch } from "../../shared/song-overrides";
+import { emailEvents, preferences, profiles, songOverrides, spotifyImportCursors } from "./schema";
 
 export type SavedPreferences = Preferences & { preferencesVersion: number; updatedAt: Date | null };
 export type EmailStatus = typeof emailEvents.$inferSelect.status;
@@ -12,6 +13,10 @@ export interface Repository {
   ensureProfile(owner: UserId): Promise<Date>;
   getPreferences(owner: UserId): Promise<SavedPreferences>;
   updatePreferences(owner: UserId, patch: PreferencesPatch): Promise<SavedPreferences>;
+  getSongOverrides(owner: UserId): Promise<SavedSongOverrides>;
+  saveSongOverrides(owner: UserId, changes: SongOverridePatch, initialize?: true): Promise<SavedSongOverrides>;
+  saveSpotifyCursor(keyHash: string, encryptedState: string, expiresAt: Date): Promise<void>;
+  consumeSpotifyCursor(keyHash: string): Promise<string | undefined>;
   reserveTestEmail(owner: UserId, key: string): Promise<{ created: boolean; status: EmailStatus }>;
   recordTestEmail(key: string, outcome: { status: "accepted"; messageId: string } | { status: "failed" }): Promise<void>;
 }
@@ -32,8 +37,25 @@ export function createRepository(db: PgDatabase<PgQueryResultHKT>): Repository {
     if (!existing) throw new Error("Profile disappeared before it could be read");
     return existing.createdAt;
   }
+  async function getSongOverrides(owner: UserId): Promise<SavedSongOverrides> {
+    const [saved] = await db.select({ overrides: songOverrides.overrides }).from(songOverrides)
+      .where(eq(songOverrides.clerkUserId, owner));
+    return { initialized: Boolean(saved), overrides: saved?.overrides ?? {} };
+  }
   return {
     ensureProfile,
+    getSongOverrides,
+    async saveSongOverrides(owner, changes, initialize) {
+      await ensureProfile(owner);
+      const patch = sql`${JSON.stringify(changes)}::jsonb`;
+      const insert = db.insert(songOverrides).values({ clerkUserId: owner, overrides: sql`jsonb_strip_nulls(${patch})` });
+      const query = initialize ? insert.onConflictDoNothing({ target: songOverrides.clerkUserId }) : insert.onConflictDoUpdate({
+        target: songOverrides.clerkUserId,
+        set: { overrides: sql`jsonb_strip_nulls(${songOverrides.overrides} || ${patch})` },
+      });
+      const [saved] = await query.returning({ overrides: songOverrides.overrides });
+      return saved ? { initialized: true, overrides: saved.overrides } : getSongOverrides(owner);
+    },
     async getPreferences(owner) {
       const [saved] = await db.select(preferenceColumns).from(preferences)
         .where(eq(preferences.clerkUserId, owner));
@@ -48,6 +70,16 @@ export function createRepository(db: PgDatabase<PgQueryResultHKT>): Repository {
         }).returning(preferenceColumns);
       if (!saved) throw new Error("Preference update returned no record");
       return saved;
+    },
+    async saveSpotifyCursor(keyHash, encryptedState, expiresAt) {
+      await db.delete(spotifyImportCursors).where(lte(spotifyImportCursors.expiresAt, sql`now()`));
+      await db.insert(spotifyImportCursors).values({ keyHash, encryptedState, expiresAt });
+    },
+    async consumeSpotifyCursor(keyHash) {
+      const [record] = await db.delete(spotifyImportCursors)
+        .where(and(eq(spotifyImportCursors.keyHash, keyHash), gt(spotifyImportCursors.expiresAt, sql`now()`)))
+        .returning({ encryptedState: spotifyImportCursors.encryptedState });
+      return record?.encryptedState;
     },
     async reserveTestEmail(owner, key) {
       await ensureProfile(owner);

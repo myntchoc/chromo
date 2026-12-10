@@ -2,3 +2,14 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: DENY
+
+/import/spotify
+  ! Referrer-Policy
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+
+/assets/cover-ocr.worker-*
+  Content-Security-Policy: default-src 'none'; script-src 'wasm-unsafe-eval'; connect-src 'self'
+
+/assets/embedded-media.worker-*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'none'

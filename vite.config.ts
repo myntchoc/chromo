@@ -1,7 +1,8 @@
+import { existsSync, readdirSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command, isPreview }) => {
   const { VITE_CLERK_PUBLISHABLE_KEY: key } = loadEnv(
     mode,
     process.cwd(),
@@ -17,9 +18,22 @@ export default defineConfig(({ mode }) => {
     throw new Error("VITE_CLERK_PUBLISHABLE_KEY must match the Clerk instance for this environment.");
   }
 
+  const localDesign = command === "serve" && !isPreview && existsSync("local-design")
+    ? readdirSync("local-design", { withFileTypes: true })
+      .filter((file) => file.isFile() && /^(?:cover|chromo)-[a-z0-9-]+\.(?:png|svg)$/.test(file.name))
+      .map((file) => file.name)
+    : [];
+
   return {
+    define: { "import.meta.env.CHROMO_LOCAL_DESIGN": JSON.stringify(localDesign) },
     plugins: [
       react(),
+      localDesign.includes("chromo-favicon-24.svg") && {
+        name: "chromo-local-favicon",
+        transformIndexHtml: () => [
+          { tag: "link", attrs: { rel: "icon", type: "image/svg+xml", href: "/local-design/chromo-favicon-24.svg" } },
+        ],
+      },
       appEnvironment === "preview" && {
         name: "chromo-preview-routes",
         apply: "build",
@@ -33,6 +47,7 @@ export default defineConfig(({ mode }) => {
       },
     ],
     envPrefix: "VITE_CLERK_PUBLISHABLE_KEY",
+    optimizeDeps: { include: ["saxes", "music-metadata"] },
     server: { host: "localhost", strictPort: true },
   };
 });

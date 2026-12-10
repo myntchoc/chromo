@@ -19,6 +19,18 @@ export interface Env {
   EMAIL_TEST_RUN_ID?: string;
   RESEND_API_KEY?: string;
   RESEND_FROM_EMAIL?: string;
+  PLAYLIST_IMPORT_USER_ID?: string;
+  YOUTUBE_DATA_API_KEY?: string;
+  ENABLE_PRIVATE_YOUTUBE_IMPORT?: string;
+  YOUTUBE_OAUTH_CLIENT_ID?: string;
+  YOUTUBE_OAUTH_CLIENT_SECRET?: string;
+  APPLE_MUSIC_DEVELOPER_TOKEN?: string;
+  APPLE_MUSIC_WEB_DEVELOPER_TOKEN?: string;
+  ENABLE_APPLE_MUSIC_LIBRARY_IMPORT?: string;
+  SPOTIFY_CLIENT_ID?: string;
+  LYRIC_LOOKUP_USER_ID?: string;
+  ENABLE_LRCLIB_LOOKUP?: string;
+  ENABLE_UNISON_LOOKUP?: string;
 }
 
 const isLoopback = (url: URL) => ["localhost", "127.0.0.1"].includes(url.hostname);
@@ -102,4 +114,56 @@ export function parseMailEnv(env: Env) {
   return env.APP_ENV === "local" && env.ENABLE_EMAIL_SENDING === "true"
     ? mailBindings.safeParse(env)
     : null;
+}
+
+const youtubeDataKey = z.string().regex(/^[a-zA-Z0-9_-]{20,128}$/);
+const appleMusicToken = z.string().max(4096).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+
+export function appleMusicWebToken(env: Env, origin: string) {
+  const check = appleMusicToken.safeParse(env.APPLE_MUSIC_WEB_DEVELOPER_TOKEN);
+  if (!check.success || check.data === env.APPLE_MUSIC_DEVELOPER_TOKEN) return undefined;
+  const [header, payload] = check.data.split(".");
+  if (!header || !payload) return undefined;
+  const now = Math.floor(Date.now() / 1000);
+  const decode = (part: string) => JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))) as unknown;
+  // Apple verifies the signature. This check limits which server binding may be sent to the browser.
+  try {
+    const jwtHeader = z.object({ alg: z.literal("ES256") }).safeParse(decode(header));
+    const claims = z.object({
+      origin: z.tuple([z.literal(origin)]),
+      exp: z.number().int().gt(now),
+    }).safeParse(decode(payload));
+    if (jwtHeader.success && claims.success) return check.data;
+  } catch {
+    return undefined;
+  }
+}
+
+export function parsePlaylistImportEnv(env: Env) {
+  if (env.APP_ENV !== "local" && env.APP_ENV !== "preview") return null;
+  const owner = userId.safeParse(env.PLAYLIST_IMPORT_USER_ID);
+  if (!owner.success) return null;
+  const youtube = youtubeDataKey.safeParse(env.YOUTUBE_DATA_API_KEY);
+  const youtubeOAuth = env.ENABLE_PRIVATE_YOUTUBE_IMPORT === "true"
+    ? z.object({
+      YOUTUBE_OAUTH_CLIENT_ID: z.string().max(180).regex(/^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/),
+      YOUTUBE_OAUTH_CLIENT_SECRET: z.string().min(16).max(256).regex(/^[a-zA-Z0-9_-]+$/),
+    }).safeParse(env) : null;
+  const apple = appleMusicToken.safeParse(env.APPLE_MUSIC_DEVELOPER_TOKEN);
+  const spotify = z.string().regex(/^[a-f0-9]{32}$/i).safeParse(env.SPOTIFY_CLIENT_ID);
+  return {
+    owner: owner.data,
+    youtubeKey: youtube.success ? youtube.data : undefined,
+    youtubeOAuth: youtubeOAuth?.success ? { clientId: youtubeOAuth.data.YOUTUBE_OAUTH_CLIENT_ID, secret: youtubeOAuth.data.YOUTUBE_OAUTH_CLIENT_SECRET } : undefined,
+    appleToken: apple.success ? apple.data : undefined,
+    allowAppleLibrary: env.ENABLE_APPLE_MUSIC_LIBRARY_IMPORT === "true",
+    spotifyClientId: spotify.success ? spotify.data : undefined,
+  };
+}
+
+export function lyricLookupOwner(env: Env, provider: "lrclib" | "unison" = "lrclib") {
+  const enabled = provider === "unison" ? env.ENABLE_UNISON_LOOKUP : env.ENABLE_LRCLIB_LOOKUP;
+  if ((env.APP_ENV !== "local" && env.APP_ENV !== "preview") || enabled !== "true") return undefined;
+  const parsed = userId.safeParse(env.LYRIC_LOOKUP_USER_ID);
+  return parsed.success ? parsed.data : undefined;
 }

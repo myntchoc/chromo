@@ -1,0 +1,1009 @@
+import { expect, type Page, test } from "@playwright/test";
+import { demoAudio } from "../../src/visualizer/demo";
+import { ratio, type Rgb } from "../../src/visualizer/palette";
+import { tagWave } from "./fixtures/tagged-wave";
+
+test.beforeEach(async ({ context, baseURL }) => {
+  await context.route(/^https?:/, (route) => new URL(route.request().url()).origin === baseURL
+    ? route.continue() : route.abort());
+});
+
+test("page titles identify Studio routes and follow browser history", async ({ page }) => {
+  await page.goto("/");
+  await expect(page).toHaveTitle("Studio | Chromo");
+  await page.getByRole("link", { name: "Try demo" }).click();
+  await expect(page).toHaveTitle("Now playing | Chromo");
+  await page.getByRole("button", { name: "Album theme", exact: true }).click();
+  await expect(page).toHaveTitle("Album theme | Chromo");
+  await page.goBack();
+  await expect(page).toHaveTitle("Now playing | Chromo");
+
+  for (const [path, title] of [
+    ["/library", "Library"], ["/settings", "Settings"], ["/local-audio", "Local audio"],
+    ["/import", "Import playlist"], ["/import/summary", "Playlist import summary"], ["/account", "Account"],
+  ] as const) {
+    await page.goto(path);
+    await expect(page).toHaveTitle(`${title} | Chromo`);
+  }
+});
+
+test("keyboard users can bypass the shared navigation on Studio routes", async ({ page, browserName }) => {
+  // macOS WebKit uses Option-Tab to include links in the default keyboard order.
+  const nextItem = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+  for (const path of ["/", "/player?track=window-open", "/import", "/library", "/settings"]) {
+    await page.goto(path);
+    const originalUrl = page.url();
+    const skip = page.getByRole("link", { name: "Skip to main content" });
+    await page.keyboard.press(nextItem);
+    await expect(skip).toBeFocused();
+    await expect(skip).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#studio-content")).toBeFocused();
+    await expect(page).toHaveURL(originalUrl);
+    await page.keyboard.press(nextItem);
+    expect(await page.getByRole("main").evaluate((main) => main.contains(document.activeElement))).toBe(true);
+  }
+});
+
+test("player controls remain usable at twice the default text size", async ({ page }) => {
+  await page.goto("/player");
+  await page.locator("html").evaluate((root) => { root.style.fontSize = "200%"; });
+  const play = page.getByRole("button", { name: "Play", exact: true });
+  const fullscreen = page.getByRole("button", { name: "Enter fullscreen" });
+  const speed = page.getByRole("combobox", { name: "Speed" });
+  const timeline = page.getByRole("slider", { name: "Playback position" });
+
+  for (const control of [play, timeline, speed, fullscreen]) {
+    await control.scrollIntoViewIfNeeded();
+    await expect(control).toBeInViewport({ ratio: 0.99 });
+  }
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(await page.evaluate(() => innerWidth));
+  await speed.selectOption("1.5");
+  await expect(page.locator("audio")).toHaveJSProperty("playbackRate", 1.5);
+  await play.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+});
+
+test("keyboard focus survives a change from a long lyric to a short lyric", async ({ page }) => {
+  await page.goto("/player");
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  await page.getByRole("button", { name: "Import lyrics", exact: true }).click();
+  const longLine = "All through the storm the small lamp lights the way. ".repeat(5).trim();
+  await page.getByLabel("Import lyrics for this recording").setInputFiles({
+    name: "reading-window.lrc", mimeType: "text/plain",
+    buffer: Buffer.from(`[00:01.00]${longLine}\n[00:06.00]Morning comes`),
+  });
+  await expect(page.getByText("Imported and selected for this track.")).toBeVisible();
+  await page.getByRole("button", { name: "Back to lyrics" }).click();
+
+  const audio = page.locator("audio");
+  const seek = (seconds: number) => audio.evaluate((media, time) => {
+    if (media instanceof HTMLAudioElement) media.currentTime = time;
+  }, seconds);
+  await expect(page.getByRole("slider", { name: "Playback position" })).toBeEnabled();
+  await seek(2);
+  const reader = page.getByRole("region", { name: "Current lyric" });
+  await expect(reader).toHaveText(longLine);
+  await reader.focus();
+  await expect(reader).toBeFocused();
+
+  await seek(7);
+  await expect(page.locator(".lyric-active")).toHaveText("Morning comes");
+  await expect(reader).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(reader).toHaveCount(0);
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
+});
+
+test("imported TTML preserves word and line timing with implicit paragraph starts", async ({ page }) => {
+  await page.goto("/player");
+  expect(await page.evaluate(() => [...document.fonts].some((font) => font.family.includes("Noto Sans JP")))).toBe(false);
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  const sources = page.getByRole("dialog", { name: "Lyrics source" });
+  await sources.getByRole("button", { name: "Import lyrics", exact: true }).click();
+  const importer = page.getByRole("dialog", { name: "Import lyrics" });
+  await importer.getByLabel("Import lyrics for this recording").setInputFiles({
+    name: "word-spans.ttml", mimeType: "application/ttml+xml",
+    buffer: Buffer.from(`<tt xmlns="http://www.w3.org/ns/ttml" xmlns:m="http://www.w3.org/ns/ttml#metadata">
+      <body><div begin="2s"><p>“<span begin="1s" end="2s">Quiet</span>, <span begin="2s" end="3s">bay</span>!”
+      <span m:role="x-bg" dur="2s">Soft echo</span>
+      <span m:role="x-translation" xml:lang="ar">خليج هادئ</span></p></div>
+      <div begin="6s"><p dur="1s">Across the water</p></div>
+      <div><p m:role="x-translation" xml:lang="ja">静かな湾</p>
+      <p m:role="x-roman" xml:lang="ja-Latn">Shizuka na wan</p></div></body></tt>`),
+  });
+  await expect(importer.getByText("Imported and selected for this track.")).toBeVisible();
+  await importer.getByRole("button", { name: "Back to sources" }).click();
+  await expect(sources.getByRole("radio", { name: "Imported lyrics", exact: true })).toHaveAccessibleDescription(/Mixed timing/);
+  await sources.getByRole("button", { name: "Back to lyrics" }).click();
+  const seek = (seconds: number) => page.locator("audio").evaluate((audio, time) => {
+    if (!(audio instanceof HTMLAudioElement)) throw new Error("The audio player is missing");
+    audio.currentTime = time;
+  }, seconds);
+  const word = page.locator('.lyric-active [data-active="true"]');
+  await seek(4.2);
+  await expect(word).toHaveText("bay!”");
+  await expect(page.locator(".lyric-parallel")).toHaveCount(0);
+  await seek(3.2);
+  await expect(word).toHaveText("“Quiet,");
+  await expect(page.locator(".lyric-parallel")).toHaveText("Soft echo");
+  await seek(5.2);
+  await expect(page.locator(".lyric-active")).toHaveText("Porch Light");
+  await seek(6.4);
+  await expect(page.locator(".lyric-active")).toHaveText("Across the water");
+  await expect(word).toHaveCount(0);
+  await seek(7.2);
+  await expect(page.locator(".lyric-active")).toHaveText("Porch Light");
+  await expect(page.locator(".lyric-stage")).not.toHaveAttribute("data-lyric-font", "reading");
+  await page.getByText("Read lyrics", { exact: true }).click();
+  const arabic = page.locator('.demo-transcript p[lang="ar"]');
+  const japanese = page.locator('.demo-transcript p[lang="ja"]');
+  await expect(arabic).toContainText("خليج هادئ");
+  await expect(arabic).toHaveCSS("direction", "rtl");
+  await expect(arabic.locator("small")).toHaveCSS("text-align", "right");
+  await expect(japanese).toHaveText("Translation静かな湾");
+  await expect(page.locator('.demo-transcript p[lang="ja-Latn"]')).toHaveText("RomanizationShizuka na wan");
+  await expect.poll(() => page.evaluate(() => [...new Set([...document.fonts]
+    .filter((font) => font.status === "loaded" && /Noto Sans (Arabic|JP)/.test(font.family))
+    .map((font) => font.family.replaceAll('"', "")))].sort())).toEqual(["Noto Sans Arabic", "Noto Sans JP"]);
+});
+
+test("local lyrics without language tags load the Japanese font when they contain kana", async ({ page }) => {
+  await page.goto("/player");
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  await page.getByRole("button", { name: "Import lyrics", exact: true }).click();
+  const importer = page.getByRole("dialog", { name: "Import lyrics" });
+  await importer.getByLabel("Import lyrics for this recording").setInputFiles({
+    name: "local.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:01.00]月光\n[00:03.00]静かな夜"),
+  });
+  await expect(importer.getByText("Imported and selected for this track.")).toBeVisible();
+  await importer.getByRole("button", { name: "Back to lyrics" }).click();
+  const phrase = page.locator(".lyric-active");
+  const timeline = page.getByRole("slider", { name: "Playback position" });
+  const seek = (seconds: number) => page.locator("audio").evaluate((audio, time) => {
+    if (audio instanceof HTMLAudioElement) audio.currentTime = time;
+  }, seconds);
+  await expect(timeline).toBeEnabled();
+  await seek(1.5);
+  await expect(phrase).toHaveText("月光");
+  await expect(phrase).not.toHaveAttribute("lang", "ja");
+  await seek(3.5);
+  await expect(phrase).toHaveText("静かな夜");
+  await expect(phrase).toHaveAttribute("lang", "ja");
+  await expect(phrase).toHaveCSS("font-family", /Noto Sans JP/);
+  await expect.poll(() => page.evaluate(() => [...document.fonts].some((font) =>
+    font.family.includes("Noto Sans JP") && font.status === "loaded"))).toBe(true);
+  await page.getByText("Read lyrics", { exact: true }).click();
+  await expect(page.locator(".demo-transcript p").getByText("静かな夜", { exact: true })).toBeVisible();
+});
+
+test("demo playback follows the media clock and preserves per-track choices", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Afterimage Signal" })).toBeInViewport({ ratio: 1 });
+  await page.getByRole("link", { name: "Try demo" }).click();
+  await expect(page.getByRole("heading", { name: "Porch Light" })).toBeVisible();
+  const playMode = page.locator(".demo-stage-heading .demo-badge");
+  await expect(playMode).toHaveText("Word by word");
+  const audio = page.locator("audio");
+  const currentTime = () => audio.evaluate((media) => media instanceof HTMLAudioElement ? media.currentTime : NaN);
+  const timeline = page.getByRole("slider", { name: "Playback position" });
+  const play = page.getByRole("button", { name: "Play", exact: true });
+  await expect(play).toBeInViewport({ ratio: 1 });
+  await play.click();
+  await expect(page.locator('.lyric-active [data-active="true"]')).toBeVisible();
+  await expect.poll(currentTime).toBeGreaterThan(1);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(audio).toHaveJSProperty("paused", true);
+  await page.getByRole("combobox").selectOption("1.5");
+  await expect(audio).toHaveJSProperty("playbackRate", 1.5);
+  await timeline.press("End");
+  await expect.poll(currentTime).toBeCloseTo(16, 1);
+  await expect(timeline).toHaveAttribute("aria-valuetext", "0:16 of 0:16");
+  await expect(timeline).toBeEnabled();
+  await timeline.press("Home");
+  await expect.poll(currentTime).toBeCloseTo(0, 1);
+  await timeline.press("End");
+  await expect.poll(currentTime).toBeCloseTo(16, 1);
+  await play.click();
+  await expect.poll(currentTime).toBeLessThan(3);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await timeline.press("Home");
+  await expect.poll(currentTime).toBeCloseTo(0, 1);
+
+  const viewSources = page.getByRole("button", { name: "Lyrics source", exact: true });
+  const sources = page.getByRole("dialog", { name: "Lyrics source" });
+  const timing = page.getByRole("dialog", { name: "Timing offset" });
+  const timingTrigger = sources.getByRole("button", { name: "Timing offset", exact: true });
+  const lineEdition = sources.getByRole("radio", { name: "Chromo demo line edition" });
+  await viewSources.click();
+  await lineEdition.check();
+  await timingTrigger.click();
+  await expect(timing.getByRole("slider", { name: "Timing offset" })).toBeFocused();
+  await timing.getByRole("button", { name: "+100 ms", exact: true }).click();
+  await expect(timing.getByRole("slider", { name: "Timing offset" })).toHaveValue("100");
+  await timing.getByRole("button", { name: "Back to sources" }).click();
+  await expect(timingTrigger).toBeFocused();
+  await sources.getByRole("button", { name: "Back to lyrics" }).click();
+  await expect(playMode).toHaveText("Line synced");
+  await expect(viewSources).toBeFocused();
+
+  await page.getByRole("button", { name: "Album theme", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /theme inspector/i })).toBeVisible();
+  await page.getByRole("button", { name: "Afterimage", exact: true }).click();
+  await expect(page.getByText("Archivo Black", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Back to lyrics" }).click();
+  await expect(page.locator(".demo-sleeve")).toHaveAttribute("data-theme", "blue-hour");
+
+  await page.getByRole("button", { name: "Next demo track" }).click();
+  await expect(page.locator(".demo-sleeve")).toHaveAttribute("data-theme", "paper-sun");
+  await expect(playMode).toHaveText("Mixed timing");
+  await page.getByRole("button", { name: "Next demo track" }).click();
+  await expect(page.locator(".demo-sleeve")).toHaveAttribute("data-theme", "afterimage");
+  await page.getByRole("button", { name: "Next demo track" }).click();
+  await expect(page.getByRole("region", { name: "Untimed lyrics" })).toBeVisible();
+  await page.getByRole("button", { name: "Next demo track" }).click();
+  await expect(playMode).toHaveText("No lyrics");
+  await expect(page.locator(".lyric-stage").getByText("Horizon", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Next demo track" }).click();
+  await viewSources.click();
+  await expect(lineEdition).toBeChecked();
+  await expect(sources.getByRole("button", { name: "Back to lyrics" })).toBeInViewport();
+  await timingTrigger.click();
+  await expect(timing.getByRole("slider", { name: "Timing offset" })).toHaveValue("100");
+  await page.keyboard.press("Escape");
+  await expect(viewSources).toBeFocused();
+  const library = page.getByRole("link", { name: "Library", exact: true });
+  await library.click();
+  const porchRows = page.locator(".studio-playlist-row").filter({ has: page.getByRole("link", { name: /Porch Light/ }) });
+  await expect(porchRows.getByText(/^Line synced/)).toHaveCount(2);
+  await expect(porchRows.getByText("Pinned", { exact: true })).toHaveCount(2);
+
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("checkbox", { name: "Chromo demo line edition" }).uncheck();
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByRole("button", { name: "Save settings" })).toBeDisabled();
+  await library.click();
+  await expect(porchRows.getByText(/^Word by word/)).toHaveCount(2);
+  await expect(porchRows.getByText("Pinned source disabled", { exact: true })).toHaveCount(2);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await porchRows.first().getByRole("link").click();
+  await expect(playMode).toHaveText("Word by word");
+});
+
+test("the recording picker keeps the current recording or switches to an explicitly chosen demo", async ({ page }) => {
+  await page.goto("/player");
+  const audio = page.locator("audio");
+  const position = () => audio.evaluate((node) => node instanceof HTMLAudioElement ? node.currentTime : NaN);
+  await expect.poll(() => audio.evaluate((node) => node instanceof HTMLAudioElement ? node.readyState : 0)).toBeGreaterThan(0);
+  await audio.evaluate((node) => {
+    if (node instanceof HTMLAudioElement) node.currentTime = 6;
+  });
+  const opener = page.getByRole("button", { name: "Lyrics source", exact: true });
+  const sources = page.getByRole("dialog", { name: "Lyrics source", exact: true });
+  const openPicker = sources.getByRole("button", { name: "Choose another recording", exact: true });
+  const picker = page.getByRole("dialog", { name: "Choose recording", exact: true });
+  const keep = picker.getByRole("button", { name: "Keep this recording", exact: true });
+  await opener.click();
+  await openPicker.click();
+  await expect(keep).toBeFocused();
+  await expect(picker.getByText("Current recording · Porch Light · 0:16", { exact: true })).toBeVisible();
+  await picker.getByRole("button", { name: "Back to sources", exact: true }).click();
+  await expect(openPicker).toBeFocused();
+  await openPicker.click();
+  await keep.click();
+  await expect(opener).toBeFocused();
+  await expect.poll(position).toBeCloseTo(6, 1);
+
+  await opener.click();
+  await openPicker.click();
+  await picker.getByRole("button", { name: /Window Open/ }).click();
+  await expect(page.getByRole("heading", { name: "Window Open", exact: true })).toBeFocused();
+  await expect(page.locator(".demo-sleeve")).toHaveAttribute("data-theme", "paper-sun");
+  await expect.poll(position).toBe(0);
+  await expect(audio).toHaveJSProperty("paused", true);
+});
+
+test("theme preview, override and reset preserve the current recording and playback position", async ({ page }) => {
+  await page.goto("/player");
+  const audio = page.locator("audio");
+  const position = () => audio.evaluate((node) => node instanceof HTMLAudioElement ? node.currentTime : NaN);
+  await expect.poll(() => audio.evaluate((node) => node instanceof HTMLAudioElement ? node.readyState : 0)).toBeGreaterThan(0);
+  await audio.evaluate((node) => {
+    if (node instanceof HTMLAudioElement) node.currentTime = 6;
+  });
+  const albumTheme = page.getByRole("button", { name: "Album theme", exact: true });
+  await albumTheme.click();
+  const samples = page.getByRole("group", { name: "Preview an album theme" });
+  const preview = samples.getByRole("button", { name: "Paper Sun", exact: true });
+  await preview.click();
+  await expect(preview).toHaveAttribute("aria-pressed", "true");
+  const override = page.getByRole("button", { name: "Override theme", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Override album theme", exact: true });
+  await override.click();
+  await expect(dialog.getByText("Blue Hour is the current theme (automatic).")).toBeVisible();
+  const title = await dialog.getByRole("heading").boundingBox();
+  const help = await dialog.getByText("Choose a theme for this recording.", { exact: false }).boundingBox();
+  expect(title && help && title.y + title.height <= help.y).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(override).toBeFocused();
+  await override.click();
+  await dialog.getByRole("button", { name: "Use Afterimage", exact: true }).click();
+  await expect(override).toBeFocused();
+  await expect(samples.getByRole("button", { name: "Afterimage", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Back to lyrics", exact: true }).click();
+  const stage = page.locator(".demo-sleeve");
+  await expect(stage).toHaveAttribute("data-theme", "afterimage");
+  await expect(stage.locator('.demo-cover[data-cover="blue-hour"]')).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Porch Light", exact: true })).toBeVisible();
+  await expect.poll(position).toBeCloseTo(6, 1);
+  await expect(audio).toHaveJSProperty("paused", true);
+  await page.reload();
+  await expect(stage).toHaveAttribute("data-theme", "afterimage");
+  await albumTheme.click();
+  await override.click();
+  await dialog.getByRole("button", { name: "Use automatic theme", exact: true }).click();
+  await page.getByRole("button", { name: "Back to lyrics", exact: true }).click();
+  await expect(stage).toHaveAttribute("data-theme", "blue-hour");
+});
+
+test("keyboard source reordering keeps focus and persists the enabled order", async ({ page }) => {
+  await page.goto("/settings");
+  const sources = page.getByRole("list", { name: "Lyric sources in order" });
+  const names = sources.getByRole("checkbox");
+  const up = sources.getByRole("button", { name: "Move LRCLIB up" });
+  const down = sources.getByRole("button", { name: "Move LRCLIB down" });
+  await expect(names.nth(2)).toHaveAccessibleName("LRCLIB");
+  await down.focus();
+  await down.press("Space");
+  await expect(names.last()).toHaveAccessibleName("LRCLIB");
+  await expect(down).toBeFocused();
+  await expect(down).toBeDisabled();
+  await expect(page.getByText("LRCLIB moved to position 4 among enabled sources.")).toBeVisible();
+
+  await names.nth(2).uncheck();
+  await up.focus();
+  await up.press("Space");
+  await expect(names.nth(1)).toHaveAccessibleName("LRCLIB");
+  await expect(names.nth(2)).toHaveAccessibleName("Unison");
+  await expect(names.nth(2)).not.toBeChecked();
+  await expect(up).toBeFocused();
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByRole("button", { name: "Save settings" })).toBeDisabled();
+  await page.reload();
+  await expect(names.nth(1)).toHaveAccessibleName("LRCLIB");
+  await expect(names.nth(2)).toHaveAccessibleName("Unison");
+  await expect(names.nth(2)).not.toBeChecked();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth === innerWidth)).toBe(true);
+});
+
+test("a media stall keeps pause available and clears on resume or track change", async ({ page }) => {
+  await page.goto("/player");
+  const play = page.getByRole("button", { name: "Play", exact: true });
+  await expect(play).toBeEnabled();
+  const audio = page.locator("audio");
+  // The demo's local blob cannot reliably starve. Control its media events and clock at the browser boundary.
+  await audio.evaluate((element) => {
+    if (!(element instanceof HTMLAudioElement)) throw new Error("Expected an audio element");
+    let paused = true;
+    let time = 1.2;
+    Object.defineProperties(element, {
+      paused: { get: () => paused },
+      currentTime: { get: () => time, set: (seconds: number) => { time = seconds; } },
+    });
+    element.play = async () => {
+      paused = false;
+      element.dispatchEvent(new Event("play"));
+      element.dispatchEvent(new Event("waiting"));
+    };
+    element.pause = () => {
+      paused = true;
+      element.dispatchEvent(new Event("pause"));
+    };
+  });
+  const waiting = page.getByRole("status").filter({ hasText: "Buffering audio…" });
+  const pause = page.getByRole("button", { name: "Pause", exact: true });
+  const timeline = page.getByRole("slider", { name: "Playback position" });
+  const activeWord = page.locator('.lyric-active [data-active="true"]');
+
+  await play.click();
+  await expect(waiting).toBeInViewport();
+  await expect(pause).toBeEnabled();
+  await expect(timeline).toHaveValue("1.2");
+  await expect(activeWord).toHaveText("Leave");
+  await page.getByRole("button", { name: "Enter fullscreen" }).click();
+  const exit = page.getByRole("button", { name: "Exit fullscreen" });
+  await expect(exit).toBeVisible();
+  await expect(page.getByRole("link", { name: "Skip to main content" })).toHaveCount(0);
+  await expect(waiting).toBeVisible();
+  await expect(activeWord).toHaveText("Leave");
+  await exit.click();
+  await expect(timeline).toBeVisible();
+  await pause.click();
+  await expect(waiting).toHaveCount(0);
+  await expect(play).toBeEnabled();
+  await expect(timeline).toHaveValue("1.2");
+
+  await play.click();
+  await expect(waiting).toBeVisible();
+  await timeline.press("Home");
+  await expect(timeline).toHaveValue("0");
+  await expect(timeline).toHaveAttribute("aria-valuetext", "0:00 of 0:16");
+  await audio.dispatchEvent("playing");
+  await expect(waiting).toHaveCount(0);
+  await audio.evaluate((element) => { if (element instanceof HTMLAudioElement) element.currentTime = 4; });
+  await expect(timeline).toHaveValue("4");
+  await expect(activeWord).toHaveText("on");
+
+  await audio.dispatchEvent("waiting");
+  await expect(waiting).toBeVisible();
+  await page.getByRole("button", { name: "Next demo track" }).click();
+  await expect(page.getByRole("heading", { name: "Window Open" })).toBeVisible();
+  await expect(waiting).toHaveCount(0);
+  await expect(play).toBeEnabled();
+  await expect(timeline).toHaveValue("0");
+});
+
+test("returning to the tab restores lyric timing and media controls from the audio state", async ({ page }) => {
+  await page.goto("/player");
+  const play = page.getByRole("button", { name: "Play", exact: true });
+  const pause = page.getByRole("button", { name: "Pause", exact: true });
+  await expect(play).toBeEnabled();
+  const audio = page.locator("audio");
+  const timeline = page.getByRole("slider", { name: "Playback position" });
+  const activeWord = page.locator('.lyric-active [data-active="true"]');
+  const buffering = page.getByRole("status").filter({ hasText: "Buffering audio…" });
+  await audio.evaluate((element) => {
+    if (!(element instanceof HTMLAudioElement)) throw new Error("Expected an audio element");
+    Object.defineProperties(element, {
+      paused: { configurable: true, value: false },
+      currentTime: { configurable: true, value: 1.2 },
+      readyState: { configurable: true, value: HTMLMediaElement.HAVE_CURRENT_DATA },
+    });
+    element.dispatchEvent(new Event("waiting"));
+  });
+  await expect(buffering).toBeVisible();
+  await expect(activeWord).toHaveText("Leave");
+
+  const visible = (hidden: boolean) => page.evaluate((value) => {
+    Object.defineProperty(document, "hidden", { configurable: true, value });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  await visible(true);
+  await audio.evaluate((element) => {
+    Object.defineProperties(element, {
+      currentTime: { configurable: true, value: 4 },
+      readyState: { configurable: true, value: HTMLMediaElement.HAVE_FUTURE_DATA },
+    });
+  });
+  await visible(false);
+  await expect(buffering).toHaveCount(0);
+  await expect(pause).toBeEnabled();
+  await expect(timeline).toHaveValue("4");
+  await expect(activeWord).toHaveText("on");
+
+  await visible(true);
+  await audio.evaluate((element) => { Object.defineProperty(element, "paused", { configurable: true, value: true }); });
+  await visible(false);
+  await expect(play).toBeEnabled();
+  await expect(timeline).toHaveValue("4");
+});
+
+test("authored phrase ends leave lyric gaps unhighlighted after seeks", async ({ page }) => {
+  await page.goto("/player");
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  const sources = page.getByRole("dialog", { name: "Lyrics source" });
+  const importer = page.getByRole("dialog", { name: "Import lyrics" });
+  const importTrigger = sources.getByRole("button", { name: "Import lyrics", exact: true });
+  await importTrigger.click();
+  const file = importer.getByLabel("Import lyrics for this recording");
+  await expect(file).toBeFocused();
+  await expect(importer.getByText("For Porch Light", { exact: true })).toBeVisible();
+  await expect(file).toBeEnabled();
+  const lyrics = { kind: "timed", lines: [
+    { kind: "line", id: "first", text: "Rain taps on the steps", startMs: 1_000, endMs: 3_000 },
+    { kind: "line", id: "second", text: "The street goes quiet", startMs: 5_000, endMs: 6_000 },
+  ] };
+  await file.setInputFiles({ name: "timed.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(lyrics)) });
+  await expect(importer.getByText("Imported and selected for this track.")).toBeVisible();
+  await file.setInputFiles({ name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("{") });
+  await expect(importer.getByRole("status").filter({ hasText: /JSON/i })).toBeVisible();
+  await importer.getByRole("button", { name: "Back to sources" }).click();
+  await expect(importTrigger).toBeFocused();
+  await expect(sources.getByRole("radio", { name: "Imported lyrics", exact: true })).toBeChecked();
+  await sources.getByRole("button", { name: "Back to lyrics" }).click();
+
+  const seek = (seconds: number) => page.locator("audio").evaluate((audio, time) => {
+    if (!(audio instanceof HTMLAudioElement)) throw new Error("The audio player is missing");
+    audio.currentTime = time;
+  }, seconds);
+  const current = page.locator(".lyric-active");
+  const nearby = page.locator(".lyric-nearby");
+  await seek(2);
+  await expect(current).toHaveText("Rain taps on the steps");
+  await seek(3);
+  await expect(current).toHaveText("Porch Light");
+  await expect(nearby).toHaveText(["Rain taps on the steps", "The street goes quiet"]);
+  await seek(5);
+  await expect(current).toHaveText("The street goes quiet");
+  await seek(3.5);
+  await expect(current).toHaveText("Porch Light");
+  await expect(nearby).toHaveText(["Rain taps on the steps", "The street goes quiet"]);
+});
+
+test("a playlist export preserves duplicate positions and matches lyrics to the paired file", async ({ page }) => {
+  await page.goto("/import");
+  const link = page.getByRole("textbox", { name: "Playlist URL" });
+  await link.fill("missing-scheme");
+  await link.press("Enter");
+  await expect(link).toHaveAccessibleDescription("Enter a valid HTTPS playlist URL.");
+  await link.fill("https://open.spotify.com/track/fixture");
+  await link.press("Enter");
+  await expect(page.getByRole("heading", { name: "Check the playlist link" })).toBeVisible();
+  await expect(link).toBeFocused();
+  await expect(link).toHaveAttribute("aria-invalid", "true");
+  await expect(link).toHaveAccessibleDescription("Use a Spotify playlist link.");
+
+  await link.fill("https://open.spotify.com/playlist/1234567890123456789012");
+  await expect(link).toHaveAttribute("aria-invalid", "false");
+  await expect(link).toHaveAccessibleDescription("");
+  await link.press("Enter");
+  await expect(page.getByRole("heading", { name: "Playlist access required" })).toBeVisible();
+  await expect(link).toHaveAttribute("aria-invalid", "false");
+  await page.getByRole("button", { name: "Use export file" }).click();
+  const listed = { source: "spotify", id: "fixture-recording", title: "Morning fixture", durationMs: 16_000, availability: "listed",
+    isrc: "USAAA2400001" };
+  const playlist = { title: "Original browser fixture", entries: [
+    listed,
+    { source: "apple", id: "fixture-missing", title: "Unavailable recording", availability: "unavailable" },
+    listed,
+    { source: "spotify", id: "fixture-episode", title: "Podcast fixture", availability: "unsupported" },
+  ] };
+  await page.getByLabel("Chromo JSON playlist export").setInputFiles({
+    name: "original-playlist.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(playlist)),
+  });
+  await expect(page.getByRole("heading", { name: "Import complete" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: playlist.title, level: 2 })).toBeVisible();
+  await expect(page.getByText("4 entries from an export file")).toBeVisible();
+  await expect(page.getByText("2 tracks listed")).toBeVisible();
+  await expect(page.getByText("1 unavailable recording")).toBeVisible();
+  await expect(page.getByText("Track 2 stays in the playlist.")).toBeVisible();
+  await expect(page.getByText("1 duplicate kept in the original order")).toBeVisible();
+  await expect(page.getByText("1 unsupported entry kept in the playlist.")).toBeVisible();
+  await expect(page.getByText("2 entries need matching local audio.")).toBeVisible();
+  await page.getByRole("link", { name: "Open library" }).click();
+  await expect(page.getByRole("heading", { name: playlist.title })).toBeVisible();
+  await expect(page.getByText("4 entries, 1 unavailable, 1 unsupported")).toBeVisible();
+  await expect(page.getByRole("link", { name: /local audio for Unavailable recording/ })).toHaveCount(0);
+  const rows = page.locator(".studio-playlist-row");
+  await expect(rows.nth(1).getByText("Unavailable", { exact: true })).toBeVisible();
+  await expect(rows.nth(3).getByText("Unsupported media", { exact: true })).toBeVisible();
+  await expect(rows.nth(3).getByRole("link")).toHaveCount(0);
+  await expect(rows.nth(0).getByText("Needs matching audio")).toBeVisible();
+
+  const file = { name: "original-demo.wav", mimeType: "audio/wav", buffer: Buffer.from(await demoAudio(50).arrayBuffer()) };
+  for (const position of [1, 3]) {
+    await page.getByRole("link", { name: `Use local audio for Morning fixture, entry ${position}` }).click();
+    await page.getByLabel("Audio file", { exact: true }).setInputFiles(file);
+    await page.getByRole("checkbox", { name: /same recording/ }).check();
+    await page.getByRole("button", { name: "Open player" }).click();
+    await expect(page.getByRole("heading", { name: listed.title })).toBeVisible();
+    if (position === 1) {
+      await page.getByRole("button", { name: "Import lyrics", exact: true }).click();
+      const importer = page.getByRole("dialog", { name: "Import lyrics" });
+      const lyrics = importer.getByLabel("Import lyrics for this recording");
+      await expect(lyrics).toBeFocused();
+      await lyrics.setInputFiles({ name: "original-lyrics.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:00.00]Morning finds the window open") });
+      await expect(importer.getByText("Imported and selected for this track.")).toBeVisible();
+      await importer.getByRole("button", { name: "Back to lyrics" }).click();
+      await expect(page.locator(".lyric-active")).toHaveText("Morning finds the window open");
+      await page.getByRole("link", { name: "Library", exact: true }).click();
+      await expect(rows.nth(0).getByText("Line synced", { exact: true })).toBeVisible();
+      await expect(rows.nth(0).getByText("Pinned", { exact: true })).toBeVisible();
+      await expect(rows.nth(0).getByText("Needs matching audio")).toHaveCount(0);
+      await expect(rows.nth(2).getByText("Line synced", { exact: true })).toHaveCount(0);
+    }
+  }
+  await expect(page.getByText("No lyrics", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Previous playlist track" }).click();
+  await expect(page.locator(".lyric-active")).toHaveText("Morning finds the window open");
+  await page.getByRole("button", { name: "Next playlist track" }).click();
+  await expect(page.getByText("No lyrics", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  await page.getByRole("button", { name: "Choose another recording", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "Choose recording", exact: true });
+  await expect(picker.getByText(/Playlist entry 3/)).toBeVisible();
+  const playerChoices = picker.getByRole("list", { name: "Other playable recordings", exact: true });
+  await expect(playerChoices.getByRole("listitem")).toHaveCount(1);
+  await playerChoices.getByRole("button", { name: /Morning fixture.*Playlist entry 1/ }).click();
+  await expect(page.locator(".lyric-active")).toHaveText("Morning finds the window open");
+  await page.getByRole("button", { name: "Next playlist track" }).click();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await expect(rows.nth(0).getByText("Line synced", { exact: true })).toBeVisible();
+  await expect(rows.nth(2).getByText("No local lyrics", { exact: true })).toBeVisible();
+
+  await rows.nth(2).getByRole("link", { name: /Change local audio/ }).click();
+  await page.getByLabel("Audio file", { exact: true }).setInputFiles({
+    ...file, buffer: tagWave(file.buffer, ["TSRC", Buffer.from("\0USAAA2400002")]),
+  });
+  await page.getByRole("checkbox", { name: /same recording/ }).check();
+  await page.getByRole("button", { name: "Open player" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "The recording ISRC differs from the playlist entry." })).toBeVisible();
+  const tagged = tagWave(file.buffer,
+    ["TSRC", Buffer.from("\0us-aaa-24-00001")],
+    ["USLT", Buffer.from("\0eng\0[00:00.00]<00:00.00>Early <00:04.90>light<00:07.90>")],
+    ["TIT2", Buffer.from("\0Tag title must not replace the export")],
+    ["TALB", Buffer.from("\0Album supplied by this file")]);
+  await page.getByLabel("Audio file", { exact: true }).setInputFiles({ ...file, buffer: tagged });
+  await expect(page.getByLabel("Album", { exact: true })).toHaveValue("Album supplied by this file");
+  await expect(page.getByLabel("Recording title", { exact: true })).toHaveValue(listed.title);
+  await page.getByRole("checkbox", { name: /same recording/ }).check();
+  const code = page.getByLabel("ISRC (optional)", { exact: true });
+  await code.fill("USAAA2400002");
+  await page.getByRole("button", { name: "Open player" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "The recording ISRC differs from the playlist entry." })).toBeVisible();
+  await code.clear();
+  await page.getByRole("button", { name: "Open player" }).click();
+  await expect(page.locator('.lyric-active [data-active="true"]')).toHaveText("Early");
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  const sources = page.getByRole("dialog", { name: "Lyrics source" });
+  const embeddedLyrics = sources.getByRole("radio", { name: "Embedded lyrics", exact: true });
+  await embeddedLyrics.check();
+  await expect(embeddedLyrics).toHaveAccessibleDescription(/Read from the selected audio file/);
+  await sources.getByRole("button", { name: "Back to lyrics" }).click();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await expect(rows.nth(0).getByText("Line synced", { exact: true })).toBeVisible();
+  await expect(rows.nth(2).getByText("Word by word", { exact: true })).toBeVisible();
+  await expect(rows.nth(2).getByText("Pinned", { exact: true })).toBeVisible();
+});
+
+async function coverPng(page: Page, color: string) {
+  const data = await page.evaluate((fill) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 64;
+    const ink = canvas.getContext("2d");
+    if (!ink) throw new Error("Canvas is unavailable");
+    ink.fillStyle = fill;
+    ink.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL().slice("data:image/png;base64,".length);
+  }, color);
+  return Buffer.from(data, "base64");
+}
+
+async function openLocalAudioThenDisconnect(page: Page) {
+  const [worker] = await Promise.all([
+    page.waitForResponse((response) => response.ok() && /\/assets\/embedded-media\.worker-[^/]+\.js$/.test(response.url()), { timeout: 6000 }),
+    page.goto("/local-audio"),
+  ]);
+  expect(await worker.finished()).toBeNull();
+  await page.context().setOffline(true);
+}
+
+test("embedded ID3 syllables play as words after disconnecting before file selection", async ({ page }) => {
+  const header = Buffer.from([0, 0x65, 0x6e, 0x67, 2, 1, 0]);
+  const segments = [["Ear", 1000], ["ly", 1150], [" lantern\n", 1550], ["One long phrase", 5000]] as const;
+  const syllables = segments.flatMap(([text, timestamp]) => {
+    const time = Buffer.alloc(4);
+    time.writeUInt32BE(timestamp);
+    return [Buffer.from(`${text}\0`), time];
+  });
+  const audio = Buffer.from(await demoAudio(50).arrayBuffer());
+  await openLocalAudioThenDisconnect(page);
+  await page.getByLabel("Audio file", { exact: true }).setInputFiles({
+    name: "original-syllables.wav", mimeType: "audio/wav",
+    buffer: tagWave(audio, ["SYLT", Buffer.concat([header, ...syllables])]),
+  });
+  await page.getByLabel("Recording title", { exact: true }).fill("Embedded syllables fixture");
+  await page.getByRole("button", { name: "Open player" }).click();
+  await expect(page.locator(".demo-stage-heading .demo-badge")).toHaveText("Mixed timing");
+  const seek = (seconds: number) => page.locator("audio").evaluate((audio, time) => {
+    if (!(audio instanceof HTMLAudioElement)) throw new Error("The audio player is missing");
+    audio.currentTime = time;
+  }, seconds);
+  const activeWord = page.locator('.lyric-active [data-active="true"]');
+  await seek(1.3);
+  await expect(activeWord).toHaveText("Early");
+  await seek(1.8);
+  await expect(activeWord).toHaveText("lantern");
+  await seek(5.2);
+  await expect(page.locator(".lyric-active")).toHaveText("One long phrase");
+  await expect(activeWord).toHaveCount(0);
+  await seek(1.8);
+  await expect(activeWord).toHaveText("lantern");
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  await page.getByText("Source details", { exact: true }).click();
+  await expect(page.getByText("Each highlighted word starts at its first tagged syllable.")).toBeVisible();
+});
+
+test("local file tags fill recording fields while preserving listener edits offline", async ({ page }) => {
+  await openLocalAudioThenDisconnect(page);
+  const audio = Buffer.from(await demoAudio(50).arrayBuffer());
+  const title = page.getByLabel("Recording title", { exact: true });
+  const artist = page.getByLabel("Artist", { exact: true });
+  const album = page.getByLabel("Album", { exact: true });
+  const choose = (label: string) => page.getByLabel("Audio file", { exact: true }).setInputFiles({
+    name: `${label}.wav`, mimeType: "audio/wav", buffer: tagWave(audio,
+      ["TIT2", Buffer.from(`\0${label} recording`)],
+      ["TPE1", Buffer.from(`\0${label} artist`)],
+      ["TALB", Buffer.from(`\0${label} album`)]),
+  });
+
+  await choose("First");
+  await expect(title).toHaveValue("First recording");
+  await expect(artist).toHaveValue("First artist");
+  await expect(album).toHaveValue("First album");
+  await artist.fill("Listener artist");
+  await album.clear();
+  await choose("Next");
+  await expect(title).toHaveValue("Next recording");
+  await expect(artist).toHaveValue("Listener artist");
+  await expect(album).toHaveValue("");
+  await page.getByRole("button", { name: "Open player" }).click();
+  await expect(page.getByRole("heading", { name: "Next recording" })).toBeVisible();
+  await expect(page.locator(".demo-now-playing").getByText("Listener artist", { exact: true })).toBeVisible();
+});
+
+test("Library reopens local recordings with their own lyrics and timing offset", async ({ page }) => {
+  const first = "First local recording";
+  const second = "Second local recording";
+  const audio = { name: "original-demo.wav", mimeType: "audio/wav", buffer: Buffer.from(await demoAudio(50).arrayBuffer()) };
+  const openRecording = async (title: string) => {
+    await page.getByLabel("Audio file", { exact: true }).setInputFiles(audio);
+    await page.getByLabel("Recording title", { exact: true }).fill(title);
+    await page.getByRole("button", { name: "Open player" }).click();
+    await expect(page.getByRole("heading", { name: title })).toBeFocused();
+  };
+  await page.goto("/local-audio");
+  await openRecording(first);
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  const sources = page.getByRole("dialog", { name: "Lyrics source" });
+  const importer = page.getByRole("dialog", { name: "Import lyrics" });
+  const timing = page.getByRole("dialog", { name: "Timing offset" });
+  await sources.getByRole("button", { name: "Import lyrics", exact: true }).click();
+  const lyricFile = importer.getByLabel("Import lyrics for this recording");
+  await expect(lyricFile).toBeEnabled();
+  await lyricFile.setInputFiles({ name: "first-local.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:00.00]A verse for the first recording") });
+  await expect(importer.getByText("Imported and selected for this track.")).toBeVisible();
+  await importer.getByRole("button", { name: "Back to sources" }).click();
+  const imported = sources.getByRole("radio", { name: "Imported lyrics", exact: true });
+  await expect(imported).toBeChecked();
+  await sources.getByRole("button", { name: "Timing offset", exact: true }).click();
+  await timing.getByRole("button", { name: "+100 ms", exact: true }).click();
+  await timing.getByRole("button", { name: "Back to lyrics" }).click();
+
+  const library = page.getByRole("link", { name: "Library", exact: true });
+  await library.click();
+  const recordings = page.getByRole("region", { name: "Local recordings", exact: true });
+  const firstRow = recordings.getByRole("listitem").filter({ hasText: first });
+  await expect(firstRow.getByText("Pinned", { exact: true })).toBeVisible();
+  await recordings.getByRole("link", { name: "Add local audio" }).click();
+  await openRecording(second);
+  await expect(page.locator(".demo-stage-heading .demo-badge")).toHaveText("No lyrics");
+
+  const picker = page.getByRole("dialog", { name: "Choose recording" });
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  await sources.getByRole("button", { name: "Choose another recording" }).click();
+  await expect(picker.getByRole("button", { name: /First local recording.*original-demo\.wav/ })).toBeVisible();
+  await picker.getByRole("button", { name: /First local recording/ }).click();
+  await expect(page.locator(".lyric-active")).toHaveText("A verse for the first recording");
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  await expect(imported).toBeChecked();
+  await sources.getByRole("button", { name: "Timing offset", exact: true }).click();
+  await expect(timing.getByRole("slider", { name: "Timing offset" })).toHaveValue("100");
+  await timing.getByRole("button", { name: "Back to sources" }).click();
+  await sources.getByRole("button", { name: "Choose another recording" }).click();
+  await picker.getByRole("button", { name: "Open library", exact: true }).click();
+  await expect(recordings.getByRole("listitem")).toHaveCount(2);
+  await expect(recordings.getByRole("listitem").filter({ hasText: second }).getByText("No local lyrics")).toBeVisible();
+  await firstRow.getByRole("button", { name: `Remove ${first} from this tab` }).click();
+  await expect(page.getByRole("heading", { name: "Blue Hour Selects" })).toBeFocused();
+  await expect(firstRow).toHaveCount(0);
+  await expect(recordings.getByRole("link", { name: second })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Recording unavailable" })).toBeVisible();
+});
+
+test("local audio and separate lyrics work when the tag reader cannot load", async ({ page }) => {
+  await page.route(/\/assets\/embedded-media\.worker-[^/]+\.js$/, (route) => route.abort());
+  await page.goto("/local-audio");
+  await page.getByLabel("Audio file", { exact: true }).setInputFiles({
+    name: "original-demo.wav", mimeType: "audio/wav", buffer: Buffer.from(await demoAudio(50).arrayBuffer()),
+  });
+  await page.getByLabel("Recording title", { exact: true }).fill("Manual recording");
+  await page.getByRole("button", { name: "Open player" }).click();
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  const sources = page.getByRole("dialog", { name: "Lyrics source" });
+  const importer = page.getByRole("dialog", { name: "Import lyrics" });
+  await sources.getByRole("button", { name: "Import lyrics", exact: true }).click();
+  const lyricsFile = importer.getByLabel("Import lyrics for this recording");
+  await expect(lyricsFile).toBeEnabled();
+  await lyricsFile.setInputFiles({
+    name: "original-lyrics.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:00.00]Read the local verse"),
+  });
+  await expect(importer.getByText("Imported and selected for this track.")).toBeVisible();
+  await importer.getByRole("button", { name: "Back to sources" }).click();
+  await expect(sources.getByRole("radio", { name: "Imported lyrics", exact: true })).toBeChecked();
+  await sources.getByRole("button", { name: "Back to lyrics", exact: true }).click();
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(page.locator(".lyric-active")).toHaveText("Read the local verse");
+  await expect.poll(() => page.locator("audio").evaluate((audio) => audio instanceof HTMLAudioElement && audio.currentTime)).toBeGreaterThan(0.5);
+});
+
+test("a single click opens local audio even as metadata reading finishes", async ({ page }) => {
+  await page.addInitScript(() => {
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      override postMessage(message: unknown) {
+        window.addEventListener("chromo-release-metadata", () => super.postMessage(message), { once: true });
+      }
+    };
+  });
+  await page.goto("/local-audio");
+  await page.getByLabel("Audio file", { exact: true }).setInputFiles({
+    name: "original.wav", mimeType: "audio/wav", buffer: Buffer.from(await demoAudio(50).arrayBuffer()),
+  });
+  const metadata = page.getByText("Reading recording details…", { exact: true });
+  await expect(metadata).toBeVisible();
+  await page.getByLabel("Recording title", { exact: true }).fill("Metadata fixture");
+  const submit = page.getByRole("button", { name: "Open player" });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  const target = await submit.boundingBox();
+  if (!target) throw new Error("Open player must be visible");
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2);
+  await page.mouse.down();
+  await page.evaluate(() => window.dispatchEvent(new Event("chromo-release-metadata")));
+  await expect(metadata).toHaveCount(0);
+  await page.mouse.up();
+  await expect(page.getByRole("heading", { name: "Metadata fixture" })).toBeVisible();
+});
+
+test("an embedded cover themes local audio and a separate cover takes priority", async ({ page }) => {
+  await page.goto("/local-audio");
+  const original = Buffer.from(await demoAudio(50).arrayBuffer());
+  const embedded = await coverPng(page, "#f5ddaf");
+  const override = await coverPng(page, "#bc00f4");
+  const play = page.getByRole("button", { name: "Play", exact: true });
+  const sleeve = page.locator(".demo-sleeve");
+  for (const [image, cover, expected] of [
+    [embedded, undefined, "paper-sun"], [embedded, override, "afterimage"], [Buffer.from("Undecodable image"), undefined, "blue-hour"],
+  ] as const) {
+    await page.goto("/local-audio");
+    await page.getByLabel("Audio file", { exact: true }).setInputFiles({
+      name: "original-with-cover.wav", mimeType: "audio/wav",
+      buffer: tagWave(original, ["APIC", Buffer.concat([Buffer.from("\0image/png\0\x03\0", "latin1"), image])]),
+    });
+    await page.getByLabel("Recording title", { exact: true }).fill("Embedded cover fixture");
+    if (cover) {
+      await page.getByLabel("Album artwork (optional)", { exact: true }).setInputFiles({
+        name: "original-override.png", mimeType: "image/png", buffer: cover,
+      });
+    }
+    await page.getByRole("button", { name: "Open player" }).click();
+    await play.click();
+    await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+    await expect(sleeve).toHaveAttribute("data-theme", expected);
+    if (expected !== "blue-hour") await expect(sleeve.locator(".demo-now-playing .demo-cover img")).toBeVisible();
+    await expect.poll(() => page.locator("audio").evaluate((audio) => audio instanceof HTMLAudioElement && audio.currentTime)).toBeGreaterThan(0.5);
+    if (expected !== "afterimage") {
+      await page.getByRole("button", { name: "Album theme", exact: true }).click();
+      await expect(page.getByText(expected === "paper-sun" ? /cover embedded in this audio file/ : /uses the default palette/)).toBeVisible();
+    }
+  }
+});
+
+test("local artwork changes the album theme and keeps the title readable", async ({ page }) => {
+  const file = { name: "original-demo.wav", mimeType: "audio/wav", buffer: Buffer.from(await demoAudio(50).arrayBuffer()) };
+  const colors = new Set<string>();
+  const covers = [["#1b2b50", "blue-hour"], ["#f5ddaf", "paper-sun"], ["#bc00f4", "afterimage"]] as const;
+  for (const [color, theme] of covers) {
+    await page.goto("/local-audio");
+    await page.getByLabel("Audio file", { exact: true }).setInputFiles(file);
+    await page.getByLabel("Recording title", { exact: true }).fill("Cover fixture");
+    await page.getByLabel("Album artwork (optional)", { exact: true }).setInputFiles({
+      name: "original-cover.png", mimeType: "image/png", buffer: await coverPng(page, color),
+    });
+    await page.getByRole("button", { name: "Open player" }).click();
+    const sleeve = page.locator(".demo-sleeve");
+    await expect(sleeve.locator(".demo-now-playing .demo-cover img")).toBeVisible();
+    await expect(sleeve).toHaveAttribute("data-theme", theme);
+    const { surface, ink } = await sleeve.evaluate((stage) => {
+      const title = stage.querySelector(".lyric-active");
+      if (!title) throw new Error("Stage title is missing");
+      return { surface: getComputedStyle(stage).backgroundColor, ink: getComputedStyle(title).color };
+    });
+    const rgb = (value: string): Rgb => {
+      const [red, green, blue] = value.match(/\d+/g)?.map(Number) ?? [];
+      if (red === undefined || green === undefined || blue === undefined) throw new Error(`Invalid color ${value}`);
+      return [red, green, blue];
+    };
+    expect(ratio(rgb(ink), rgb(surface)), theme).toBeGreaterThanOrEqual(4.5);
+    colors.add(surface);
+  }
+  expect(colors.size).toBe(3);
+});
+
+test("the cover reader uses a confident lettering style and retains the palette for uncertain lettering", async ({ page }) => {
+  const examples = [
+    { face: "bold 66px Georgia, serif", lettering: "FIELD NOTES", height: 1024, baseline: 160,
+      result: "The cover lettering suggests a serif style. Using Instrument Serif.", style: "normal" },
+    { face: "66px Arial, sans-serif", lettering: "STILL WATER", height: 512, baseline: 292,
+      result: "The cover lettering suggests a sans serif style. Using DM Sans.", style: "normal" },
+    { face: "66px Courier New, monospace", lettering: "FIELD NOTES", height: 512, baseline: 292,
+      result: "No close font match. Using Instrument Serif Italic based on the artwork.", style: "italic" },
+  ];
+  const audio = Buffer.from(await demoAudio(50).arrayBuffer());
+  for (const { face, lettering, height, baseline, result, style } of examples) {
+    await page.goto("/local-audio");
+    const cover = await page.evaluate(({ face, lettering, height, baseline }) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 512;
+      canvas.height = height;
+      const ink = canvas.getContext("2d");
+      if (!ink) throw new Error("Canvas is unavailable");
+      ink.fillStyle = "#1b2b50";
+      ink.fillRect(0, 0, canvas.width, canvas.height);
+      ink.fillStyle = "#fff";
+      ink.font = face;
+      ink.textAlign = "center";
+      ink.fillText(lettering, canvas.width / 2, baseline);
+      return canvas.toDataURL().slice("data:image/png;base64,".length);
+    }, { face, lettering, height, baseline });
+    await page.getByLabel("Audio file", { exact: true }).setInputFiles({ name: "original-demo.wav", mimeType: "audio/wav", buffer: audio });
+    await page.getByLabel("Recording title", { exact: true }).fill("A different title");
+    await page.getByLabel("Album artwork (optional)", { exact: true }).setInputFiles({
+      name: "original-cover.png", mimeType: "image/png", buffer: Buffer.from(cover, "base64"),
+    });
+    await page.getByRole("button", { name: "Open player" }).click();
+    const stage = page.locator(".demo-sleeve");
+    await expect(stage).toHaveAttribute("data-theme", "blue-hour");
+    await expect(stage.locator(".demo-now-playing .demo-cover img")).toBeVisible();
+    const palette = await stage.evaluate((element) => getComputedStyle(element).backgroundColor);
+    await page.getByRole("button", { name: "Album theme", exact: true }).click();
+    await expect(page.getByText(/palette comes from your artwork/)).toBeVisible();
+    await page.getByRole("button", { name: "Read cover lettering" }).click();
+    await expect(page.getByText(`Read “${lettering}” on the cover.`)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(result)).toBeVisible();
+    await page.getByRole("button", { name: "Back to lyrics", exact: true }).filter({ visible: true }).click();
+    await expect.poll(() => stage.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(palette);
+    await expect.poll(() => stage.evaluate((element) => getComputedStyle(element).getPropertyValue("--display-style"))).toBe(style);
+  }
+});
+
+test("local cover and palette stay usable while cover lettering is unavailable", async ({ page }) => {
+  const matcher = /\/assets\/cover-lettering-[^/]+\.js$/;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(matcher, async (route) => {
+    await held;
+    await route.abort();
+  });
+
+  await page.goto("/local-audio");
+  await page.getByLabel("Audio file", { exact: true }).setInputFiles({
+    name: "original-demo.wav", mimeType: "audio/wav", buffer: Buffer.from(await demoAudio(50).arrayBuffer()),
+  });
+  await page.getByLabel("Recording title", { exact: true }).fill("Cover fixture");
+  await page.getByLabel("Album artwork (optional)", { exact: true }).setInputFiles({
+    name: "original-cover.png", mimeType: "image/png", buffer: await coverPng(page, "#f5ddaf"),
+  });
+  const matching = page.waitForRequest(matcher);
+  try {
+    await page.getByRole("button", { name: "Open player" }).click();
+    await matching;
+    const sleeve = page.locator(".demo-sleeve");
+    await expect(sleeve.locator(".demo-now-playing .demo-cover img")).toBeVisible();
+    await expect(sleeve).toHaveAttribute("data-theme", "paper-sun");
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await expect.poll(() => page.locator("audio").evaluate((audio) => audio instanceof HTMLAudioElement && audio.currentTime)).toBeGreaterThan(0.5);
+
+    const failed = page.waitForEvent("requestfailed", (request) => matcher.test(request.url()));
+    release();
+    await failed;
+    await expect(sleeve).toHaveAttribute("data-theme", "paper-sun");
+    await page.getByRole("button", { name: "Album theme", exact: true }).click();
+    await expect(page.getByText(/palette comes from your artwork/)).toBeVisible();
+  } finally {
+    release();
+  }
+});

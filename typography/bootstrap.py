@@ -47,8 +47,11 @@ if __name__ == "__main__":
     output = arguments.output.resolve()
     entries = json.loads(Path(__file__).with_name("google-fonts.json").read_text())
     subsets = json.loads(Path(__file__).with_name("cldr-subsets.json").read_text())
+    adjacent_ranges = ((0x20, 0x7F), (0x2000, 0x2070), (0x3000, 0x3040), (0xFF00, 0xFFEF))
+    adjacent = "".join(chr(code) for start, stop in adjacent_ranges for code in range(start, stop))
     for entry in entries:
         if entry["id"] in subsets:
-            entry["subset"] = subsets[entry["id"]]
+            selection = subsets[entry["id"]]
+            entry["subset"] = {**selection, "characters": selection["characters"] + adjacent}
         fetch_locked(entry, output)
     write_atomic(output / "manifest.json", canonical(entries))

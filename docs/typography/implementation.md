@@ -195,20 +195,23 @@ connected-ink thresholds still need a separate, more varied calibration set.
 The catalog can now publish an optional web subset of an explicitly approved
 OFL face. The subset preserves OpenType layout features, variable weight, license
 and copyright metadata, and uses a distinct family name. The browser selects the
-subset only when its character map covers the required text. An uncovered
+subset only when its character map covers the required text supported by the
+parent. The Chinese subsets include common Latin and CJK punctuation. An uncovered
 character, variation selector or failed subset load uses the full face. This
 adds no database migration.
 
 | Reading face | Full WOFF2 | Common-character WOFF2 | Reduction |
 | --- | ---: | ---: | ---: |
-| Simplified Chinese | 7,781,144 bytes | 591,020 bytes | 92.4% |
-| Traditional Chinese | 5,424,168 bytes | 649,200 bytes | 88.0% |
+| Simplified Chinese | 7,781,144 bytes | 669,108 bytes | 91.4% |
+| Traditional Chinese | 5,424,168 bytes | 725,456 bytes | 86.6% |
 
-The [Chromium verification script](../../scripts/typography-subsets.ts) checks
-six cases against the actual player and the catalog in isolated PostgreSQL.
+The [browser verification script](../../scripts/typography-subsets.ts) checks
+the actual player and catalog in isolated PostgreSQL. Seven cases passed each
+in mobile Chromium and WebKit.
 For each locale it confirms the smaller transfer on covered lyrics, the full
 transfer for a glyph outside the subset, and the full transfer after a
-simulated subset outage. Chromium's font inspection confirmed all glyphs in
-the six phrases came from the selected downloadable face. The percentages
+simulated subset outage. A separate case delays font metadata and stalls the
+subset to cover the full-font retry deadline. Chromium also checks that all
+glyphs in the mixed-script phrases come from the selected downloadable face. The percentages
 apply to these published renditions. Corpus-wide hit rate, Korean payloads and
 production font delivery remain unmeasured.

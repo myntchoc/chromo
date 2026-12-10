@@ -282,15 +282,17 @@ const additionalScriptFonts = {
 type ScriptFont = keyof typeof additionalScriptFonts;
 
 export function useCatalogReadingFonts(samples: readonly { text: string; language?: string }[]) {
-  const [loaded, setLoaded] = useState<{ id: ScriptFont; name: string }[]>([]);
+  const [current, setLoaded] = useState<{ samples: typeof samples; fonts: { id: ScriptFont; name: string }[] }>();
   useEffect(() => {
-    const needed = new Map<ScriptFont, Set<string>>();
+    const needed = new Map<ScriptFont, { script: Set<string>; adjacent: Set<string> }>();
     const add = (id: ScriptFont, text: string) => {
       const pattern = additionalScriptFonts[id];
       if (!pattern.test(text)) return;
-      const requested = needed.get(id) ?? new Set<string>();
-      for (const char of text) if (pattern.test(char)) requested.add(char);
-      for (const selector of text.match(/\p{Variation_Selector}/gu) ?? []) requested.add(selector);
+      const requested = needed.get(id) ?? { script: new Set<string>(), adjacent: new Set<string>() };
+      for (const char of text) {
+        if (pattern.test(char)) requested.script.add(char);
+        else if (id === "notosanssc.regular" || id === "notosanstc.regular") requested.adjacent.add(char);
+      }
       needed.set(id, requested);
     };
     for (const { text, language } of samples) {
@@ -302,28 +304,29 @@ export function useCatalogReadingFonts(samples: readonly { text: string; languag
       if (/^zh(?:-(?:hans|cn|sg))?$/i.test(language ?? "")) add("notosanssc.regular", text);
     }
     if (!needed.size) {
-      setLoaded([]);
+      setLoaded(undefined);
       return;
     }
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(9_000)]);
     const releases: (() => void)[] = [];
-    void Promise.all(Array.from(needed, async ([id, glyphs]) => {
+    void Promise.all(Array.from(needed, async ([id, { script, adjacent }]) => {
       try {
         const asset = fontPayload.parse(await typographyJson(`font?id=${id}`, signal)).font;
-        const text = Array.from(glyphs).join("");
-        if (signal.aborted || !fontCovers(asset, text)) return;
-        const face = await loadPreferredFont(asset, preferredFontHash(asset, text), releases, signal);
+        if (signal.aborted || !fontCovers(asset, Array.from(script).join(""))) return;
+        const covered = [...script, ...Array.from(adjacent).filter((char) => fontCovers(asset, char))].join("");
+        const face = await loadPreferredFont(asset, preferredFontHash(asset, covered), releases, controller.signal);
         return { id, name: face.family };
       } catch { return; }
     })).then((results) => {
-      if (!controller.signal.aborted) setLoaded(results.filter((result) => result !== undefined));
+      if (!controller.signal.aborted) setLoaded({ samples, fonts: results.filter((result) => result !== undefined) });
     });
     return () => {
       controller.abort();
       for (const release of releases) release();
     };
   }, [samples]);
+  const loaded = current?.samples === samples ? current.fonts : [];
   const readingStyle: Record<`--${string}`, string> = {};
   const general = loaded.filter(({ id }) => id !== "notosanssc.regular" && id !== "notosanstc.regular")
     .map(({ name }) => `"${name}"`);

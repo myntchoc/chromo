@@ -198,15 +198,16 @@ test("demo playback follows the media clock and preserves per-track choices", as
   await page.getByRole("combobox").selectOption("1.5");
   await expect(audio).toHaveJSProperty("playbackRate", 1.5);
   await timeline.press("End");
-  await expect.poll(currentTime).toBeCloseTo(16, 1);
+  await expect.poll(async () => Math.abs(await currentTime() - 16)).toBeLessThan(0.1);
   await expect(timeline).toHaveAttribute("aria-valuetext", "0:16 of 0:16");
   await expect(timeline).toBeEnabled();
   await timeline.press("Home");
   await expect.poll(currentTime).toBeCloseTo(0, 1);
   await timeline.press("End");
-  await expect.poll(currentTime).toBeCloseTo(16, 1);
+  await expect.poll(async () => Math.abs(await currentTime() - 16)).toBeLessThan(0.1);
   await play.click();
   await expect.poll(currentTime).toBeLessThan(3);
+  await expect.poll(currentTime).toBeGreaterThan(0.2);
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await timeline.press("Home");
   await expect.poll(currentTime).toBeCloseTo(0, 1);

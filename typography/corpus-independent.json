@@ -1,9 +1,10 @@
 {
+  "version": 1,
   "cases": [
     {
       "id": "all-one",
       "group": "ben-wendel",
-      "split": "held-out",
+      "split": "development",
       "title": "All One",
       "artist": "Ben Wendel",
       "languages": "eng",
@@ -63,7 +64,7 @@
     {
       "id": "aped-flair",
       "group": "black-market-karma",
-      "split": "held-out",
+      "split": "development",
       "title": "Aped Flair & Hijacked Ideas",
       "artist": "Black Market Karma",
       "languages": "eng",
@@ -127,6 +128,40 @@
       ]
     },
     {
+      "id": "belgrave",
+      "group": "belgrave",
+      "split": "held-out",
+      "title": "Belgrave",
+      "artist": "Belgrave",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "artwork": {
+        "file": "belgrave.jpg",
+        "sha256": "33e81fc246af66edbea6a464722235a2e6cce1fb669afc5d9b536b37a2224977",
+        "bytes": 10106244,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/d/d4/Front_Final.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "creator": "Belgrave",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Front_Final.jpg&oldid=893873966",
+        "permission": "VRT"
+      },
+      "printedTitle": "belgrave",
+      "titleBounds": [
+        [
+          0.557,
+          0.11,
+          0.935,
+          0.235
+        ]
+      ],
+      "characteristics": [
+        "self-titled",
+        "handwritten appearance"
+      ]
+    },
+    {
       "id": "binta",
       "group": "siselabonga",
       "split": "calibration",
@@ -162,9 +197,111 @@
       ]
     },
     {
+      "id": "blu-escape",
+      "group": "hank-hehmsoth",
+      "split": "held-out",
+      "title": "Blu-Escape",
+      "artist": "Hank Hehmsoth",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "artwork": {
+        "file": "blu-escape.webp",
+        "sha256": "e43cbe1ddad63018bec5a03f4c7833bdce7ec0992207712d649815144dd7b259",
+        "bytes": 267780,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/1/10/Blu-Escape-Album-Cover-Hank-Hehmsoth-2024.webp",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-4.0",
+        "creator": "Time Space Fabrics",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Blu-Escape-Album-Cover-Hank-Hehmsoth-2024.webp&oldid=1289398053",
+        "permission": "VRT"
+      },
+      "printedTitle": "BLU-ESCAPE",
+      "titleBounds": [
+        [
+          0.27,
+          0.78,
+          0.99,
+          0.846
+        ]
+      ],
+      "characteristics": [
+        "extended display",
+        "illustration"
+      ]
+    },
+    {
+      "id": "bogha",
+      "group": "reghed",
+      "split": "held-out",
+      "title": "Bogha",
+      "artist": "Chris Dawson, Ciara Brennan and Dimitri Boekhoorn",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "artwork": {
+        "file": "bogha.jpg",
+        "sha256": "9c2ee4d23ca7e0f989957623744ec38eacee676e2b9adf876ca9574fc35c598c",
+        "bytes": 178037,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/f/fd/Bogha_-_Chris_Dawson_Ciara_Brennan_Dimitri_Boekhoorn.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-4.0",
+        "creator": "Reghed Records",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Bogha_-_Chris_Dawson_Ciara_Brennan_Dimitri_Boekhoorn.jpg&oldid=1091004384",
+        "permission": "creator"
+      },
+      "printedTitle": "Bogha",
+      "titleBounds": [
+        [
+          0.686,
+          0.446,
+          0.915,
+          0.527
+        ]
+      ],
+      "characteristics": [
+        "decorative title",
+        "photographic artwork"
+      ]
+    },
+    {
+      "id": "debut",
+      "group": "gary-griffiths",
+      "split": "held-out",
+      "title": "Début",
+      "artist": "Gary Griffiths",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "artwork": {
+        "file": "debut.jpg",
+        "sha256": "3ef5f210e169e06619a9bd45fcb2caa4fc212293a888b4f29cc36826a1ebd2e0",
+        "bytes": 101479,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/0/06/D%C3%A9but%2C_album_cover.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "creator": "Sain (Records) Ltd",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:D%C3%A9but%2C_album_cover.jpg&oldid=1182849620",
+        "permission": "VRT"
+      },
+      "printedTitle": "Début",
+      "titleBounds": [
+        [
+          0.02,
+          0.605,
+          0.451,
+          0.778
+        ]
+      ],
+      "characteristics": [
+        "script lettering",
+        "low-resolution artwork"
+      ]
+    },
+    {
       "id": "frame",
       "group": "ben-wendel",
-      "split": "held-out",
+      "split": "development",
       "title": "Frame",
       "artist": "Ben Wendel",
       "languages": "eng",
@@ -198,7 +335,7 @@
     {
       "id": "friends-in-noise",
       "group": "black-market-karma",
-      "split": "held-out",
+      "split": "development",
       "title": "Friends In Noise",
       "artist": "Black Market Karma",
       "languages": "eng",
@@ -243,9 +380,50 @@
       ]
     },
     {
+      "id": "jazz-sabbath",
+      "group": "jazz-sabbath",
+      "split": "held-out",
+      "title": "Jazz Sabbath",
+      "artist": "Jazz Sabbath",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "artwork": {
+        "file": "jazz-sabbath.jpg",
+        "sha256": "2a181f3382d69caa5ebe0d9641d37b868199eca7f8d65a40e9c56c833e096ff8",
+        "bytes": 258835,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/1/17/JazzSabbathCover.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-4.0",
+        "creator": "HovenBlackstock",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:JazzSabbathCover.jpg&oldid=1307987800",
+        "permission": "VRT"
+      },
+      "printedTitle": "JAZZ SABBATH",
+      "titleBounds": [
+        [
+          0.018,
+          0.066,
+          0.295,
+          0.177
+        ],
+        [
+          0.016,
+          0.18,
+          0.562,
+          0.311
+        ]
+      ],
+      "characteristics": [
+        "self-titled",
+        "split title",
+        "condensed display"
+      ]
+    },
+    {
       "id": "on-the-northline",
       "group": "frontier-ruckus",
-      "split": "held-out",
+      "split": "development",
       "title": "On the Northline",
       "artist": "Frontier Ruckus",
       "languages": "eng",
@@ -283,9 +461,44 @@
       ]
     },
     {
+      "id": "simple-song",
+      "group": "ben-wendel",
+      "split": "development",
+      "title": "Simple Song",
+      "artist": "Ben Wendel",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "artwork": {
+        "file": "simple-song.jpg",
+        "sha256": "bb527c13ac5abb8952b419ba4266dfff92ad89fc2e6c84c08fcdd5486a430c80",
+        "bytes": 62162,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/8/8a/Simple_Song_Album_Cover.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-4.0",
+        "creator": "Ben Wendel",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Simple_Song_Album_Cover.jpg&oldid=967551934",
+        "permission": "VRT"
+      },
+      "printedTitle": "SIMPLE SONG",
+      "titleBounds": [
+        [
+          0.709,
+          0.043,
+          0.988,
+          0.062
+        ]
+      ],
+      "characteristics": [
+        "tiny title",
+        "low-contrast title",
+        "wide tracking"
+      ]
+    },
+    {
       "id": "technicolour",
       "group": "black-market-karma",
-      "split": "held-out",
+      "split": "development",
       "title": "The Technicolour Liquid Audio Machine",
       "artist": "Black Market Karma",
       "languages": "eng",
@@ -323,9 +536,50 @@
       ]
     },
     {
+      "id": "the-flood",
+      "group": "manna-benefit",
+      "split": "held-out",
+      "title": "The Flood: Music for MANNA",
+      "artist": "Various Artists",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "artwork": {
+        "file": "the-flood.jpg",
+        "sha256": "e4966cb47dc47558898ea62ec689e89ae7cc0463398f623e8e2ec8a8342c270a",
+        "bytes": 2283082,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/a/a9/The_Flood_-_album_cover_-_3000px.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-4.0",
+        "creator": "Guyshomenet",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:The_Flood_-_album_cover_-_3000px.jpg&oldid=1172850252",
+        "permission": "VRT"
+      },
+      "printedTitle": "The Flood Music for MANNA",
+      "titleBounds": [
+        [
+          0.016,
+          0.017,
+          0.683,
+          0.139
+        ],
+        [
+          0.04,
+          0.142,
+          0.436,
+          0.179
+        ]
+      ],
+      "characteristics": [
+        "split title",
+        "serif",
+        "distractor text"
+      ]
+    },
+    {
       "id": "the-sour-truth",
       "group": "black-market-karma",
-      "split": "held-out",
+      "split": "development",
       "title": "The Sour Truth",
       "artist": "Black Market Karma and Sonic Boom",
       "languages": "eng",
@@ -356,7 +610,74 @@
           0.813
         ]
       ]
+    },
+    {
+      "id": "what-we-bring",
+      "group": "ben-wendel",
+      "split": "development",
+      "title": "What We Bring",
+      "artist": "Ben Wendel",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "artwork": {
+        "file": "what-we-bring.jpg",
+        "sha256": "6714522e14dd8642bc5f8416bf031ff0b7d6d8ab4e5e806b638b3f866f8b2861",
+        "bytes": 272865,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/a/a6/What_We_Bring_Album_Cover.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-4.0",
+        "creator": "Ben Wendel",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:What_We_Bring_Album_Cover.jpg&oldid=908575221",
+        "permission": "VRT"
+      },
+      "printedTitle": "WHAT WE BRING",
+      "titleBounds": [
+        [
+          0.73,
+          0.211,
+          0.925,
+          0.247
+        ]
+      ],
+      "characteristics": [
+        "condensed display",
+        "low-contrast title"
+      ]
+    },
+    {
+      "id": "wobble",
+      "group": "black-market-karma",
+      "split": "development",
+      "title": "Wobble",
+      "artist": "Black Market Karma",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "artwork": {
+        "file": "wobble.jpg",
+        "sha256": "bf22fe8fca50d2b36bee915079eb39cdf85aedaf8e906d5e9c832215ed7e2dc2",
+        "bytes": 156846,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/b/b3/Black_Market_Karma_-_Wobble.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC0-1.0",
+        "creator": "Stanley Belton",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Black_Market_Karma_-_Wobble.jpg&oldid=942887234",
+        "permission": "VRT"
+      },
+      "printedTitle": "WOBBLE",
+      "titleBounds": [
+        [
+          0.045,
+          0.88,
+          0.375,
+          0.954
+        ]
+      ],
+      "characteristics": [
+        "distressed display",
+        "illustration"
+      ]
     }
-  ],
-  "version": 1
+  ]
 }

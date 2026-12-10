@@ -8,7 +8,7 @@ from PIL import Image
 
 from catalog import digest
 from lettering import normalize
-from recognize import DetectedLine, approved_artwork, role_of, select_match, specimen_text, title_fragments
+from recognize import DetectedLine, approved_artwork, detect_lines, role_of, select_match, specimen_text, title_fragments
 
 
 class RecognitionTest(unittest.TestCase):
@@ -27,6 +27,21 @@ class RecognitionTest(unittest.TestCase):
         self.assertEqual(title_fragments([first, last, duplicate_heading], title, artist.text), set())
         other_frame = DetectedLine(last.text, .96, last.rect, image.copy())
         self.assertEqual(title_fragments([first, other_frame], title, artist.text), set())
+        weak_full = DetectedLine(title, .25, [25, 123, 278, 156], image)
+        self.assertEqual(title_fragments([first, last, weak_full], title, artist.text), {0, 1})
+        self.assertEqual(title_fragments([first, last], "The WinterGarden Lights", artist.text), set())
+
+    def test_rotation_recovery_retains_aligned_title_fragments(self):
+        image = Image.new("RGB", (300, 300))
+        image.putpixel((50, 50), (255, 255, 255))
+        rows = [{"text": "FIELD NOTES", "ocrConfidence": .95, "rect": [30, 30, 290, 65]},
+                {"text": "AT DAWN", "ocrConfidence": .94, "rect": [64, 230, 244, 260]}]
+        with (patch("recognize.tesseract", return_value=[]),
+              patch("recognize.retry_lines", return_value=[]),
+              patch("recognize.bounded_ocr", side_effect=[rows] + [[]] * 6)):
+            lines = detect_lines(image, "eng", "Field Notes at Dawn", "Fixture Artist")
+        self.assertEqual(title_fragments(lines, "Field Notes at Dawn", "Fixture Artist"), {0, 1})
+        self.assertTrue(all(line.orientation == 15 for line in lines))
 
     def test_fragment_evidence_keeps_ocr_text_and_skips_font_matching(self):
         from recognize import analyze

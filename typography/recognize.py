@@ -11,7 +11,7 @@ import time
 import unicodedata as ud
 from collections import defaultdict
 from dataclasses import dataclass
-from itertools import combinations, pairwise
+from itertools import accumulate, combinations, pairwise
 from pathlib import Path
 from statistics import median
 
@@ -249,8 +249,12 @@ def title_fragments(lines, title, artist):
     if not expected or expected == artist_key:
         return set()
     keys = [text_key(line.text) for line in lines]
-    if expected in keys:
+    if any(key == expected and line.confidence >= .80 for key, line in zip(keys, lines)):
         return set()
+    # Spaced alphabetic titles must break between authored words. A title in
+    # an unspaced writing system may instead wrap between individual glyphs.
+    spaced = any(unicodedata.script(char) in {"Latn", "Grek", "Cyrl", "Arab", "Hebr"} for char in expected)
+    word_ends = set(accumulate(len(text_key(word)) for word in title.split()))
 
     def same_reading(first, second):
         a, b, c, d = lines[first].rect
@@ -276,7 +280,9 @@ def title_fragments(lines, title, artist):
     matches = []
     for count in (2, 3):
         for sequence in combinations(candidates, count):
-            if ("".join(keys[index] for index in sequence) == expected
+            parts = [keys[index] for index in sequence]
+            if ("".join(parts) == expected
+                    and (not spaced or all(end in word_ends for end in accumulate(map(len, parts[:-1]))))
                     and all(rows_align(first, second) for first, second in pairwise(sequence))):
                 matches.append(sequence)
     return set(matches[0]) if len(matches) == 1 else set()
@@ -330,6 +336,8 @@ def detect_lines(image, languages, title, artist):
                                                          (0, image.height - 1), (image.width - 1, image.height - 1))]
     fill = tuple(int(median(channel)) for channel in zip(*corners))
     recovered_artist = []
+    recovered_fragments = []
+    upright_fragments = title_fragments(lines, title, artist)
     upright_artist = any(line.confidence >= .80 and role_of(line.text, title, artist) == "artist-name"
                          for line in lines)
     for angle in angles:
@@ -343,10 +351,13 @@ def detect_lines(image, languages, title, artist):
             for candidate in sorted([*lines, *candidates], key=lambda line: -line.confidence):
                 distinct.setdefault(text_key(candidate.text), candidate)
             return list(distinct.values())[:MAX_REGIONS]
+        if not upright_fragments and not recovered_fragments:
+            fragments = title_fragments(candidates, title, artist)
+            recovered_fragments = [candidate for index, candidate in enumerate(candidates) if index in fragments]
         if not upright_artist and not recovered_artist:
             recovered_artist = [line for line in candidates if line.confidence >= .80 and
                                 role_of(line.text, title, artist) == "artist-name"][:1]
-    return [*recovered_artist, *lines][:MAX_REGIONS]
+    return [*recovered_fragments, *recovered_artist, *lines][:MAX_REGIONS]
 
 
 def longest_joined_run(mask):

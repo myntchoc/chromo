@@ -94,3 +94,25 @@ class GeometryTest(unittest.TestCase):
         self.assertLess(longest_joined_run(ink), 1)
         draw.line((1, 15, 132, 15), fill=255, width=3)
         self.assertGreater(longest_joined_run(ink), 4)
+
+    def test_overlapping_horizontal_projections_do_not_count_as_joined_ink(self):
+        from PIL import ImageDraw
+        from recognize import longest_joined_run
+
+        ink = Image.new("L", (120, 30))
+        draw = ImageDraw.Draw(ink)
+        draw.rectangle((0, 0, 64, 9), fill=255)
+        draw.rectangle((59, 20, 119, 29), fill=255)
+        self.assertAlmostEqual(longest_joined_run(ink), 65 / 30)
+
+    def test_rotated_artist_remains_distinct_from_album_title(self):
+        from PIL import ImageDraw, ImageFont
+        from recognize import detect_lines
+
+        image = Image.new("RGB", (480, 320), "white")
+        ImageDraw.Draw(image).text((80, 135), "SIGNAL ROOM", font=ImageFont.load_default(size=40), fill="black")
+        rotated = image.rotate(-30, fillcolor="white", resample=Image.Resampling.BICUBIC)
+        lines = detect_lines(rotated, "eng", "West Wind", "Signal Room")
+        self.assertTrue(any(role_of(line.text, "West Wind", "Signal Room") == "artist-name"
+                            and line.orientation == -30 for line in lines))
+        self.assertFalse(any(role_of(line.text, "West Wind", "Signal Room") == "album-title" for line in lines))

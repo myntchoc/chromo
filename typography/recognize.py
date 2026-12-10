@@ -107,22 +107,23 @@ def flat_lettering_regions(image):
     return [rect for _, rect in sorted(bands, reverse=True)[:2]]
 
 
-def retry_lines(image, languages, deadline):
-    def attempt(source, segmentation):
-        remaining = deadline - time.monotonic()
-        if remaining < .4:
-            return []
-        try:
-            return tesseract(source, languages, segmentation, min(4, remaining))
-        except subprocess.TimeoutExpired:
-            return []
+def bounded_ocr(image, languages, deadline, segmentation=11):
+    remaining = deadline - time.monotonic()
+    if remaining < .4:
+        return []
+    try:
+        return tesseract(image, languages, segmentation, min(4, remaining))
+    except subprocess.TimeoutExpired:
+        return []
 
-    retries = attempt(image, 6)
+
+def retry_lines(image, languages, deadline):
+    retries = bounded_ocr(image, languages, deadline, 6)
     for left, top, right, bottom in flat_lettering_regions(image):
         padding = max(7, (bottom - top) // 3)
         x, y = max(0, left - padding), max(0, top - padding)
         crop = image.crop((x, y, min(image.width, right + padding), min(image.height, bottom + padding)))
-        for line in attempt(crop, 7):
+        for line in bounded_ocr(crop, languages, deadline, 7):
             line["rect"] = [value + offset for value, offset in zip(line["rect"], (x, y, x, y))]
             retries.append(line)
     return retries
@@ -245,33 +246,47 @@ def detect_lines(image, languages, title, artist):
     corners = [image.getpixel(position) for position in ((0, 0), (image.width - 1, 0),
                                                          (0, image.height - 1), (image.width - 1, image.height - 1))]
     fill = tuple(int(median(channel)) for channel in zip(*corners))
+    recovered_artist = []
+    upright_artist = any(line.confidence >= .80 and role_of(line.text, title, artist) == "artist-name"
+                         for line in lines)
     for angle in angles:
-        remaining = budget - time.monotonic()
-        if remaining < .4:
+        if budget - time.monotonic() < .4:
             break
         normalized = image.rotate(angle, expand=True, resample=Image.Resampling.BICUBIC, fillcolor=fill)
-        try:
-            candidates = reading(tesseract(normalized, languages, timeout=min(4, remaining)), normalized, angle)
-        except subprocess.TimeoutExpired:
-            continue
+        candidates = reading(bounded_ocr(normalized, languages, budget), normalized, angle)
         found = next((line for line in candidates if is_title(line)), None)
-        if found is None:
-            continue
-        # Preserve independent upright evidence for the artist and credits.
-        upright = [line for line in lines if role_of(line.text, title, artist) != "album-title"]
-        return [found, *upright][:MAX_REGIONS]
-    return lines
+        if found is not None:
+            distinct = {text_key(found.text): found}
+            for candidate in sorted([*lines, *candidates], key=lambda line: -line.confidence):
+                distinct.setdefault(text_key(candidate.text), candidate)
+            return list(distinct.values())[:MAX_REGIONS]
+        if not upright_artist and not recovered_artist:
+            recovered_artist = [line for line in candidates if line.confidence >= .80 and
+                                role_of(line.text, title, artist) == "artist-name"][:1]
+    return [*recovered_artist, *lines][:MAX_REGIONS]
 
 
 def longest_joined_run(mask):
-    """Length of the longest uninterrupted span of ink relative to the cap height."""
-    width = min(mask.width, 240)
-    sample = mask.resize((width, min(mask.height, 48)), Image.Resampling.BOX)
-    columns = (sample.crop((x, 0, x + 1, sample.height)).getextrema()[1] >= 96 for x in range(width))
-    longest = run = 0
-    for ink in columns:
-        run = run + 1 if ink else 0
-        longest = max(longest, run)
+    """Measure the widest connected ink component relative to the original ink height."""
+    width, height = min(mask.width, 240), min(mask.height, 48)
+    pixels = bytearray(mask.resize((width, height), Image.Resampling.BOX).get_flattened_data())
+    longest = 0
+    for index, value in enumerate(pixels):
+        if value < 96:
+            continue
+        pending = [index]
+        pixels[index] = 0
+        left = right = index % width
+        while pending:
+            row, col = divmod(pending.pop(), width)
+            left, right = min(left, col), max(right, col)
+            for y in range(max(0, row - 1), min(height, row + 2)):
+                for x in range(max(0, col - 1), min(width, col + 2)):
+                    location = y * width + x
+                    if pixels[location] >= 96:
+                        pixels[location] = 0
+                        pending.append(location)
+        longest = max(longest, right - left + 1)
     return longest * mask.width / (width * mask.height)
 
 
@@ -371,6 +386,7 @@ def rank_candidates(root, fonts, index, text, observed):
                     if coordinates not in options:
                         options.append(coordinates)
         best = None
+        best_mask = None
         for coordinates in options[:9]:
             mask = specimen_mask(data, text, coordinates or None)
             candidate = silhouette(mask, (144, 32))
@@ -385,8 +401,9 @@ def rank_candidates(root, fonts, index, text, observed):
             if best is None or score > best["similarity"]:
                 best = dict(fontId=identifier, familyId=font["familyId"], retrievalRank=rank, similarity=score,
                             retrievalDistance=retrieval_distance, shape=shape,
-                            axes={axis["tag"]: value for axis, value in zip(font["axes"], coordinates)},
-                            joinedRun=longest_joined_run(mask) if uppercase else 0)
+                            axes={axis["tag"]: value for axis, value in zip(font["axes"], coordinates)})
+                best_mask = mask
+        best["joinedRun"] = longest_joined_run(best_mask) if uppercase else 0
         ranking.append(best)
     return sorted(ranking, key=lambda item: (-item["similarity"], item["fontId"]))
 

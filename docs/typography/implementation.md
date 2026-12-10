@@ -167,14 +167,22 @@ Re-run the controlled checks with:
 
 ```sh
 python typography/evaluate.py /path/to/catalog /path/to/upright-review
-python typography/evaluate_transforms.py /path/to/catalog /path/to/transformed-review
+python typography/evaluate_transforms.py /path/to/catalog /path/to/transformed-review --check
 ```
 
 V4 reproduced the 39-cover benchmark counts for V3, including held-out
 top-five retrieval of 14/15, reranking of 15/15 and unknown or blank rejection
 of 9/9. A separate seven-cover stress set recovered all four known faces at
 15°, −15°, 30° and 90°. The joined display face was withheld, the artist
-label stayed in the artist role, and the out-of-catalog rotated face was
-rejected. The stress set uses original flat-background Latin specimens from
+label was recovered at −90° in the artist role, and the out-of-catalog
+rotated face was rejected. All seven expected outcomes and orientations
+passed the executable stress-set check. The stress set uses original flat-background Latin specimens from
 pinned fonts. Broader background styles, perspective, handwriting, curved
 lettering and multilingual OCR remain unverified.
+
+The standards and spec reviews reproduced two defects in the initial v4
+commit. Vertically separated marks could be merged by their horizontal
+projection, and a rotated artist name was discarded when no title was found.
+The fixes measure connected components, preserve separate artist evidence,
+and apply the OCR timeout policy at the point each retry starts. The
+connected-ink thresholds still need a separate, more varied calibration set.

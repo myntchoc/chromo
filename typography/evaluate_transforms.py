@@ -18,7 +18,7 @@ SAMPLES = (
     ("steep-tilt", "dmsans", "FROZEN HARBOR", 30, "indexed"),
     ("quarter-turn", "instrumentserif", "EASTERN WINDOW", 90, "indexed"),
     ("joined-display", "oswald", "NORTH STATION", 0, "connected"),
-    ("artist-wordmark", "orbitron", "MORNING GLASS", 0, "artist"),
+    ("artist-lettering", "orbitron", "MORNING GLASS", -90, "artist"),
     ("unindexed-tilt", "cinzel", "SILENT GARDEN", -15, "unknown"),
 )
 
@@ -59,10 +59,27 @@ def run(root, output):
                      evidence="Original synthetic fixture with a pinned OFL typeface", analyze=True)
         start = time.monotonic()
         report = analyze(grant, output, scratch, title, artist)
-        results.append(dict(case=case, expected=kind, title=title, artist=artist, sourceFont=family + ".regular",
-                            orientation=angle, image=path.name, durationMs=round(1000 * (time.monotonic() - start)),
-                            regions=report["regions"]))
-    report = {"model": MODEL, "cases": results}
+        expected_role = "artist-name" if kind == "artist" else "album-title"
+        relevant = [region for region in report["regions"] if region["role"] == expected_role]
+        region = relevant[0] if relevant else None
+        accepted = [item for item in report["regions"] if item["match"] is not None]
+        source_font = family + ".regular"
+        top_five = bool(region and any(candidate["fontId"] == source_font for candidate in region["candidates"][:5]))
+        orientation_ok = bool(region and abs(region["orientation"] - angle) <= 6)
+        correct = bool(orientation_ok and (
+            (kind == "indexed" and region["match"] == source_font) or
+            (kind == "connected" and not accepted and region["classification"] == "connected-lettering") or
+            (kind in ("artist", "unknown") and not accepted)
+        ))
+        results.append(dict(case=case, expected=kind, title=title, artist=artist, sourceFont=source_font,
+                            orientation=angle, orientationCorrect=orientation_ok, rerankedTopFive=top_five, passed=correct,
+                            image=path.name, durationMs=round(1000 * (time.monotonic() - start)), regions=report["regions"]))
+    known = [case for case in results if case["expected"] == "indexed"]
+    report = {"model": MODEL, "cases": results, "metrics": {
+        "expected_outcomes": [sum(case["passed"] for case in results), len(results)],
+        "orientation": [sum(case["orientationCorrect"] for case in results), len(results)],
+        "indexed_top_five_reranked": [sum(case["rerankedTopFive"] for case in known), len(known)],
+    }}
     write_atomic(output / "transforms.json", canonical(report))
     return report
 
@@ -71,9 +88,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("registry", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--check", action="store_true", help="Exit nonzero on a regression in the controlled cases")
     options = parser.parse_args()
     report = run(options.registry.resolve(), options.output.resolve())
     for case in report["cases"]:
         regions = [(r["role"], r["orientation"], r["classification"], r["match"]) for r in case["regions"]
                    if r["role"] in ("album-title", "artist-name")]
         print(case["case"], regions, case["durationMs"], "ms")
+    print(json.dumps(report["metrics"], sort_keys=True))
+    if options.check and not all(case["passed"] for case in report["cases"]):
+        raise SystemExit(1)

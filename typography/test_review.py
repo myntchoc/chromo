@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from catalog import canonical, digest
-from review import article, corpus_findings, image_path, licensed_cases, licensed_reference, read_json, render
+from review import article, corpus_findings, image_path, licensed_cases, licensed_reference, load_corpus_reports, read_json, render
 
 
 class ReviewTest(unittest.TestCase):
@@ -34,7 +34,7 @@ class ReviewTest(unittest.TestCase):
         facets, _ = record
         self.assertEqual(facets["method"], ["Profile not captured"])
         self.assertEqual(facets["outcome"], ["Needs review"])
-        document = render([record], "v10", "v10")
+        document = render([record], "v10")
         self.assertNotIn("<script>album</script>", document)
         self.assertIn("&lt;script&gt;album&lt;/script&gt;", document)
 
@@ -48,6 +48,43 @@ class ReviewTest(unittest.TestCase):
         report["cases"][0]["artwork"] = dict(report["cases"][0]["artwork"], creator="Changed credit")
         with self.assertRaisesRegex(ValueError, "changed the reviewed artwork"):
             licensed_cases(report, manifest)
+
+    def test_corpus_reports_share_one_split_and_artwork_boundary(self):
+        base = Path(__file__).with_name("corpus-independent.json")
+        pilot = Path(__file__).with_name("corpus-sain-pilot.json")
+        expansion = Path(__file__).with_name("corpus-sain-expansion-1.json")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def write_report(manifest, filename):
+                report = {"model": "v11", "manifestSha256": digest(canonical(manifest)),
+                          "cases": [dict(case, regions=[], durationMs=12) for case in manifest["cases"]]}
+                report_path = root / filename
+                report_path.write_bytes(canonical(report))
+                return report_path
+
+            inputs = []
+            for manifest_path in (base, pilot, expansion):
+                inputs.append((manifest_path, write_report(read_json(manifest_path), manifest_path.name)))
+            cases, models = load_corpus_reports(inputs)
+            self.assertEqual(len(cases), 29)
+            self.assertEqual(models, ["v11"])
+            with self.assertRaisesRegex(ValueError, "duplicate corpus case"):
+                load_corpus_reports([*inputs, inputs[1]])
+
+            case = read_json(expansion)["cases"][0]
+            edition = dict(case, id="different-id", artwork=dict(case["artwork"], file="different-artwork.jpg"))
+            for error, conflict in (
+                ("identical image", dict(edition, group="different-artist")),
+                ("crosses dataset splits", dict(edition, split="held-out", artwork=dict(edition["artwork"], sha256="a" * 64))),
+            ):
+                with self.subTest(error=error):
+                    conflicting_manifest = {"version": 1, "cases": [conflict]}
+                    manifest_path = root / "conflict-manifest.json"
+                    manifest_path.write_bytes(canonical(conflicting_manifest))
+                    report_path = write_report(conflicting_manifest, "conflict-report.json")
+                    with self.assertRaisesRegex(ValueError, error):
+                        load_corpus_reports([*inputs, (manifest_path, report_path)])
 
     def test_associated_title_can_still_have_a_localization_defect(self):
         case = {

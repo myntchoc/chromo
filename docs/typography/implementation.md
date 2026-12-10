@@ -297,6 +297,49 @@ worker and English OCR pack, the pilot associated and exactly transcribed
 each scored 1/2. Neither release has independent typeface ground truth.
 These two cases remain separate from the historical 19-cover comparison.
 
+### Sain Records expansion, first batch
+
+The [first expansion manifest](../../typography/corpus-sain-expansion-1.json)
+adds eight hand-annotated covers, bringing the licensed evaluation across the
+three manifests to 29 of the 500 target. Rights metadata, published release
+credits, media dimensions and duplicate names reduced the candidate list
+before sampling. The first eight of the 24 selected files downloaded before
+Wikimedia returned a rate limit. Their byte counts and SHA-256 hashes were
+verified. Checks across all 29 covered exact duplicates, a coarse perceptual
+hash screen and known artist or release relationships.
+
+Track credits linked the Welsh male choir compilation to Côr Godre’r Aran’s
+*Evviva!* and linked *Perlau Ddoe* to the Hennessys. The final grouping puts
+the linked releases in the same split. The choir compilation moved from the
+preliminary held-out group to calibration. [Welsh male choir compilation](https://na-nog.com/products/gorau-corau-meibion-sain-scd2012-5016886201221) · [The Hennessys on Perlau Ddoe](https://s.awa.fm/track/21c57f1445363bbe6097)
+
+| V11 title measure | Development | Calibration | Held-out | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Any album-title association | 1/4 | 0/3 | 1/1 | 2/8 |
+| Album-title association at OCR confidence ≥0.80 | 1/4 | 0/3 | 0/1 | 1/8 |
+| Exact transcription in one OCR region | 1/4 | 0/3 | 0/1 | 1/8 |
+| Annotated boxes overlapping any OCR region | 1/5 | 3/4 | 1/1 | 5/10 |
+| Annotated boxes overlapping an associated title region | 1/5 | 0/4 | 1/1 | 2/10 |
+
+The pooled Wilson 95% interval for any title association is 7%–59%. Box overlap
+uses at least 0.50 intersection over union. Exact transcription gives credit
+when one OCR region contains the entire reference, including printed
+punctuation and case. It can miss a correct reading spread across several
+regions. This is an English-pack OCR evaluation on Welsh and bilingual
+prints. The batch has no independently documented typefaces and no accepted
+font assignments.
+
+An isolated database resolved all seven typography roles for all eight
+editions. Artwork-alias lookups returned distinct persisted V11 profiles with
+neutral album-title fallback. The first worker run completed eight jobs.
+Repeating the same processing command ran zero jobs.
+
+A development-only crop probe recovered `Thoughts` at 0.963 beside the
+existing `Memories` read. The two boxes satisfied the existing title-fragment
+geometry after projection to the original artwork. This tested a possible
+recovery step on one case. The production worker in this comparison used the
+unchanged V11 recognition path.
+
 ## Player and shaping measurements
 
 The [browser capture script](../../scripts/typography-visual.ts) drove the actual
@@ -379,19 +422,21 @@ require separate measurements.
 
 The [review generator](../../typography/review.py) combines 12 historical
 player screenshots across three generated covers, the controlled V11 OCR
-results, the 19-cover independent corpus, and five locally persisted profiles.
+results, 29 covers across three independent manifests, and 13 locally
+persisted profiles.
 The generated comparison includes title-region overlays, two OCR specimens,
 candidate ranks and similarities, measured horizontal clipping, and captioned
 track-title fonts and materials. The independent cases show annotated title
 transcriptions, attributed artwork references, OCR bounds, and automated
 findings. The review flags a missed title box even if an unrelated OCR region
-overlaps that box. Their four supplied album-title snapshots all resolved to neutral
-fallback. Cases without a snapshot remain distinguishable from a neutral
-decision. The archive contains only generated artwork and specimens.
+overlaps that box. The 12 supplied licensed-edition album-title snapshots
+all resolved to neutral fallback. Cases without a snapshot remain
+distinguishable from a neutral decision. The archive embeds generated artwork
+and specimens.
 
 The rendered review passed at 1440 × 900 and 390 × 844 in both Chromium and
 WebKit. Each run decoded 17 local PNGs after scrolling to the images, counted
-22 cases and 19 credited source links, and exercised the five filters together,
+32 cases and 29 credited source links, and exercised the five filters together,
 keyboard disclosure, and reset. None had horizontal page overflow or script
 errors. These checks cover the review interface. The licensed cases lack
 player captures, and the earlier generated player screenshots do not measure

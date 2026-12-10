@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 from catalog import canonical, digest, write_atomic
-from evaluate_corpus import overlaps, validate_cases
+from evaluate_corpus import CONFIDENT_TITLE_OCR, overlaps, title_regions, validate_cases
 
 FILTERS = {
     "method": "Resolution",
@@ -65,15 +65,15 @@ def evidence(regions):
 
 
 def article(title, origin, regions, profile, defects, content):
-    title_regions = [region for region in regions if region["role"] == "album-title"]
-    score = max((region["ocrConfidence"] for region in title_regions), default=None)
+    titles = title_regions(regions)
+    score = max((region["ocrConfidence"] for region in titles), default=None)
     role = profile["roles"].get("album-title", {}) if profile else {}
     method = role.get("method", NO_PROFILE)
     facets = {
         "method": [method],
-        "confidence": ["Absent" if score is None else "High (≥80%)" if score >= .8 else "Below 80%"],
-        "script": sorted({script for row in title_regions for script in row["scripts"]}) or ["Unidentified"],
-        "classification": sorted({row["classification"] for row in title_regions}) or ["No title region"],
+        "confidence": ["Absent" if score is None else "High (≥80%)" if score >= CONFIDENT_TITLE_OCR else "Below 80%"],
+        "script": sorted({script for row in titles for script in row["scripts"]}) or ["Unidentified"],
+        "classification": sorted({row["classification"] for row in titles}) or ["No title region"],
         "outcome": ["Needs review" if defects else "No automated finding"],
     }
     attrs = " ".join(f'data-{key}="{escape(json.dumps(values, ensure_ascii=False))}"' for key, values in facets.items())
@@ -107,9 +107,21 @@ def licensed_cases(corpus, manifest):
     return corpus["cases"]
 
 
+def load_corpus_reports(inputs):
+    cases, models = [], []
+    for manifest_path, report_path in inputs:
+        corpus = read_json(report_path)
+        model = corpus["model"]
+        cases.extend((case, model) for case in licensed_cases(corpus, read_json(manifest_path)))
+        if model not in models:
+            models.append(model)
+    validate_cases([case for case, _ in cases])
+    return cases, models
+
+
 def corpus_findings(case):
     regions = case["regions"]
-    titles = [region for region in regions if region["role"] == "album-title"]
+    titles = title_regions(regions)
     findings = []
     if case["titleExpectation"] == "printed" and not titles:
         findings.append("OCR did not associate the printed title with the release.")
@@ -128,10 +140,10 @@ def corpus_findings(case):
     return findings
 
 
-def generate(root, recognition_path, corpus_path, profile_paths):
-    recognition, corpus = read_json(recognition_path), read_json(corpus_path)
-    manifest = read_json(Path(__file__).with_name("corpus-independent.json"))
-    cases = licensed_cases(corpus, manifest)
+def generate(root, recognition_path, corpus_path, profile_paths, additional_corpora=()):
+    recognition = read_json(recognition_path)
+    manifest = Path(__file__).with_name("corpus-independent.json")
+    cases, models = load_corpus_reports([(manifest, corpus_path), *additional_corpora])
     captures = read_json(root / "player-comparisons.json")
     profiles = {}
     for path in profile_paths:
@@ -177,17 +189,20 @@ def generate(root, recognition_path, corpus_path, profile_paths):
         comparison = f'<details open><summary>Desktop and mobile player comparison</summary><p>Font and material in the captions describe the captured track title.</p><div class="views">{"".join(views)}</div></details>'
         articles.append(article(fixture_views[0]["album"], "Generated player fixture", regions, profiles.get(checksum),
                                 defects, f'<div class="artwork-pair">{artwork}</div>{comparison}'))
-    for case in cases:
+    for case, model in cases:
         profile = profiles.get(case["artwork"]["sha256"])
         context = f'<p>{licensed_reference(case["artwork"])}</p>'
         if case["titleExpectation"] == "printed":
             context += f'<p>Reference title <strong dir="auto">{escape(case["printedTitle"])}</strong></p>'
-        articles.append(article(case["title"], f'Licensed artwork · {case["split"]}', case["regions"], profile,
-                                corpus_findings(case), context))
-    return render(articles, recognition["summary"]["model"], corpus["model"])
+        origin = f'Licensed artwork · {case["split"]}'
+        if len(models) > 1:
+            origin += f" · {model}"
+        articles.append(article(case["title"], origin, case["regions"], profile, corpus_findings(case), context))
+    model_description = ", ".join(dict.fromkeys([recognition["summary"]["model"], *models]))
+    return render(articles, model_description)
 
 
-def render(articles, controlled_model, corpus_model):
+def render(articles, model_description):
     controls = []
     for key, label in FILTERS.items():
         values = sorted({value for facets, _ in articles for value in facets[key]})
@@ -195,7 +210,7 @@ def render(articles, controlled_model, corpus_model):
         controls.append(f'<label>{label}<select name="{key}"><option value="">All</option>{options}</select></label>')
     template = Path(__file__).with_name("review.html").read_text()
     return template.replace("{{controls}}", "".join(controls)).replace("{{count}}", str(len(articles))).replace(
-        "{{models}}", f"{escape(controlled_model)} / {escape(corpus_model)}"
+        "{{models}}", escape(model_description)
     ).replace("{{articles}}", "".join(body for _, body in articles))
 
 
@@ -205,6 +220,9 @@ if __name__ == "__main__":
     parser.add_argument("recognition", type=Path)
     parser.add_argument("corpus", type=Path)
     parser.add_argument("profiles", nargs="*", type=Path)
-    args = parser.parse_args()
+    parser.add_argument("--additional-corpus", action="append", type=Path, nargs=2, default=[],
+                        metavar=("MANIFEST", "REPORT"), help="Add a benchmark and its reviewed manifest")
+    args = parser.parse_intermixed_args()
     root = args.root.resolve(strict=True)
-    write_atomic(root / "typography-review.html", generate(root, args.recognition, args.corpus, args.profiles).encode())
+    write_atomic(root / "typography-review.html",
+                 generate(root, args.recognition, args.corpus, args.profiles, args.additional_corpus).encode())

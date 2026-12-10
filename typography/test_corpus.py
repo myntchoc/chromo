@@ -21,8 +21,9 @@ def cover(id, group="artist", split="held-out"):
     }
 
 
-def region(text, role="album-title", match=None, candidates=()):
-    return {"role": role, "text": text, "bounds": [0.1, 0.2, 0.9, 0.4], "match": match, "candidates": candidates}
+def region(text, role="album-title", match=None, candidates=(), confidence=.90):
+    return {"role": role, "text": text, "bounds": [0.1, 0.2, 0.9, 0.4], "match": match, "candidates": candidates,
+            "ocrConfidence": confidence}
 
 
 class CorpusTest(unittest.TestCase):
@@ -85,6 +86,16 @@ class CorpusTest(unittest.TestCase):
         self.assertEqual((measures["matchPrecision"]["hits"], measures["matchPrecision"]["total"]), (0, 1))
         self.assertEqual((measures["outsideCatalogWithheld"]["hits"], measures["outsideCatalogWithheld"]["total"]), (1, 1))
         self.assertEqual(measures["conflictingTitleMatches"], 1)
+
+    def test_low_confidence_association_and_unassigned_boxes_are_measured_separately(self):
+        weak_title = region("MORNING LIGHT", confidence=.63)
+        weak_title["bounds"] = [0.1, 0.6, 0.9, 0.8]
+        unrelated = region("Noise", role="other")
+        measures = summarize([dict(cover("one"), regions=[weak_title, unrelated])])
+        self.assertEqual(measures["titleAssociation"]["hits"], 1)
+        self.assertEqual(measures["confidentTitleAssociation"]["hits"], 0)
+        self.assertEqual(measures["titleRegionOverlap"]["hits"], 1)
+        self.assertEqual(measures["associatedTitleRegionOverlap"]["hits"], 0)
 
     def test_staging_reuses_verified_bytes_and_rejects_a_changed_download(self):
         case = cover("one")

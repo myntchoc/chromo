@@ -21,6 +21,7 @@ from recognize import MAX_ARTWORK_BYTES, analyze
 SPLITS = ("development", "calibration", "held-out")
 LICENSES = {"CC0-1.0", "CC-BY-4.0", "CC-BY-SA-3.0", "CC-BY-SA-4.0"}
 MAX_PREPARATION_PIXELS = 20_000_000
+CONFIDENT_TITLE_OCR = .80
 
 
 def validate_cases(cases):
@@ -140,16 +141,17 @@ def proportion(hits, total):
     return {"hits": hits, "total": total, "wilson95": [round(max(0, center - margin), 4), round(min(1, center + margin), 4)]}
 
 
+def title_regions(regions):
+    return [region for region in regions if region["role"] == "album-title"]
+
+
 def summarize(results):
     printed = [case for case in results if case["titleExpectation"] == "printed"]
     absent = [case for case in results if case["titleExpectation"] == "absent"]
     annotated = [(case, box) for case in printed for box in case.get("titleBounds", [])]
 
-    def titles(case):
-        return [region for region in case["regions"] if region["role"] == "album-title"]
-
     def title_matches(case):
-        return {region["match"] for region in titles(case) if region["match"]}
+        return {region["match"] for region in title_regions(case["regions"]) if region["match"]}
 
     def correct_match(case):
         label = case.get("typeface", {})
@@ -157,20 +159,24 @@ def summarize(results):
 
     indexed = [case for case in printed if case.get("typeface", {}).get("kind") == "indexed"]
     outside = [case for case in printed if case.get("typeface", {}).get("kind") == "outside-catalog"]
-    ranked_outside = [case for case in outside if any(region["candidates"] for region in titles(case))]
+    ranked_outside = [case for case in outside if any(region["candidates"] for region in title_regions(case["regions"]))]
     accepted = [case for case in results if title_matches(case)]
     verifiable = [case for case in accepted if case.get("typeface") or case["titleExpectation"] == "absent"]
     return {
         "releases": len(results),
         "artistGroups": len({case["group"] for case in results}),
-        "titleAssociation": proportion(sum(bool(titles(case)) for case in printed), len(printed)),
+        "titleAssociation": proportion(sum(bool(title_regions(case["regions"])) for case in printed), len(printed)),
+        "confidentTitleAssociation": proportion(sum(any(region["ocrConfidence"] >= CONFIDENT_TITLE_OCR for region in title_regions(case["regions"]))
+                                                     for case in printed), len(printed)),
         "literalTitleTranscription": proportion(sum(any(region["text"] == case["printedTitle"] for region in case["regions"])
                                                     for case in printed), len(printed)),
         "titleRegionOverlap": proportion(sum(any(overlaps(region["bounds"], box) for region in case["regions"])
                                              for case, box in annotated), len(annotated)),
-        "noTitleFalseAssociations": proportion(sum(bool(titles(case)) for case in absent), len(absent)),
+        "associatedTitleRegionOverlap": proportion(sum(any(overlaps(region["bounds"], box) for region in title_regions(case["regions"]))
+                                                       for case, box in annotated), len(annotated)),
+        "noTitleFalseAssociations": proportion(sum(bool(title_regions(case["regions"])) for case in absent), len(absent)),
         "topFiveRetrieval": proportion(sum(any(candidate["fontId"] == case["typeface"]["fontId"] and candidate["retrievalRank"] <= 5
-                                               for region in titles(case) for candidate in region["candidates"])
+                                               for region in title_regions(case["regions"]) for candidate in region["candidates"])
                                             for case in indexed), len(indexed)),
         "matchPrecision": proportion(sum(correct_match(case) for case in verifiable), len(verifiable)),
         "outsideCatalogRejection": proportion(sum(not title_matches(case) for case in ranked_outside), len(ranked_outside)),

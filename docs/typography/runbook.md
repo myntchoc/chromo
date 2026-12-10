@@ -200,6 +200,10 @@ Set `baseline_url` and `candidate_url` to running local builds. The comparison
 expects the isolated database to contain the generated Signal Room fixture's
 processed Archivo profile. Append saved profile responses from the local
 typography API as optional JSON arguments. Use one snapshot per artwork hash.
+Add a separate benchmark with `--additional-corpus path/to/manifest.json
+path/to/report.json`. Repeat this option for each benchmark. The generator
+verifies each report against its manifest and checks for duplicate covers or
+split conflicts across the combined inputs.
 
 Open `/tmp/chromo-review/typography-review.html` in a browser. Keep the generated
 PNGs and their relative paths alongside the HTML. The report checks attribution

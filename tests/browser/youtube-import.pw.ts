@@ -80,30 +80,43 @@ test("public YouTube Music lyrics follow drop dead through playback and a backwa
   const videoId = "y_KdWNd7O88";
   let lookups = 0;
   let allowed = false;
+  let sdkRequests = 0;
+  let embeds = 0;
 
   await context.route(/^https?:/, async (route) => {
     const url = new URL(route.request().url());
     if (url.origin === "https://www.youtube-nocookie.com" && url.pathname === `/embed/${videoId}`) {
+      embeds += 1;
       expect(url.searchParams.get("enablejsapi")).toBe("1");
       expect(url.searchParams.get("origin")).toBe(origin);
       return route.fulfill({ contentType: "text/html", body: "<p>Fixture YouTube player</p>" });
     }
-    if (url.href === "https://www.youtube.com/iframe_api") return route.fulfill({
-      contentType: "application/javascript", body: `
-        let time = 0;
-        const updateTime = (event) => { time = event.detail; };
-        window.YT = { Player: class {
-          constructor(frame, { events }) {
-            if (frame.title !== "drop dead") throw new Error("Wrong recording");
-            window.addEventListener("fixture-video-time", updateTime);
-            queueMicrotask(events.onReady);
-          }
-          getCurrentTime() { return time; }
-          destroy() { window.removeEventListener("fixture-video-time", updateTime); }
-        } };
-        window.onYouTubeIframeAPIReady();
-      `,
-    });
+    if (url.href === "https://www.youtube.com/iframe_api") {
+      if (++sdkRequests === 1) return route.abort();
+      return route.fulfill({
+        contentType: "application/javascript", body: `
+          let time = 0;
+          let state = 1;
+          const updateTime = (event) => { time = event.detail; state = 1; };
+          window.YT = { Player: class {
+            constructor(frame, { events }) {
+              if (frame.title !== "drop dead") throw new Error("Wrong recording");
+              window.addEventListener("fixture-video-time", updateTime);
+              this.fail = () => { state = -1; events.onError(); };
+              window.addEventListener("fixture-clock-error", this.fail);
+              queueMicrotask(events.onReady);
+            }
+            getCurrentTime() { return time; }
+            getPlayerState() { return state; }
+            destroy() {
+              window.removeEventListener("fixture-video-time", updateTime);
+              window.removeEventListener("fixture-clock-error", this.fail);
+            }
+          } };
+          window.onYouTubeIframeAPIReady();
+        `,
+      });
+    }
     if (url.origin !== origin) return route.abort();
     if (url.pathname === "/api/playlists/capabilities") return route.fulfill({
       json: { spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false },
@@ -153,6 +166,10 @@ test("public YouTube Music lyrics follow drop dead through playback and a backwa
   const movePlayer = (seconds: number) => page.evaluate((time) => {
     window.dispatchEvent(new CustomEvent("fixture-video-time", { detail: time }));
   }, seconds);
+  const retry = page.getByRole("button", { name: "Retry lyric sync" });
+  await expect(retry).toBeVisible();
+  const originalEmbeds = embeds;
+  await retry.click();
   await expect(lyrics).toBeVisible();
   await expect(current).toHaveCount(0);
   await movePlayer(2);
@@ -161,7 +178,15 @@ test("public YouTube Music lyrics follow drop dead through playback and a backwa
   await expect(current).toHaveText("Later test cue");
   await movePlayer(2);
   await expect(current).toHaveText("Earlier test cue");
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-clock-error")));
+  await expect(retry).toBeVisible();
+  await expect(lyrics).toHaveCount(0);
+  await retry.click();
+  await movePlayer(5);
+  await expect(current).toHaveText("Later test cue");
   expect(lookups).toBe(1);
+  expect(sdkRequests).toBe(2);
+  expect(embeds).toBe(originalEmbeds);
   await page.keyboard.press("Escape");
   await expect(lyrics).toHaveCount(0);
 });

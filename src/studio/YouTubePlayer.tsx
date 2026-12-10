@@ -4,7 +4,7 @@ import { activeLineIndex, lineText, lyricDisplayEnd, type Lyrics, vocalLinesByLa
 import { readSessionToken } from "../session-token";
 import { useLyricAccess } from "../visualizer/remote-lyrics";
 
-type YouTubeClock = { getCurrentTime(): number; destroy(): void };
+type YouTubeClock = { getCurrentTime(): number; getPlayerState(): number; destroy(): void };
 type YouTubeAPI = {
   Player: new (iframe: HTMLIFrameElement, options: {
     events: { onReady: () => void; onError: () => void };
@@ -60,6 +60,8 @@ export function YouTubePlayer({ playback, getToken, offsetMs }: {
   const [lyrics, setLyrics] = useState<TimedLyrics>();
   const [position, setPosition] = useState<number>();
   const [feedback, setFeedback] = useState("");
+  const [timingUnavailable, setTimingUnavailable] = useState(false);
+  const retryTiming = useRef<() => void>(undefined);
   const request = useRef<AbortController | null>(null);
   const apiEnabled = Boolean(recording && getToken);
   const access = useLyricAccess(recording ? getToken : undefined, "youtube");
@@ -93,38 +95,69 @@ export function YouTubePlayer({ playback, getToken, offsetMs }: {
     if (!iframe) return;
     let disposed = false;
     let clock: YouTubeClock | undefined;
+    let ready = false;
+    let playerErrored = false;
+    let connecting = false;
     let interval: number | undefined;
-    const failed = () => {
-      if (disposed) return;
-      window.clearInterval(interval);
-      setPosition(undefined);
-      setFeedback("YouTube playback timing is unavailable.");
-    };
-    const deadline = window.setTimeout(failed, 12_000);
-    void loadPlayerApi().then(({ Player }) => {
-      if (disposed) return;
-      clock = new Player(iframe, { events: {
-        onReady: () => {
-          if (disposed) return;
-          window.clearTimeout(deadline);
-          setFeedback("");
-          const sample = () => {
-            const seconds = clock?.getCurrentTime();
-            if (seconds !== undefined && Number.isFinite(seconds) && seconds >= 0) setPosition(seconds * 1000);
-          };
-          sample();
-          interval = window.setInterval(sample, 100);
-        },
-        onError: () => {
-          window.clearTimeout(deadline);
-          failed();
-        },
-      } });
-    }).catch(failed);
-    return () => {
-      disposed = true;
+    let deadline: number | undefined;
+
+    function stopSampling() {
       window.clearTimeout(deadline);
       window.clearInterval(interval);
+      connecting = false;
+    }
+
+    function failed() {
+      if (disposed) return;
+      stopSampling();
+      setPosition(undefined);
+      setTimingUnavailable(true);
+      setFeedback("YouTube playback timing is unavailable.");
+    }
+
+    function sample() {
+      if (!clock || !ready) return;
+      if (playerErrored && !(clock.getPlayerState() >= 0)) return;
+      const seconds = clock.getCurrentTime();
+      if (!Number.isFinite(seconds) || seconds < 0) return;
+      playerErrored = false;
+      if (connecting) {
+        window.clearTimeout(deadline);
+        connecting = false;
+        setFeedback("");
+      }
+      setPosition(seconds * 1000);
+    }
+
+    function connect() {
+      if (disposed || connecting) return;
+      connecting = true;
+      setTimingUnavailable(false);
+      setFeedback("Connecting lyrics to playback…");
+      deadline = window.setTimeout(failed, 12_000);
+      interval = window.setInterval(sample, 100);
+      if (clock) {
+        sample();
+        return;
+      }
+      void loadPlayerApi().then(({ Player }) => {
+        if (disposed || !connecting || !iframe) return;
+        clock = new Player(iframe, { events: {
+          onReady: () => { ready = true; },
+          onError: () => {
+            playerErrored = true;
+            failed();
+          },
+        } });
+      }).catch(failed);
+    }
+
+    retryTiming.current = connect;
+    connect();
+    return () => {
+      disposed = true;
+      retryTiming.current = undefined;
+      stopSampling();
       clock?.destroy();
     };
   }, [hasLyrics]);
@@ -154,7 +187,6 @@ export function YouTubePlayer({ playback, getToken, offsetMs }: {
       signal.throwIfAborted();
       if (result.kind === "match" && result.lyrics.kind === "timed") {
         setLyrics(result.lyrics);
-        setFeedback("Connecting lyrics to playback…");
       } else if (result.kind === "rate_limited") {
         setFeedback(`LRCLIB is limiting requests. Try again in ${result.retryAfterSeconds} seconds.`);
       } else if (result.kind === "unavailable" || result.kind === "timeout") {
@@ -177,6 +209,7 @@ export function YouTubePlayer({ playback, getToken, offsetMs }: {
       <small>Shares the track title, artist, album, and duration with LRCLIB.</small>
     </div>}
     {feedback && <p role="status">{feedback}</p>}
+    {timingUnavailable && <button type="button" onClick={() => retryTiming.current?.()}>Retry lyric sync</button>}
     {lyrics && elapsed !== undefined && recording && <section className="studio-youtube-lyrics" aria-label="Synced lyrics">
       <div className="studio-youtube-current">
         {vocalLinesByLane(lyrics.lines).map((lines) => {

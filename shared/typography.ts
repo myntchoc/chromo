@@ -80,14 +80,59 @@ export const recognition = z.object({
 });
 export type Recognition = z.infer<typeof recognition>;
 
+const evidenceSourceType = z.enum([
+  "official-primary", "designer-interview", "foundry-publication", "specialist-publication",
+  "independent-corroboration", "community-submission", "visual-inference", "operator-curation",
+]);
+const letteringTreatment = z.enum(["typeface", "modified-typeface", "custom-lettering", "unknown"]);
+const evidencePermission = z.enum(["reference-only", "metadata-retention-approved", "license-verified", "unknown"]);
+const evidenceRetention = z.enum(["claim-metadata-only", "source-approved-evidence", "licensed-dataset", "unknown"]);
+const reviewMechanism = z.enum(["human-source-review", "source-cross-check", "adjudicated-submission"]);
+const knowledgeClaimId = z.string().regex(/^[a-z0-9][a-z0-9._/-]{0,255}$/);
+
 export const knowledgeClaim = z.object({
-  role: typographyRole, fontId, variant: label.optional(),
-  source: z.url({ protocol: /^https$/ }).max(2048), citedOn: z.iso.date(),
+  role: typographyRole, fontId, variant: label.optional(), foundry: label.optional(), designer: label.optional(),
+  source: z.url({ protocol: /^https$/ }).max(2048), sourceType: evidenceSourceType.optional(),
+  citedOn: z.iso.date(), retrievedOn: z.iso.date().optional(),
   tier: z.enum(["official", "documented", "corroborated", "visual", "unverified"]),
   status: z.enum(["reviewed", "proposed", "withdrawn"]), customModification: z.boolean(),
-  note: z.string().min(1).max(1000),
+  letteringTreatment: letteringTreatment.optional(), evidenceSummary: z.string().trim().min(1).max(1000).optional(),
+  permissionStatus: evidencePermission.optional(), retentionPolicy: evidenceRetention.optional(),
+  reviewerId: z.string().trim().min(1).max(120).optional(), reviewMechanism: reviewMechanism.optional(),
+  reviewedOn: z.iso.date().optional(), claimVersion: z.int().min(1).max(999).default(1),
+  supersedesId: knowledgeClaimId.optional(), note: z.string().min(1).max(1000),
 });
+
+export const sourceBackedKnowledgeClaim = knowledgeClaim.extend({
+  sourceType: evidenceSourceType,
+  retrievedOn: z.iso.date(),
+  letteringTreatment,
+  evidenceSummary: z.string().trim().min(1).max(1000),
+  permissionStatus: evidencePermission,
+  retentionPolicy: evidenceRetention,
+});
+
+export const importedKnowledgeClaim = sourceBackedKnowledgeClaim.superRefine((claim, context) => {
+  if (claim.status === "reviewed" && (!claim.reviewedOn || (!claim.reviewerId && !claim.reviewMechanism))) {
+    context.addIssue({ code: "custom", path: ["reviewedOn"], message: "Reviewed claims require a review date and reviewer or review mechanism" });
+  }
+  if (claim.claimVersion === 1 && claim.supersedesId) {
+    context.addIssue({ code: "custom", path: ["supersedesId"], message: "The first claim version cannot supersede another claim" });
+  }
+  if (claim.claimVersion > 1 && !claim.supersedesId) {
+    context.addIssue({ code: "custom", path: ["supersedesId"], message: "Revised claims must identify the claim they supersede" });
+  }
+});
+
 export type KnowledgeClaim = z.infer<typeof knowledgeClaim>;
+export type ImportedKnowledgeClaim = z.infer<typeof importedKnowledgeClaim>;
+
+export function hasReviewedOriginalTypeface(claims: readonly KnowledgeClaim[], role: TypographyRole) {
+  const reviewed = claims.filter((claim) => claim.role === role && claim.status === "reviewed" && claim.tier !== "unverified");
+  if (new Set(reviewed.map((claim) => claim.fontId)).size !== 1) return false;
+  return reviewed.some((claim) => ["official", "documented"].includes(claim.tier) &&
+    (!claim.letteringTreatment || ["typeface", "modified-typeface"].includes(claim.letteringTreatment)));
+}
 
 const localAudio = z.object({
   sha256: assetHash, trackTitle: label.optional(), isrc: z.string().regex(/^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$/i).optional(),

@@ -7,7 +7,7 @@ import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
   type ReleaseEdition, type ReleaseReference, type RenderingFont, type TypographyFeedback, type TypographyOverride,
-  type TypographyRole, assetHash, catalogFont, fontCovers, knowledgeClaim, letteringAsset, neutralDirection, renderingFont, typographyRoles,
+  type TypographyRole, assetHash, catalogFont, fontCovers, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, neutralDirection, renderingFont, typographyRoles,
 } from "../../shared/typography";
 import {
   profiles, typographyAssets, typographyCatalog, typographyEditions, typographyFeedback,
@@ -43,7 +43,7 @@ type RoleProfile = NonNullable<AlbumTypographyProfile["roles"][TypographyRole]>;
 
 function identificationFor(claims: KnowledgeClaim[]): RoleProfile["identification"] {
   const reviewed = claims.filter((claim) => claim.status === "reviewed" && claim.tier !== "unverified");
-  const verified = reviewed.find((claim) => !claim.customModification && ["official", "documented"].includes(claim.tier));
+  const verified = reviewed.find((claim) => ["official", "documented"].includes(claim.tier));
   if (new Set(reviewed.map((claim) => claim.fontId)).size > 1) return { status: "conflicting", claims };
   const preferred = verified ?? reviewed[0];
   if (preferred) return { status: verified ? "verified" : "probable", fontId: preferred.fontId, claims };
@@ -135,7 +135,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
             where e.key = ${release.key} and e.active)`,
         )).limit(1);
         analysis = job?.result ?? null;
-        if (!analysis) {
+        if (!analysis && !hasReviewedOriginalTypeface(claims, "album-title")) {
           await db.execute(sql`
             insert into typography_jobs (id, edition_key, artwork_hash, catalog_version, model_version, status)
             select ${typographyJobId(catalogVersion)}, e.key, e.release->>'artworkHash', ${catalogVersion},

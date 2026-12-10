@@ -69,10 +69,15 @@ metadata provider is enabled for automatic discovery.
   the image. Enable `publishEvidence` only if the grant permits public OCR and region evidence. Spotify, Apple Music and YouTube provider artwork stays out of analysis
   by default. The local inspector can read approved artwork on-device and only
   sends its hash to the catalog when the listener requests that lookup.
-- Claims use independent `id` values and `reviewed`, `proposed`, or `withdrawn`
-  status. Conflicting reviewed claims remain visible. Record a correction
-  as a new claim and explicitly withdraw the old claim. Incoming feedback does
-  not update knowledge.
+- Reviewed claim imports require a source type, retrieval date, evidence
+  summary, lettering treatment, source permission, retention policy and review
+  mechanism/date. An `id` names one claim lineage within its release manifest.
+  Reimporting the same evidence is idempotent; changing it creates a new
+  immutable version linked to the prior database claim and retires the old
+  active row. Use separate IDs for independent sources, and include every claim
+  that should remain active in the current manifest. `reviewed`, `proposed`
+  and `withdrawn` remain separate claim statuses. Incoming user feedback does
+  not update shared knowledge.
 - Custom lettering requires an approved source hash, a normalized rendition hash,
   the matching role and text, license and proportional-scaling permission. The
   CLI accepts transparent PNG or WebP and a restricted path-only SVG subset.
@@ -116,7 +121,8 @@ TYPOGRAPHY_PYTHON=/tmp/chromo-typography-python/bin/python \
 npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db inspect youtube fixture_video
 ```
 
-An album profile request can queue an existing edition with a valid artwork and derived-data grant.
+An album profile request can queue an existing edition with a valid artwork and derived-data grant when it lacks a reviewed, unambiguous title attribution. If a reviewed official or documented title claim exists, profile lookup skips starting OCR. It still reuses completed recognition for other roles. The scheduled worker marks pending or retryable title jobs stale and does not recreate them.
+Recognition jobs currently cover the whole artwork. Skipping title OCR can therefore defer recognition for an unresolved artist name or another role until role-scoped jobs are available.
 For a metadata-only example, import
 [`charli-xcx-brat-2024.json`](../../typography/knowledge/charli-xcx-brat-2024.json)
 and inspect `apple 1739079976`. This edition documents the Arial family and

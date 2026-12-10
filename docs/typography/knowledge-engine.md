@@ -19,10 +19,10 @@ model or add another database or job queue.
 | --- | --- | --- |
 | 7A Providers | Code-defined source registry, reviewed access policies, typed discovery outcomes, bounded calls, retry backoff and an injected rate-limit gate. Mock tests cover success, failures, timeout, review bypass, conflict and disabled access. | A permitted live metadata adapter, shared rate-limit implementation, request budget, and live verification. No external adapter is enabled. |
 | 7B Identity | Operator imports link Spotify, Apple, YouTube, artwork hashes, and canonical MusicBrainz/Discogs release identifiers, validated UPC/EANs and local-audio hashes to a distinct edition key. Hash-bound local metadata accepts track title, ISRC, disc/track numbers and duration. | Automated metadata disambiguation, persisted resolution evidence and conflict status. MusicBrainz release-group IDs are metadata only and cannot resolve an edition by themselves. |
-| 7C Acquisition | Claims have role, font ID, optional variant, source URL, evidence tier, status and note. | Richer provenance and permissions, provider proposals, a separately moderated community submission path, and a legitimately sourced evaluation cohort. |
-| 7D Evidence | Claims can remain visible when a font is not deliverable. Different reviewed font IDs surface a conflict. | Reviewer and revision history, independent-source checks, family alias normalization, edition and role scope checks, withdrawn-claim invalidation, and policy-backed verification. |
+| 7C Acquisition | Reviewed imports require source type, retrieval date, evidence summary, lettering treatment, access and retention status, and a review mechanism/date. Provider results require equivalent provenance and stay proposed. | A separately moderated community submission path and a legitimately sourced evaluation cohort. |
+| 7D Evidence | Imports preserve immutable claim rows, increment revisions and link superseded claims. Official or documented identity stays verified even when the cover treatment is modified; rendering authorization remains separate. | Independent-source checks, family alias normalization, richer conflict resolution, role/edition scope enforcement, and withdrawal invalidation tests. |
 | 7E Substitutes | The resolver serves an authorized documented original, custom lettering or visual candidate. | Reviewed original-to-substitute relationships, a stored reason, license checks, coverage checks, and measurable human comparison. |
-| 7F Resolution | A cached edition profile resolves each typography role, and personal overrides are separate. | Demonstrate zero redundant analysis on a fully resolved role, safe enrichment for unknown releases, and non-disruptive upgrades when evidence improves. |
+| 7F Resolution | Profile reads reuse completed recognition for unresolved roles and skip new whole-artwork OCR when an active, unambiguous reviewed album-title attribution exists. Scheduled pending/retryable work for those editions becomes stale; unknown editions still queue. Personal overrides stay separate. | Recognition jobs are still whole-artwork jobs: skipping a resolved title can defer OCR for an unresolved artist-name or other role. Role-scoped jobs, safe profile upgrades at playback boundaries, and warm-cache discovery guarantees remain open. |
 | 7G Persistence | Editions, references, knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. | Claim history, source access policy, negative discovery caching, discovery budgets, and invalidation tests for knowledge and license changes. |
 | 7H Corrections | The inspector exposes evidence and accepts rate-limited visual feedback and personal overrides. | Inaccurate-attribution reports, evidence submissions, moderation, audit and rollback, plus a clear original-versus-rendered substitute explanation. |
 | 7I Evaluation | A 45-cover, five-manifest licensed OCR set and masked player comparisons are available. | Independent typeface labels and held-out knowledge cases, cohort metrics, all ten end-to-end scenarios, hosted rehearsal and an honest production-readiness report. |
@@ -85,3 +85,40 @@ with a request interval must be given a rate-limit gate before it can run.
 Chromo does not yet have a shared gate or a live metadata adapter, so this
 contract currently prevents those calls instead of approximating service
 limits with a per-process counter.
+
+## Claim provenance and revision slice
+
+New reviewed manifests require source type, exact source URL, retrieval and
+review dates, evidence summary, lettering treatment, access permission,
+retention policy, and either a reviewer ID or a review mechanism. The claim
+also keeps its edition and role scope, typeface family/variant, foundry/designer
+when documented, custom-modification flag and evidence tier. These fields live
+in the existing claim JSONB; no database migration is required. Readers still
+accept legacy claim records whose new provenance fields are absent.
+
+Within one release manifest, an `id` identifies a claim lineage. Reimporting
+identical evidence is idempotent. Changing it creates the next immutable
+`claimVersion`, links it to the prior database claim ID with `supersedesId`,
+and retires the previous active row. A correction does not overwrite its
+history. Independent attributions use different manifest IDs. The current
+manifest must list every claim intended to remain active for that edition.
+
+Typeface identification and lettering treatment are separate. A reviewed
+official or documented family attribution remains verified when the designer
+also used rasterization or another modified treatment. The resolver still
+serves only an authorized font, lettering asset, or fallback.
+
+## Knowledge-first recognition guard
+
+The profile and scheduled-worker paths use one shared rule: a single reviewed
+official or documented album-title family attribution, without a conflicting
+reviewed family, resolves the title identity. New OCR is not queued for that
+edition. Existing completed recognition remains available to resolve other
+roles, and editions without such a claim continue to use the recognition
+queue. Pending and retryable title jobs are made stale when the scheduled
+worker observes the reviewed claim.
+
+Recognition is still keyed to the entire artwork. Therefore a reviewed title
+can defer recognition that might have found the artist name or another role.
+The queue does not yet express missing roles, so this is a known limitation;
+the current behavior prioritizes zero redundant OCR for resolved titles.

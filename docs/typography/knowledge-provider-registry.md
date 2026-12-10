@@ -78,3 +78,12 @@ automated extraction permission, or a right to retain source page content.
 Every imported attribution still needs a source URL, evidence summary, exact
 edition scope, reviewer and retention decision before the claim model is
 considered complete.
+
+The reviewed importer additionally requires a retrieval date, source type,
+lettering treatment, explicit access and retention states, and either a
+reviewer identifier or a review mechanism/date. Existing JSONB claims remain
+readable during the transition. Each manifest ID is an immutable claim
+lineage: an identical import reuses its active row, while changed evidence
+creates a new version and a `supersedesId` link, then retires the old row.
+Independent attributions use independent IDs. See the provenance and revision
+section in the [knowledge-engine report](knowledge-engine.md).

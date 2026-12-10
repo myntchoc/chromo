@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { knowledgeClaim, type KnowledgeClaim, type ReleaseEdition } from "../shared/typography";
+import { importedKnowledgeClaim, type KnowledgeClaim, type ReleaseEdition } from "../shared/typography";
 import {
   allowsAutomaticDiscovery, knowledgeProviderDefinition,
   type KnowledgeProviderAccess,
@@ -13,8 +13,8 @@ export const providerHealth = z.object({
 
 const providerDiscoveryResult = z.discriminatedUnion("status", [
   z.object({ status: z.literal("none") }).strict(),
-  z.object({ status: z.literal("matches"), claims: z.array(knowledgeClaim).min(1).max(20) }).strict(),
-  z.object({ status: z.literal("conflicting"), claims: z.array(knowledgeClaim).min(2).max(20) }).strict(),
+  z.object({ status: z.literal("matches"), claims: z.array(importedKnowledgeClaim).min(1).max(20) }).strict(),
+  z.object({ status: z.literal("conflicting"), claims: z.array(importedKnowledgeClaim).min(2).max(20) }).strict(),
 ]);
 
 export type ProviderHealth = z.infer<typeof providerHealth>;

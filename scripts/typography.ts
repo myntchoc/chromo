@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { readFile, realpath, stat, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { promisify } from "node:util";
+import { isDeepStrictEqual, promisify } from "node:util";
 import { PGlite } from "@electric-sql/pglite";
 import { neon } from "@neondatabase/serverless";
 import { and, eq, sql } from "drizzle-orm";
@@ -12,8 +12,8 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { drizzle as pgliteDrizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
-import { assetHash, edition, fontId, fontSubset, knowledgeClaim, letteringAsset, recognition, releaseReference, renderingFont } from "../shared/typography";
-import { typographyAssets, typographyJobs } from "../server/db/schema";
+import { assetHash, edition, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, letteringAsset, recognition, releaseReference, renderingFont, sourceBackedKnowledgeClaim, type KnowledgeClaim } from "../shared/typography";
+import { typographyAssets, typographyEditions, typographyJobs, typographyKnowledge } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
 import { parseDatabaseEnv } from "../server/env";
@@ -31,7 +31,7 @@ const grant = z.object({
 });
 const operatorRelease = z.object({
   release: edition, artwork: grant.optional(),
-  knowledge: z.array(z.object({ id: fontId, claim: knowledgeClaim })).max(100).default([]),
+  knowledge: z.array(z.object({ id: fontId, claim: sourceBackedKnowledgeClaim.omit({ claimVersion: true, supersedesId: true }) })).max(100).default([]),
   lettering: z.array(z.object({
     asset: letteringAsset.omit({ width: true, height: true }), file: z.string().min(1).max(300),
     rendition: assetHash, web: z.literal(true),
@@ -135,7 +135,7 @@ async function runPython(command: string, args: string[]) {
     { timeout: 50_000, maxBuffer: 512 * 1024 });
 }
 
-async function importRelease(db: Db, path: string) {
+export async function importRelease(db: Db, path: string) {
   const folder = dirname(resolve(path));
   const config = operatorRelease.parse(JSON.parse((await readLocal(folder, path.split("/").at(-1) ?? "", 256 * 1024)).toString()));
   const { release, artwork } = config;
@@ -155,9 +155,8 @@ async function importRelease(db: Db, path: string) {
     return `${provider}:${id}`;
   }))];
   if (release.artworkHash) keys.push(`artwork:${release.artworkHash}`);
-  const claims = config.knowledge.map(({ id, claim }) => ({
-    id: `${release.key}/${id}/${digest(JSON.stringify(claim))}`, claim,
-  }));
+  const claimIds = config.knowledge.map(({ id }) => id);
+  if (new Set(claimIds).size !== claimIds.length) throw new Error("Knowledge claim manifest IDs must be unique");
   const imported: { id: string; hash: string; lettering: z.infer<typeof letteringAsset> }[] = [];
   for (const { asset, file, rendition } of config.lettering) {
     const source = await localPath(folder, file);
@@ -179,7 +178,31 @@ async function importRelease(db: Db, path: string) {
       await rm(temporary, { recursive: true, force: true });
     }
   }
-  await db.execute(sql`
+  await db.transaction(async (tx) => {
+    const history = await tx.select({ id: typographyKnowledge.id, claim: typographyKnowledge.claim,
+      active: typographyKnowledge.active, createdAt: typographyKnowledge.createdAt })
+      .from(typographyKnowledge).where(eq(typographyKnowledge.editionKey, release.key));
+    const claims = config.knowledge.map(({ id, claim: incoming }) => {
+      const prefix = `${release.key}/${id}/`;
+      const versions = history.filter((row) => row.id.startsWith(prefix)).sort((left, right) => {
+        const versionDelta = knowledgeClaim.parse(right.claim).claimVersion - knowledgeClaim.parse(left.claim).claimVersion;
+        return versionDelta || right.createdAt.getTime() - left.createdAt.getTime();
+      });
+      const matchesCurrent = versions.find((row) => row.active && isDeepStrictEqual(
+        claimEvidence(row.claim), claimEvidence(incoming),
+      ));
+      if (matchesCurrent) return { id: matchesCurrent.id, claim: knowledgeClaim.parse(matchesCurrent.claim) };
+      const previous = versions.find((row) => row.active) ?? versions[0];
+      const nextVersion = previous
+        ? Math.max(...versions.map((row) => knowledgeClaim.parse(row.claim).claimVersion)) + 1
+        : 1;
+      const parsed = importedKnowledgeClaim.parse(previous ? {
+        ...incoming, claimVersion: nextVersion, supersedesId: previous.id,
+      } : incoming);
+      return { id: `${release.key}/${id}/${digest(JSON.stringify(parsed))}`, claim: parsed };
+    });
+
+    await tx.execute(sql`
     with keys as (select distinct jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb) as key),
     incoming_claims as (
       select * from jsonb_to_recordset(${JSON.stringify(claims)}::jsonb) as x(id text, claim jsonb)
@@ -212,18 +235,39 @@ async function importRelease(db: Db, path: string) {
     insert into typography_lettering (id, edition_key, hash, lettering, active)
     select incoming_marks.id, saved.key, incoming_marks.hash, incoming_marks.lettering, true from incoming_marks cross join saved
     on conflict (id) do update set hash = excluded.hash, lettering = excluded.lettering, active = true
-  `);
+    `);
+  });
   log({ event: "typography_release_imported", release: release.key, references: new Set(keys).size });
 }
 
+function claimEvidence(value: unknown) {
+  const { claimVersion: _version, supersedesId: _supersedesId, ...evidence } = knowledgeClaim.parse(value);
+  return evidence;
+}
+
 export async function enqueueTypography(db: Db, catalogVersion: string) {
+  const claimRows = await db.select({ editionKey: typographyKnowledge.editionKey, claim: typographyKnowledge.claim })
+    .from(typographyKnowledge).innerJoin(typographyEditions, eq(typographyEditions.key, typographyKnowledge.editionKey))
+    .where(and(eq(typographyKnowledge.active, true), eq(typographyEditions.active, true)));
+  const claimsByEdition = new Map<string, KnowledgeClaim[]>();
+  for (const row of claimRows) {
+    const claims = claimsByEdition.get(row.editionKey) ?? [];
+    claims.push(knowledgeClaim.parse(row.claim));
+    claimsByEdition.set(row.editionKey, claims);
+  }
+  const resolvedTitleEditions = [...claimsByEdition].filter(([, claims]) =>
+    hasReviewedOriginalTypeface(claims, "album-title"),
+  ).map(([editionKey]) => editionKey);
   await db.execute(sql`
     update typography_jobs j set status = 'stale', lease = null, updated_at = now()
     from typography_editions e where j.edition_key = e.key and j.status in ('pending', 'processing', 'retryable')
       and (not e.active or j.artwork_hash is distinct from e.release->>'artworkHash'
         or j.catalog_version <> ${catalogVersion} or j.model_version <> ${modelVersion}
         or j.id <> ${typographyJobId(catalogVersion)}
-        or e.artwork_grant is null)
+        or e.artwork_grant is null
+        or (j.status in ('pending', 'retryable') and j.edition_key in (
+          select jsonb_array_elements_text(${JSON.stringify(resolvedTitleEditions)}::jsonb)
+        )))
   `);
   await db.execute(sql`
     insert into typography_jobs (id, edition_key, artwork_hash, catalog_version, model_version, status)
@@ -233,6 +277,7 @@ export async function enqueueTypography(db: Db, catalogVersion: string) {
         and artwork_grant->>'sha256' = release->>'artworkHash'
         and artwork_grant->>'source' in ('owned', 'licensed') then 'pending' else 'restricted' end
     from typography_editions e where active and release->>'artworkHash' is not null
+      and e.key not in (select jsonb_array_elements_text(${JSON.stringify(resolvedTitleEditions)}::jsonb))
     on conflict (id) do update set status = excluded.status, attempts = 0, result = null, lease = null,
       updated_at = now(), available_at = now()
     where (typography_jobs.status in ('restricted', 'stale') and excluded.status = 'pending')

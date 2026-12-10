@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { edition, knowledgeClaim } from "../shared/typography";
+import { edition, importedKnowledgeClaim } from "../shared/typography";
 import {
   checkTypographyProviderHealth, createTypographyKnowledgeProviderRegistry, discoverTypography,
   type TypographyKnowledgeProvider,
@@ -13,9 +13,11 @@ const release = edition.parse({
   artworkHash: null, references: [], evidence: "Operator-reviewed fixture release.",
 });
 
-const claim = (fontId: string) => knowledgeClaim.parse({
-  role: "album-title", fontId, source: "https://foundry.example/case-study", citedOn: "2026-12-11",
-  tier: "documented", status: "proposed", customModification: false, note: "Provider evidence awaiting review.",
+const claim = (fontId: string) => importedKnowledgeClaim.parse({
+  role: "album-title", fontId, source: "https://foundry.example/case-study", sourceType: "foundry-publication",
+  citedOn: "2026-12-11", retrievedOn: "2026-12-11", tier: "documented", status: "proposed",
+  customModification: false, letteringTreatment: "typeface", evidenceSummary: "The foundry source names this face for the album-title role.",
+  permissionStatus: "reference-only", retentionPolicy: "claim-metadata-only", note: "Provider evidence awaiting review.",
 });
 
 const provider = (overrides: Partial<TypographyKnowledgeProvider> = {}): TypographyKnowledgeProvider => ({
@@ -94,7 +96,7 @@ describe("typography knowledge provider policy", () => {
 
   it("rejects provider claims that try to bypass review", async () => {
     const result = await discoverTypography(provider({ async discover() {
-      return { status: "matches", claims: [knowledgeClaim.parse({ ...claim("fixture-font"), status: "reviewed" })] };
+      return { status: "matches", claims: [{ ...claim("fixture-font"), status: "reviewed" }] } as never;
     } }), release);
 
     expect(result).toEqual({ status: "failed", reason: "invalid-response" });

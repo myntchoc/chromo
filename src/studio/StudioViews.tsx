@@ -691,7 +691,7 @@ function LibraryLyricStatus({ track, options = {}, preferences }: {
 
 export function PlaylistLibrary({
   navigate, imported, clearImport, localPlayback, attachmentPath, getToken, sessionId, onRefresh,
-  preferences = defaultPreferences, songOptions = {}, localRecordings, removeLocalRecording,
+  preferences = defaultPreferences, sourceSettingsReady, songOptions = {}, localRecordings, removeLocalRecording,
 }: {
   navigate: Navigate;
   imported: ImportedLibrary | null;
@@ -700,6 +700,7 @@ export function PlaylistLibrary({
   localRecordings: readonly LocalTrack[];
   removeLocalRecording: (id: string) => void;
   preferences?: Preferences;
+  sourceSettingsReady: boolean;
   songOptions?: Readonly<Record<string, SourceOptions>>;
   attachmentPath?: (position: number) => string;
   getToken?: ReadToken;
@@ -897,8 +898,8 @@ export function PlaylistLibrary({
               {youtube?.embedAllowed === true && youtube.broadcast !== "upcoming" && <button type="button"
                 aria-haspopup="dialog" onClick={(event) => {
                   youtubePlayerTrigger.current = event.currentTarget;
-                  const recording = refreshOrigin?.provider === "youtube" && !isYoutubeAuthorized && !youtube.broadcast &&
-                    !preferences.disabledLyricProviders.includes("lrclib") ? lyricLookupRequest.safeParse({
+                  const recording = refreshOrigin?.provider === "youtube" && !isYoutubeAuthorized && !youtube.broadcast ?
+                    lyricLookupRequest.safeParse({
                       title: item.title,
                       artist: item.artist ?? item.channel?.match(/^(.+) - Topic$/)?.[1],
                       album: item.album ?? playlist?.title.match(/^Album - (.+)$/)?.[1],
@@ -944,7 +945,8 @@ export function PlaylistLibrary({
         <h2 id="studio-youtube-heading">YouTube player</h2>
         <button type="button" onClick={() => youtubePlayer.current?.close()}>Close</button>
       </header>
-      {youtubePlayback && <YouTubePlayer key={youtubePlayback.id} playback={youtubePlayback} getToken={getToken} preferences={preferences} />}
+      {youtubePlayback && <YouTubePlayer key={youtubePlayback.id} playback={youtubePlayback} getToken={getToken}
+        preferences={preferences} sourceSettingsReady={sourceSettingsReady} />}
     </dialog>
   </main>;
 }

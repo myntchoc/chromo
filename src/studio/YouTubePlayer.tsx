@@ -13,7 +13,7 @@ import { maxTimingOffsetMs } from "../visualizer/source-options";
 type YouTubeClock = { getCurrentTime(): number; getPlayerState(): number; destroy(): void };
 type YouTubeAPI = {
   Player: new (iframe: HTMLIFrameElement, options: {
-    events: { onReady: () => void; onError: () => void };
+    events: { onReady: () => void; onError: (event: { data: number }) => void };
   }) => YouTubeClock;
 };
 
@@ -58,6 +58,15 @@ export type YouTubePlayback = { id: string; title: string; sourceUrl: string; re
 type TimedLyrics = Extract<Lyrics, { kind: "timed" }>;
 const noLyrics: Lyrics = { kind: "none" };
 
+function createFrame(src: string, title: string) {
+  const iframe = document.createElement("iframe");
+  iframe.title = title;
+  iframe.src = src;
+  iframe.referrerPolicy = "strict-origin-when-cross-origin";
+  iframe.allowFullscreen = true;
+  return iframe;
+}
+
 function systemAccessibility() {
   return {
     reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -65,8 +74,8 @@ function systemAccessibility() {
   };
 }
 
-export function YouTubePlayer({ playback, getToken, preferences }: {
-  playback: YouTubePlayback; getToken?: () => Promise<string | null>; preferences: Preferences;
+export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsReady }: {
+  playback: YouTubePlayback; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
 }) {
   const { id, title, recording, sourceUrl } = playback;
   const [offsetOverride, setOffsetOverride] = useState<number>();
@@ -77,17 +86,24 @@ export function YouTubePlayer({ playback, getToken, preferences }: {
   const [lyrics, setLyrics] = useState<TimedLyrics>();
   const [position, setPosition] = useState<number>();
   const [feedback, setFeedback] = useState("");
-  const [timingUnavailable, setTimingUnavailable] = useState(false);
+  const [canRetryTiming, setCanRetryTiming] = useState(false);
   const retryTiming = useRef<() => void>(undefined);
   const request = useRef<AbortController | null>(null);
   const apiEnabled = Boolean(recording && getToken);
   const access = useLyricAccess(recording ? getToken : undefined, "youtube");
-  const canLookUp = typeof access === "object" && access.lrclib;
+  const canLookUp = sourceSettingsReady && !preferences.disabledLyricProviders.includes("lrclib") &&
+    typeof access === "object" && access.lrclib;
   const durationMs = recording?.durationMs;
   const timedStage = useMemo(() => lyrics && durationMs !== undefined ? lyricsWithDisplayEnds(lyrics, durationMs) : lyrics,
     [lyrics, durationMs]);
   const readingFont = useMemo(() => preferences.preferReadingFont || needsReadingFont(lyrics ?? noLyrics, title),
     [lyrics, preferences.preferReadingFont, title]);
+
+  useEffect(() => {
+    if (canLookUp || !request.current) return;
+    request.current.abort();
+    setFeedback("");
+  }, [canLookUp]);
 
   useEffect(() => {
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -102,20 +118,16 @@ export function YouTubePlayer({ playback, getToken, preferences }: {
   }, []);
 
   useEffect(() => {
-    const iframe = document.createElement("iframe");
     const url = new URL(`https://www.youtube-nocookie.com/embed/${id}`);
     if (apiEnabled) {
       url.searchParams.set("enablejsapi", "1");
       url.searchParams.set("origin", window.location.origin);
     }
-    iframe.title = title;
-    iframe.src = url.href;
-    iframe.referrerPolicy = "strict-origin-when-cross-origin";
-    iframe.allowFullscreen = true;
+    const iframe = createFrame(url.href, title);
     frame.current = iframe;
     host.current?.appendChild(iframe);
     return () => {
-      iframe.remove();
+      frame.current?.remove();
       frame.current = null;
       request.current?.abort();
       request.current = null;
@@ -125,13 +137,12 @@ export function YouTubePlayer({ playback, getToken, preferences }: {
   const hasLyrics = Boolean(lyrics);
   useEffect(() => {
     if (!hasLyrics) return;
-    const iframe = frame.current;
-    if (!iframe) return;
     let disposed = false;
     let clock: YouTubeClock | undefined;
     let ready = false;
     let playerErrored = false;
     let connecting = false;
+    let replaceOnRetry = false;
     let animation: number | undefined;
     let deadline: number | undefined;
 
@@ -141,12 +152,14 @@ export function YouTubePlayer({ playback, getToken, preferences }: {
       connecting = false;
     }
 
-    function failed() {
+    function failed(embeddingDenied = false) {
       if (disposed) return;
       stopSampling();
       setPosition(undefined);
-      setTimingUnavailable(true);
-      setFeedback("YouTube playback timing is unavailable.");
+      setCanRetryTiming(!embeddingDenied);
+      setFeedback(embeddingDenied
+        ? "YouTube does not allow this recording to play here. Choose Open on YouTube to watch it."
+        : "YouTube playback timing is unavailable.");
     }
 
     function sample() {
@@ -170,25 +183,47 @@ export function YouTubePlayer({ playback, getToken, preferences }: {
 
     function connect() {
       if (disposed || connecting) return;
+      let iframe = frame.current;
+      if (!iframe) return;
+      if (replaceOnRetry) {
+        const nextFrame = createFrame(iframe.src, iframe.title);
+        frame.current = nextFrame;
+        clock?.destroy();
+        iframe.remove();
+        host.current?.appendChild(nextFrame);
+        iframe = nextFrame;
+        clock = undefined;
+        ready = false;
+        playerErrored = false;
+        replaceOnRetry = false;
+      }
+      const target = iframe;
       connecting = true;
-      setTimingUnavailable(false);
+      setCanRetryTiming(false);
       setFeedback("Connecting lyrics to playback…");
-      deadline = window.setTimeout(failed, 12_000);
+      deadline = window.setTimeout(() => {
+        replaceOnRetry = Boolean(clock);
+        failed();
+      }, 12_000);
       animation = window.requestAnimationFrame(tick);
       if (clock) {
         sample();
         return;
       }
       void loadPlayerApi().then(({ Player }) => {
-        if (disposed || !connecting || !iframe) return;
-        clock = new Player(iframe, { events: {
-          onReady: () => { ready = true; },
-          onError: () => {
+        if (disposed || !connecting || frame.current !== target) return;
+        clock = new Player(target, { events: {
+          onReady: () => {
+            if (frame.current === target) ready = true;
+          },
+          onError: ({ data }) => {
+            if (frame.current !== target) return;
             playerErrored = true;
-            failed();
+            replaceOnRetry = !ready;
+            failed(data === 101 || data === 150);
           },
         } });
-      }).catch(failed);
+      }).catch(() => failed());
     }
 
     retryTiming.current = connect;
@@ -261,7 +296,7 @@ export function YouTubePlayer({ playback, getToken, preferences }: {
               <small>Shares the track title, artist, album, and duration with LRCLIB.</small>
             </div>}
             {feedback && <p role="status">{feedback}</p>}
-            {timingUnavailable && <button type="button" onClick={() => retryTiming.current?.()}>Retry lyric sync</button>}
+            {canRetryTiming && <button type="button" onClick={() => retryTiming.current?.()}>Retry lyric sync</button>}
             {lyrics && <a href="https://lrclib.net/">Lyrics from LRCLIB</a>}
           </footer>
         </div>

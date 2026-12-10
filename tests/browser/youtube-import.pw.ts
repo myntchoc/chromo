@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { defaultPreferences } from "../../shared/contracts";
 import { youtubeReadScope } from "../../shared/playlists";
 
 test("only plays an eligible YouTube video in its visible native player", async ({ page, context }) => {
@@ -82,6 +83,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   let allowed = false;
   let sdkRequests = 0;
   let embeds = 0;
+  await page.clock.install();
 
   await context.route(/^https?:/, async (route) => {
     const url = new URL(route.request().url());
@@ -97,18 +99,22 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
         contentType: "application/javascript", body: `
           let time = 0;
           let state = 1;
+          let connections = 0;
           const updateTime = (event) => { time = event.detail; state = 1; };
           window.YT = { Player: class {
             constructor(frame, { events }) {
               if (frame.title !== "drop dead") throw new Error("Wrong recording");
               window.addEventListener("fixture-video-time", updateTime);
-              this.fail = () => { state = -1; events.onError(); };
+              this.frame = frame;
+              this.fail = (event) => { state = -1; events.onError({ data: event.detail ?? 5 }); };
               window.addEventListener("fixture-clock-error", this.fail);
-              queueMicrotask(events.onReady);
+              if (++connections > 1) queueMicrotask(events.onReady);
+              window.dispatchEvent(new Event("fixture-clock-created"));
             }
             getCurrentTime() { return time; }
             getPlayerState() { return state; }
             destroy() {
+              this.frame.remove();
               window.removeEventListener("fixture-video-time", updateTime);
               window.removeEventListener("fixture-clock-error", this.fail);
             }
@@ -118,6 +124,9 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
       });
     }
     if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/api/preferences") return route.fulfill({
+      json: { ...defaultPreferences, preferencesVersion: 0, updatedAt: null },
+    });
     if (url.pathname === "/api/playlists/capabilities") return route.fulfill({
       json: { spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false },
     });
@@ -138,9 +147,13 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
       lookups += 1;
       return route.fulfill({ json: { kind: "match", id: 1, lyrics: { kind: "timed", lines: [
         { kind: "line", id: "earlier", startMs: 1500, text: "Earlier test cue" },
-        { kind: "words", id: "later", startMs: 4000, words: [
-          { startMs: 4000, text: "Later " }, { startMs: 4800, text: "test cue" },
+        { kind: "words", id: "later", startMs: 7000, words: [
+          { startMs: 7000, text: "Later " }, { startMs: 7800, text: "test cue" },
         ] },
+      ], untimedTranscript: [
+        { id: "verse-1", text: "Earlier test cue" },
+        { id: "verse-2", text: "Untimed verse" },
+        { id: "verse-3", text: "Later test cue" },
       ] } } });
     }
     return route.continue();
@@ -173,16 +186,25 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   }, seconds);
   const retry = page.getByRole("button", { name: "Retry lyric sync" });
   await expect(retry).toBeVisible();
-  const originalEmbeds = embeds;
+  const created = page.evaluate(() => new Promise<void>((resolve) => {
+    window.addEventListener("fixture-clock-created", () => resolve(), { once: true });
+  }));
+  await retry.click();
+  await created;
+  await page.clock.fastForward(12_000);
+  await expect(retry).toBeVisible();
   await retry.click();
   await expect(lyrics).toBeVisible();
+  const recoveredEmbeds = embeds;
   await expect(current).toHaveText("drop dead");
   await expect(iframe).toBeInViewport({ ratio: 1 });
   await movePlayer(2);
   await expect(current).toHaveText("Earlier test cue");
   await expect(current).toBeInViewport({ ratio: 0.5 });
   await expect(lyrics.locator(".lyric-nearby").last()).toHaveText("Later test cue");
-  await movePlayer(5);
+  await movePlayer(6);
+  await expect(current).toHaveText("drop dead");
+  await movePlayer(8);
   await expect(current).toHaveText("Later test cue");
   await expect(current.locator("[data-active=true]")).toHaveText("test cue");
   await movePlayer(2);
@@ -190,7 +212,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await offset.focus();
   await offset.press("End");
   await expect(offset).toHaveAttribute("aria-valuetext", "30000 milliseconds");
-  await expect(current).toHaveText("Later test cue");
+  await expect(current).toHaveText("drop dead");
   await page.getByRole("button", { name: "Reset offset" }).click();
   await expect(current).toHaveText("Earlier test cue");
   await transcript.click();
@@ -201,13 +223,67 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await expect(lyrics).toHaveCount(0);
   await expect(page.locator(".demo-transcript").getByText("Later test cue")).toBeVisible();
   await retry.click();
-  await movePlayer(5);
+  await movePlayer(8);
   await expect(current).toHaveText("Later test cue");
   expect(lookups).toBe(1);
   expect(sdkRequests).toBe(2);
-  expect(embeds).toBe(originalEmbeds);
+  expect(embeds).toBe(recoveredEmbeds);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("fixture-clock-error", { detail: 150 })));
+  await expect(page.getByText(/YouTube does not allow this recording to play here/)).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open on YouTube (new tab)" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(lyrics).toHaveCount(0);
+});
+
+test("public YouTube lookup stays hidden while loading an account's saved LRCLIB opt-out", async ({ page, context }) => {
+  const origin = "http://127.0.0.1:4188";
+  const playlistId = "PLpublicFixture1234";
+  const videoId = "A1b2C3d4E5f";
+  let releaseSettings = () => {};
+  const pendingSettings = new Promise<void>((resolve) => { releaseSettings = resolve; });
+  await context.route(/^https?:/, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === "https://www.youtube-nocookie.com") return route.fulfill({
+      contentType: "text/html", body: "<button>Play video</button>",
+    });
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/api/preferences") {
+      await pendingSettings;
+      return route.fulfill({
+        json: { ...defaultPreferences, disabledLyricProviders: ["lrclib"], preferencesVersion: 1, updatedAt: null },
+      });
+    }
+    if (url.pathname === "/api/playlists/capabilities") return route.fulfill({
+      json: { spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false },
+    });
+    if (url.pathname === "/api/playlists/import") return route.fulfill({ json: { completion: "complete", playlist: {
+      title: "Album - Fixture album", origin: { provider: "youtube", id: playlistId }, entries: [{
+        source: "youtube", id: videoId, title: "Fixture recording", channel: "Fixture artist - Topic", durationMs: 225_000,
+        availability: "listed", youtubeVideo: { embedAllowed: true },
+      }],
+    } } });
+    if (url.pathname === "/api/lyrics/capabilities") return route.fulfill({ json: { lrclib: true, unison: false } });
+    return route.continue();
+  });
+
+  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.getByLabel("Playlist URL").fill(`https://music.youtube.com/playlist?list=${playlistId}`);
+  await page.getByRole("button", { name: "Import playlist", exact: true }).click();
+  await page.getByRole("link", { name: "Open library" }).click();
+  const capability = page.waitForResponse((response) => response.url().includes("/api/lyrics/capabilities?source=youtube"));
+  await page.getByRole("button", { name: "Open YouTube player" }).click();
+  await capability;
+  await expect(page.frameLocator('iframe[title="Fixture recording"]').getByRole("button", { name: "Play video" })).toBeVisible();
+  const lookup = page.getByRole("button", { name: "Look up synced lyrics" });
+  try {
+    await expect(lookup).toHaveCount(0);
+  } finally {
+    const settings = page.waitForResponse((response) => response.url().includes("/api/preferences?view=studio"));
+    releaseSettings();
+    await settings;
+  }
+  await expect(lookup).toHaveCount(0);
 });
 
 test("private YouTube playlists use a fresh consent code and preserve metadata when refresh is denied", async ({ page, context }) => {

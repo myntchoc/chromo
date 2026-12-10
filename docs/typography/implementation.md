@@ -26,7 +26,7 @@ rights-cleared font specimens and original synthetic covers for recognition test
 | Phase | Status | Components and verification |
 | --- | --- | --- |
 | 1. Catalog and licensing | Complete with documented limitations | `typography/catalog.py`, starter source adapter, catalog publisher and delivery API. Ingested and published 21 pinned fonts to isolated PostgreSQL. Outer worker deployment and integration gates remain separate. |
-| 2. Detection and retrieval | Blocked | `typography/recognize.py` detects real title regions and rejects uncertain matches. V5 indexed retrieval was 15/15 on the original evaluation and 38/40 on fresh synthetic labels. V7 placed the source in the retrieval top five on 20/26 multilingual synthetic titles. The first independent corpus associated 2/8 printed titles. A larger corpus, independent typeface labels and generalization across scripts and stylization remain open. |
+| 2. Detection and retrieval | Blocked | `typography/recognize.py` detects real title regions and rejects uncertain matches. V5 indexed retrieval was 15/15 on the original evaluation and 38/40 on fresh synthetic labels. V7 placed the source in the retrieval top five on 20/26 multilingual synthetic titles. V9 associated 4/17 printed titles in the 19-cover corpus and 0/6 in the held-out split. A larger corpus, independent typeface labels and generalization across scripts and stylization remain open. |
 | 3. Reranking | Complete with documented limitations | Same-text overlap and nine or fewer variable-axis specimens per candidate. V5 controlled top-five after reranking was 15/15 on original labels and 39/40 on fresh labels. No broad independent evaluation of transforms, typography scripts, or variable axes. |
 | 4. Procedural typography | Blocked | `TypographyTitle.tsx`, `typography.css`, the existing palette and lyric stage produce procedural lighting, texture, sizing, alignment and motion effects. Synthetic screen captures are available. Discovery rights and human fidelity rubric remain open. |
 | 5. Profiles and jobs | Complete with documented limitations | Migrations `0005` and `0006`, Pages routes, isolated worker, alias and profile tests, deduplication and lease recovery. A local run persisted a resolved profile. Hosted migration, operating budgets and cache latency at load remain unmeasured. |
@@ -178,9 +178,39 @@ expanded set still lacks independently documented typeface labels.
 | False title association on an untitled cover | 0/2 | 0/2 |
 
 Both versions used the same 19 inputs and catalog. The pooled improvement
-comes from the development case that motivated the change. For example, one
-remaining issue on *What We Bring* is a single OCR line containing both
-the artist and album title. V8 did not associate that title.
+comes from the development case that motivated the change.
+
+### V9 artist and title on one OCR line
+
+When one OCR line contains both the complete album title and artist credit,
+the worker checks for a unique word boundary with sufficient OCR confidence
+and separate, vertically aligned rectangles. It derives each region from
+its own OCR word boxes. The title's visual comparison uses a crop that stays
+inside its horizontal bounds. Ambiguous partitions remain unresolved, and the
+region limit preserves both sides of a recovered credit.
+
+On *What We Bring*, V9 separated `BEN WENDEL` from `WHAT WE BRING`.
+The title box overlapped the manual annotation at 0.853 IoU. The local
+worker stored both regions and 12 title candidates. No candidate cleared the
+acceptance gates, so the profile kept neutral fallback.
+
+In a four-cover generated test, two Archivo titles with nearby Instrument
+Serif artist credits correctly matched Archivo in both reading orders.
+The worker withheld a match for a Bebas Neue title when its source face was
+removed from the evaluation index. It also left a repeated-word line
+unassigned when two different artist/title splits fit the metadata.
+
+| Expanded corpus | V8 | V9 |
+| --- | ---: | ---: |
+| Title association across 19 covers | 3/17 | 4/17 |
+| Title association on six held-out artist groups | 0/6 | 0/6 |
+| Literal whole-title transcription | 2/17 | 3/17 |
+| Annotated boxes overlapping OCR | 10/23 | 11/23 |
+| False title association on an untitled cover | 0/2 | 0/2 |
+
+*What We Bring* was a development case. The six held-out titles remain
+unassociated. The evidence still does not support an independent estimate
+of typeface-identification accuracy.
 
 ## Player and shaping measurements
 

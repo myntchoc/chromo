@@ -69,6 +69,22 @@ class RecognitionTest(unittest.TestCase):
         groups = split_shared_credit(row, "Title", "Artist")
         self.assertEqual([item["rect"] for item in groups], [[58, 94, 112, 114], [116, 94, 166, 114]])
 
+    def test_shared_credit_mask_excludes_adjacent_artist_ink(self):
+        from PIL import ImageDraw
+        from recognize import observed_mask
+
+        image = Image.new("RGB", (130, 70), "white")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((20, 22, 33, 41), fill="black")
+        draw.rectangle((50, 22, 59, 41), fill="black")
+        draw.rectangle((61, 22, 68, 41), fill="black")
+        bounds = [20, 22, 60, 42]
+        regular = observed_mask(image, bounds)
+        shared = observed_mask(image, bounds, tight_horizontal=True)
+        self.assertEqual(regular.size, (42, 20))
+        self.assertEqual(shared.size, (40, 20))
+        self.assertEqual(shared.getpixel((39, 0)), 255)
+
     def test_split_title_requires_a_single_ordered_reading(self):
         image = Image.new("RGB", (300, 300))
         first = DetectedLine("THE WINTER", .94, [48, 15, 242, 45], image)

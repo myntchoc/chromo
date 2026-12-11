@@ -548,10 +548,18 @@ it("keeps restricted verified identification and font delivery independent", asy
   expect(await request(`asset?hash=${withheld}`)).toHaveProperty("status", 404);
   const response = await request(`asset?hash=${asset}`);
   expect(response.headers.get("content-type")).toBe("font/woff2");
+  expect(response.headers.get("cache-control")).toBe("private, no-cache");
+  const etag = `"${asset}"`;
+  expect(response.headers.get("etag")).toBe(etag);
   expect(await response.text()).toBe("wOF2");
+  const conditional = { headers: { "if-none-match": `"unrelated", W/${etag}` } };
+  expect(await request(`asset?hash=${asset}`, conditional)).toHaveProperty("status", 304);
   await db.update(typographyCatalog).set({ active: false }).where(eq(typographyCatalog.key, "open.regular"));
-  expect(await request(`asset?hash=${asset}`)).toHaveProperty("status", 404);
-  await db.update(typographyCatalog).set({ active: true }).where(eq(typographyCatalog.key, "open.regular"));
+  try {
+    expect(await request(`asset?hash=${asset}`, conditional)).toHaveProperty("status", 404);
+  } finally {
+    await db.update(typographyCatalog).set({ active: true }).where(eq(typographyCatalog.key, "open.regular"));
+  }
 });
 
 it("renders only a covered and authorized reviewed substitute for the attributed edition", async () => {
@@ -946,7 +954,7 @@ process.stdout.write(JSON.stringify({ model: "${typographyModelVersion}", catalo
   }
 });
 
-it("merges completed recognition results from partial role scopes", async () => {
+it("merges scoped results and supersedes a cached inference without losing its evidence", async () => {
   const key = "role-scope.partial-results";
   const artworkHash = "7".repeat(64);
   const scopedRelease: ReleaseEdition = {
@@ -973,12 +981,38 @@ it("merges completed recognition results from partial role scopes", async () => 
         'completed', ${JSON.stringify(result)}::jsonb from typography_editions e where e.key = ${key}`);
     }
 
-    const profile = await repo.profile({ provider: "spotify", id: "role-scope-partial-results" });
+    const profilePath = "profile?provider=spotify&id=role-scope-partial-results";
+    const profile = profileBody.parse(await (await request(profilePath)).json()).profile;
     expect(profile?.roles["album-title"]?.method).toBe("visual-match");
     expect(profile?.roles["artist-name"]?.method).toBe("visual-match");
     expect((await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key)))
       .map(({ roleScope }) => roleScope)).toEqual([["album-title"], ["artist-name"]]);
+    const [licensed] = await db.select().from(typographyCatalog).where(eq(typographyCatalog.key, "open.regular"));
+    if (!licensed) throw new Error("The fixture catalog must include an authorized face");
+    const reviewedFontId = "fixture-reviewed-title.regular";
+    await db.insert(typographyCatalog).values({ ...licensed, key: reviewedFontId,
+      entry: { ...licensed.entry, family: "Reviewed Fixture" } });
+    await db.insert(typographyKnowledge).values({ id: "fixture-reviewed-title", editionKey: key, claim: {
+      role: "album-title", fontId: reviewedFontId, status: "reviewed", tier: "official",
+      source: "https://foundry.example/fixture-reviewed-title", citedOn: "2026-12-11", claimVersion: 1,
+      customModification: false, letteringTreatment: "typeface", note: "Primary attribution for the exact edition.",
+    } });
+    const upgraded = profileBody.parse(await (await request(profilePath)).json()).profile;
+    expect(upgraded.id).not.toBe(profile.id);
+    expect(upgraded.roles["album-title"]).toMatchObject({
+      method: "verified-original", font: { id: reviewedFontId },
+      identification: { status: "verified", fontId: reviewedFontId },
+    });
+    expect(upgraded.roles["artist-name"]?.method).toBe("visual-match");
+    const [historical] = await db.select().from(typographyProfiles).where(eq(typographyProfiles.id, profile.id));
+    expect(historical?.profile.roles["album-title"]).toMatchObject({ method: "visual-match", font: { id: "open.regular" } });
+    const jobs = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
+    expect(jobs).toHaveLength(2);
+    expect(jobs.find(({ roleScope }) => roleScope.includes("album-title"))).toMatchObject({
+      status: "completed", result: { regions: [{ match: "open.regular" }] },
+    });
   } finally {
+    await db.delete(typographyCatalog).where(eq(typographyCatalog.key, "fixture-reviewed-title.regular"));
     await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
   }
 });

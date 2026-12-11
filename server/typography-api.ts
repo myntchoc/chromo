@@ -47,8 +47,15 @@ export async function handleTypography(request: Request, repository: Repository,
     const asset = await repository.asset(id.data);
     if (!asset) return missing();
     headers.set("content-type", asset.contentType === "text/plain" ? "text/plain; charset=utf-8" : asset.contentType);
-    headers.set("cache-control", "public, max-age=300");
+    headers.set("cache-control", "private, no-cache");
+    const etag = `"${id.data}"`;
+    headers.set("etag", etag);
     headers.set("content-security-policy", "default-src 'none'; sandbox");
+    const validators = request.headers.get("if-none-match")?.matchAll(/(?:^|,)\s*(\*|(?:W\/)?"[^"]*")\s*(?=,|$)/g);
+    if (validators && Array.from(validators, ([, tag]) => tag).some((tag) =>
+      tag === "*" || tag === etag || tag === `W/${etag}`)) {
+      return new Response(null, { status: 304, headers });
+    }
     return new Response(Uint8Array.from(atob(asset.bytesBase64), (char) => char.charCodeAt(0)), { headers });
   }
 

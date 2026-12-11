@@ -129,8 +129,8 @@ regions for an artist-only job.
 Typeface candidates and matches are now retained for both supported roles.
 Older v12 results are not treated as coverage for the v13 recognizer, so the
 new artist matching behavior can be generated rather than hidden by a legacy
-completed job. The available-cover V13 run is recorded under combined
-licensed corpus evaluation. Full cohort and workload metrics remain open.
+completed job. The complete V13 run on the five current manifests is recorded below. Independent
+typeface labels and production workload metrics remain open.
 
 ## CHROMO-03 role-scope verification follow-up
 
@@ -463,8 +463,8 @@ python typography/evaluate_corpus.py typography/corpus-independent.json \
 
 The combined manifests passed validation for all 45 covers. The run still
 needs all pinned assets and the pinned OCR data. Wikimedia returned HTTP 429
-during staging and again during a paced resume. Ten covers were hash-verified
-locally. The full real-cover OCR gate remains open. None of the 45 manifest
+during staging and again during a paced resume. Ten covers were initially hash-verified. A later paced resume verified all
+45 files, and the full local run completed. None of the 45 manifest
 cases has an independently documented typeface label, so the cohort cannot
 establish typeface precision or rejection accuracy.
 
@@ -495,3 +495,35 @@ font match. The combined-role run associated artist text on the same two
 covers. The artist-only run returned zero title regions. This verifies
 scope on the staged set. It does not establish artist OCR recall or typeface
 accuracy. The Python suite passed 52 tests and 33 subtests.
+
+## End-to-end acceptance coverage
+
+| Case | Local evidence | Remaining verification |
+| --- | --- | --- |
+| A. Known licensed original | Profile integration verifies reviewed rendering, role-scoped OCR bypass, and snapshot reuse. Browser fixtures load a licensed font. | Run one reviewed edition through the hosted profile and asset endpoints. |
+| B. Restricted original | Profile integration checks the retained attribution, denied original binary, and authorized substitute. Browser fixtures render the substitute and show its reason. | Verify delivery and human fidelity on a rights-cleared real edition. |
+| C. Unknown release | The API returns a fallback and queues approved recognition. Worker tests verify scope and persisted output. Provider failures return bounded outcomes. | Run discovery, real OCR, and fallback together against a hosted unknown edition. |
+| D. Alternate edition | The profile API distinguishes alternate artwork and rejects conflicting aliases. | Exercise real alternate-edition identity evidence. |
+| E. Conflicting claims | Profile integration verifies abstention for conflicting variants and preserves the evidence. | Inspect a real conflicting case in the player. |
+| F. Custom lettering | The resolver checks edition, role, and intended text. Lyric browser tests cover independent reading fonts. | Render a permitted wordmark and readable lyrics in the same end-to-end case. |
+| G. Provider outage | Chromium and WebKit retain typography through a fixture 503 and keep timed local playback running. | Exercise palette and mascot alongside a live provider outage or hosted fault injection. |
+| H. License withdrawal | Integration verifies profile invalidation and asset denial. Cached assets require revalidation, and a conditional fetch returns 404 when the catalog grant is withdrawn. | Verify hosted cache behavior. |
+| I. Community correction | API and database tests cover personal overrides, pending reports, acceptance, rejection, withdrawal and restoration. | Rehearse the hosted operator workflow. |
+| J. Cached inferred match | Profile integration verifies a reviewed title replaces a cached inference while the original snapshot and completed OCR job remain stored. | Verify the full journey on a real, rights-cleared edition. |
+
+The asset endpoint permits browser caching but checks authorization again
+before validating a cached copy. This limits reuse through the HTTP cache.
+It does not recall bytes already received by a client.
+
+## Full V13 corpus result
+
+The full local run processed 45 hash-verified covers across all five manifests.
+V13 associated 10 of 43 printed album titles, including 2 of 16 held-out
+titles. The pooled Wilson 95% interval was 0.132 to 0.377. Neither of the two
+no-title covers produced a false title association. It associated artist text
+on 12 covers and returned artist candidates on eight. It accepted no artist
+typeface match.
+
+The V13 title totals match the recorded V12 totals. One V13 run does not
+establish a performance difference. The corpus still lacks independent
+typeface labels, and the larger cohort and hosted rehearsal remain open.

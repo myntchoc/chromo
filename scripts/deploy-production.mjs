@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { cp, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { productionUrl, smokeProduction } from "./production-smoke.mjs";
+
+const projectName = "chromo";
+const branch = "main";
+const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token, GITHUB_SHA: sha } = process.env;
+assert.match(account ?? "", /^[a-f0-9]{32}$/, "Set the production CLOUDFLARE_ACCOUNT_ID variable");
+assert.ok(token, "Set the production CLOUDFLARE_API_TOKEN secret");
+assert.match(sha ?? "", /^[a-f0-9]{40}$/, "Expected a GitHub commit SHA");
+
+function git(...args) {
+  return execFileSync("git", args, { encoding: "utf8" }).trim();
+}
+
+async function pages(path = "", method = "GET", payload) {
+  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/pages/projects/${projectName}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: payload && JSON.stringify(payload),
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
+  });
+  assert.ok(response.ok, `Cloudflare Pages ${method} failed with HTTP ${response.status}`);
+  const body = await response.json();
+  assert.ok(body.success && body.result, `Cloudflare Pages ${method} did not succeed`);
+  return body.result;
+}
+
+function commit(deployment) {
+  return deployment?.deployment_trigger?.metadata?.commit_hash;
+}
+
+function bindings(entries) {
+  assert.ok(entries, "Cloudflare must report production bindings");
+  return Object.fromEntries(Object.entries(entries).map(([name, binding]) => [
+    name,
+    binding.type === "plain_text" ? { type: binding.type, value: binding.value } : { type: binding.type },
+  ]));
+}
+
+function verifyBindings(actual, expected, name) {
+  // Report only binding names. Values from the Pages project must stay out of logs.
+  const different = [...new Set([...Object.keys(actual), ...Object.keys(expected)])]
+    .filter((key) => JSON.stringify(actual[key]) !== JSON.stringify(expected[key]));
+  assert.equal(different.length, 0, `${name} binding mismatch: ${different.join(", ")}`);
+}
+
+async function waitForDeployment(previousId) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const project = await pages();
+    const active = project.canonical_deployment;
+    if (active?.id !== previousId && commit(active) === sha && active.latest_stage?.status === "success") {
+      return { project, active };
+    }
+    await delay(2_000);
+  }
+  throw new Error("Cloudflare did not activate the expected production deployment");
+}
+
+assert.equal(git("rev-parse", "HEAD"), sha);
+const project = await pages();
+assert.equal(project.production_branch, branch);
+assert.ok(project.domains.includes(new URL(productionUrl).host), "Cloudflare project is missing the production domain");
+const previous = project.canonical_deployment;
+assert.ok(previous?.id && previous.latest_stage?.status === "success", "Expected a healthy rollback target");
+const production = project.deployment_configs.production;
+const expected = bindings(production.env_vars);
+verifyBindings(bindings(previous.env_vars), expected, "Active deployment");
+
+const supportedSettings = new Set([
+  "env_vars", "compatibility_date", "compatibility_flags", "always_use_latest_compatibility_date",
+  "placement", "fail_open", "build_image_major_version", "usage_model", "wrangler_config_hash",
+]);
+const additionalSettings = Object.entries(production)
+  .filter(([key, value]) => !supportedSettings.has(key) && value != null && Object.keys(value).length > 0)
+  .map(([key]) => key);
+assert.equal(additionalSettings.length, 0, `Unexpected production settings: ${additionalSettings.join(", ")}`);
+
+const release = await mkdtemp(join(tmpdir(), "chromo-production-"));
+try {
+  const config = {
+    name: projectName,
+    pages_build_output_dir: "dist",
+    compatibility_date: production.compatibility_date,
+    compatibility_flags: production.compatibility_flags,
+    ...(production.placement?.mode ? { placement: production.placement } : {}),
+    vars: Object.fromEntries(Object.entries(expected)
+      .filter(([, value]) => value.type === "plain_text").map(([name, value]) => [name, value.value])),
+  };
+  await Promise.all([
+    ...["dist", "functions", "server", "shared", "package.json", "tsconfig.json"].map((name) =>
+      cp(name, join(release, name), { recursive: true })),
+    symlink(resolve("node_modules"), join(release, "node_modules"), "junction"),
+    writeFile(join(release, "wrangler.json"), JSON.stringify(config), { mode: 0o600 }),
+  ]);
+
+  // A slow run or manual rerun must never deploy a commit superseded on main.
+  if (git("ls-remote", "origin", "refs/heads/main").split(/\s+/)[0] !== sha) {
+    console.log("Skipping production deployment because main has advanced.");
+  } else {
+    try {
+      execFileSync(process.execPath, [
+        resolve("node_modules/wrangler/bin/wrangler.js"), "pages", "deploy", "dist",
+        "--project-name", projectName, "--branch", branch, "--commit-hash", sha,
+        "--commit-message", git("log", "-1", "--format=%s"), "--commit-dirty=false",
+      ], { cwd: release, stdio: "inherit", env: { ...process.env, WRANGLER_SEND_METRICS: "false" } });
+      const deployed = await waitForDeployment(previous.id);
+      verifyBindings(bindings(deployed.project.deployment_configs.production.env_vars), expected, "Project");
+      verifyBindings(bindings(deployed.active.env_vars), expected, "Deployment");
+      await smokeProduction();
+      console.log(`Verified production deployment ${deployed.active.id} for ${sha}`);
+    } catch (error) {
+      const current = (await pages()).canonical_deployment;
+      if (current?.id !== previous.id && commit(current) === sha) {
+        await pages(`/deployments/${previous.id}/rollback`, "POST");
+        console.error(`Rolled back production to ${previous.id}`);
+        const restored = (await pages()).deployment_configs.production;
+        const afterRollback = bindings(restored.env_vars);
+        const plainToRestore = Object.fromEntries(Object.entries(expected)
+          .filter(([name, binding]) => binding.type === "plain_text"
+            && JSON.stringify(afterRollback[name]) !== JSON.stringify(binding)));
+        if (Object.keys(plainToRestore).length) {
+          await pages("", "PATCH", { deployment_configs: { production: {
+            env_vars: plainToRestore,
+            wrangler_config_hash: restored.wrangler_config_hash,
+          } } });
+        }
+        verifyBindings(bindings((await pages()).deployment_configs.production.env_vars), expected, "Restored project");
+        await smokeProduction();
+      }
+      throw error;
+    }
+  }
+} finally {
+  await rm(release, { recursive: true, force: true });
+}

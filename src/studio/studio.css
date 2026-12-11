@@ -193,8 +193,11 @@
 .studio-playlist-local a { color: var(--green); font-size: .875rem; }
 .studio-playlist-local a:where(:hover) { text-decoration: underline; }
 .studio-youtube-layout { display: grid; gap: .75rem; }
-.studio-youtube-layout .demo-now-playing:has(.demo-cover) { display: flex; gap: .85rem; align-items: center; }
-.studio-youtube-layout .demo-now-playing .demo-cover { width: min(28%, 6rem); flex: none; }
+.studio-youtube-layout .demo-now-playing .demo-cover { max-block-size: 14.25rem; }
+@media (max-width: 60rem), (max-height: 45rem) {
+  .studio-youtube-layout .demo-now-playing:has(.demo-cover) { display: flex; gap: .85rem; align-items: center; }
+  .studio-youtube-layout .demo-now-playing .demo-cover { width: min(28%, 6rem); }
+}
 .studio-youtube-layout .demo-stage-heading { overflow-wrap: anywhere; }
 .studio-youtube-layout .demo-badge { flex-shrink: 0; }
 .studio-youtube-layout .demo-lyric-column :is(a, small) { color: inherit; }

@@ -83,7 +83,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
     if (url.pathname === "/api/playlists/import") return route.fulfill({ json: { completion: "complete", playlist: {
       title: "Album - Video test playlist", origin: { provider: "youtube", id: playlistId }, entries: [
         eligible,
-        { ...eligible, id: "A1b2C3d4E5m", title: "Second recording" },
+        { ...eligible, id: "A1b2C3d4E5m", title: "Second recording", channel: "Official channel" },
         { ...eligible, id: "A1b2C3d4E5g", title: "Blocked recording", youtubeVideo: { embedAllowed: false } },
         { ...eligible, id: "A1b2C3d4E5h", title: "Unknown recording", youtubeVideo: {} },
         { ...eligible, id: "A1b2C3d4E5i", title: "Future broadcast", youtubeVideo: { embedAllowed: true, broadcast: "upcoming" } },
@@ -116,7 +116,11 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(player.getByRole("link", { name: "Open on YouTube (new tab)" })).toHaveAttribute("href", `https://www.youtube.com/watch?v=${eligible.id}`);
   await expect(page.locator("audio")).toHaveCount(0);
   await expect(player.getByText("Reviewed edition", { exact: true })).toBeVisible();
-  await expect(player.locator('.demo-sleeve[data-artwork-palette] .demo-cover img')).toBeVisible();
+  const albumCover = player.locator('.demo-sleeve[data-artwork-palette] .demo-cover img');
+  await expect(albumCover).toBeVisible();
+  const largeWindow = await page.evaluate(() => matchMedia("(min-width: 60.01rem) and (min-height: 45.01rem)").matches);
+  const coverBox = await albumCover.boundingBox();
+  expect(coverBox?.width).toBeGreaterThanOrEqual(largeWindow ? 200 : 48);
   await expect(player.getByRole("link", { name: "Cover art by Fixture creator" })).toBeVisible();
   await expect(iframe).toBeInViewport({ ratio: 0.51 });
   const timeline = player.getByRole("slider", { name: "Playback position" });
@@ -130,6 +134,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await page.evaluate(() => window.dispatchEvent(new Event("fixture-ended")));
   await expect(page).toHaveURL(/\/player\?youtube=1/);
   await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
+  await expect(page.locator(".demo-now-playing").getByText("Fixture artist", { exact: true })).toBeVisible();
   await expect(page.getByText("Reviewed edition", { exact: true })).toBeVisible();
   expect(typographyLookups).toEqual([playlistId]);
   expect(coverRequests).toBe(1);

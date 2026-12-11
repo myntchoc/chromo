@@ -444,7 +444,7 @@ export function YouTubePlayer({ playback, albumProfile, albumArtwork, getToken, 
       style={{ ...readingStyle, ...shown.roleFonts }}>
       <div className="demo-sleeve" data-theme={recipe} data-artwork-palette={Boolean(artwork) || undefined}
         style={{ ...sleeveColors(appearance?.palette), "--display": titleFont.family, "--display-style": titleFont.style } as CSSProperties}>
-        <NowPlayingHeader title={heading} artist={playback.artist ?? "YouTube Music"}
+        <NowPlayingHeader title={heading} artist={playback.artist ?? profile?.edition.artist ?? "YouTube Music"}
           cover={artwork && <Cover theme={recipe} preview={artwork.preview} aspectRatio={artwork.aspectRatio} />} />
         <div className="studio-youtube-video" ref={host} />
         <section className="demo-lyric-column" aria-label={synced ? "Synced lyrics" : "Lyrics"}>

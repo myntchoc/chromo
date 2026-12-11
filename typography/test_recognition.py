@@ -9,10 +9,20 @@ from PIL import Image, ImageDraw
 
 from catalog import digest
 from lettering import normalize
-from recognize import DetectedLine, approved_artwork, detect_lines, ocr_line, parse_ocr_lines, role_of, select_match, shortlist_candidates, specimen_text, split_shared_credit, title_fragments
+from recognize import DetectedLine, approved_artwork, compatible_fonts, detect_lines, ocr_line, parse_ocr_lines, role_of, select_match, shortlist_candidates, specimen_text, split_shared_credit, title_fragments
 
 
 class RecognitionTest(unittest.TestCase):
+    def test_ranking_disables_non_ascii_specimens_without_raqm(self):
+        font = {"scripts": ["Latn"], "coverage": [[65, 255]]}
+        vector = {"general": [0.2]}
+        fonts, index = {"example": font}, {"example": vector}
+        with patch("recognize.features.check_feature", return_value=False):
+            self.assertEqual(list(compatible_fonts(fonts, index, "AV")), [("example", font, vector)])
+            self.assertEqual(list(compatible_fonts(fonts, index, "ÉTÉ")), [])
+        with patch("recognize.features.check_feature", return_value=True):
+            self.assertEqual(list(compatible_fonts(fonts, index, "ÉTÉ")), [("example", font, vector)])
+
     def test_shortlist_limits_family_variants_and_keeps_distance_order(self):
         nearest_family = [(variant / 1000, f"family-a.{variant}", {"familyId": "family-a"}) for variant in range(30)]
         other_families = [(1 + family, f"family-{family}.regular", {"familyId": f"family-{family}"})

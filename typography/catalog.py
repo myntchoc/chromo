@@ -12,9 +12,11 @@ from urllib.parse import urlsplit
 
 from fontTools import subset, unicodedata
 from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, features
+from PIL import __version__ as pillow_version
 
 VERSION = 1
+SPECIMEN_LAYOUT_VERSION = 2
 MAX_FONT_BYTES = 20 * 1024 * 1024
 ASSET_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,79}")
 SHA256 = re.compile(r"[a-f0-9]{64}")
@@ -114,9 +116,22 @@ def ranges(codepoints):
     return result
 
 
+def specimen_rasterizer():
+    return [pillow_version, features.version_module("freetype2"),
+            *(features.version_feature(name) for name in ("raqm", "harfbuzz", "fribidi"))]
+
+
+def specimen_face(data, text):
+    # Keep ASCII comparison stable across Pillow builds with and without RAQM.
+    layout = ImageFont.Layout.BASIC
+    if not text.isascii() and features.check_feature("raqm"):
+        layout = ImageFont.Layout.RAQM
+    return ImageFont.truetype(io.BytesIO(data), 72, layout_engine=layout)
+
+
 def specimen_mask(data, text, coordinates=None):
     try:
-        face = ImageFont.truetype(io.BytesIO(data), 72)
+        face = specimen_face(data, text)
         if coordinates is not None:
             face.set_variation_by_axes(coordinates)
         left, top, right, bottom = face.getbbox(text)
@@ -234,7 +249,9 @@ def compile_font(entry, data, out, *, defer_delivery=False):
             path = out / "private" / filename
             if not path.exists():
                 write_atomic(path, data)
-            preview = digest(canonical([stem, text, VERSION])) + ".png"
+            rasterizer = specimen_rasterizer()
+            preview = digest(canonical([stem, text, SPECIMEN_LAYOUT_VERSION,
+                                        rasterizer[:2] if text.isascii() else rasterizer])) + ".png"
             specimen = out / "private" / preview
             if not specimen.exists():
                 preview_bytes = io.BytesIO()

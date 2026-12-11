@@ -16,14 +16,13 @@ from pathlib import Path
 from statistics import median
 
 from fontTools import unicodedata
-from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageFont, ImageOps, features
+from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageOps, features
 
-from catalog import ASSET_ID, UnusableSpecimen, canonical, digest, read_local, specimen_mask, write_atomic
+from catalog import ASSET_ID, UnusableSpecimen, canonical, digest, read_local, specimen_face, specimen_mask, specimen_rasterizer, write_atomic
 from ocr_models import language_names, verify_packs
 
-MODEL = "tesseract-glyph-shape-v17"
-# Keep the existing specimen cache when only the shortlist policy changes.
-DESCRIPTOR_VERSION = "tesseract-glyph-shape-v16"
+MODEL = "tesseract-glyph-shape-v18"
+DESCRIPTOR_VERSION = MODEL
 MAX_ARTWORK_BYTES = 16 * 1024 * 1024
 MAX_PIXELS = 12_000_000
 MAX_REGIONS = 12
@@ -696,7 +695,8 @@ def stats(mask):
 
 
 def index_catalog(root, registry):
-    identity = [1, DESCRIPTOR_VERSION, registry["version"]]
+    rasterizer = specimen_rasterizer()
+    identity = [1, DESCRIPTOR_VERSION, registry["version"], rasterizer]
     artifact = root / "private" / (digest(canonical(identity)) + ".index.json")
     if artifact.is_file():
         compiled = json.loads(artifact.read_bytes())
@@ -709,7 +709,7 @@ def index_catalog(root, registry):
         analysis = font.get("analysis")
         if not analysis or not font["license"]["analysis"]:
             continue
-        key = digest(canonical([DESCRIPTOR_VERSION, font["sourceHash"], analysis["text"]]))
+        key = digest(canonical([DESCRIPTOR_VERSION, rasterizer, font["sourceHash"], analysis["specimen"], analysis["text"]]))
         cache = root / "private" / (key + ".features.json")
         if not cache.exists():
             with Image.open(root / "private" / analysis["specimen"]) as sample:
@@ -723,7 +723,7 @@ def index_catalog(root, registry):
                     vector["uppercase"] = stats(specimen_mask(data, text))
                     if covers(font, "ABCDEFGHIJKLMNOPQRSTUVWXYZ "):
                         height = specimen_mask(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZ").height
-                        face = ImageFont.truetype(io.BytesIO(data), 72)
+                        face = specimen_face(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZ ")
                         vector["capitalAdvances"] = {char: face.getlength(char) / height for char in "ABCDEFGHIJKLMNOPQRSTUVWXYZ "}
                 except (UnusableSpecimen, OSError):
                     # A usable general specimen can still be indexed.
@@ -740,9 +740,9 @@ def covers(font, text):
 
 
 def compatible_fonts(fonts, index, text):
-    scripts = {unicodedata.script(char) for char in text} - {"Zyyy", "Zinh", "Zzzz"}
-    if scripts - {"Latn", "Grek", "Cyrl"} and not features.check_feature("raqm"):
+    if not text.isascii() and not features.check_feature("raqm"):
         return
+    scripts = {unicodedata.script(char) for char in text} - {"Zyyy", "Zinh", "Zzzz"}
     for identifier, vector in index.items():
         font = fonts[identifier]
         if scripts.issubset(font["scripts"]) and covers(font, text):

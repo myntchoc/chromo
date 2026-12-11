@@ -4,13 +4,15 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
+from PIL import ImageFont
 
 from bootstrap import discover
-from catalog import ingest
+from catalog import ingest, specimen_face
 
 
 def fixture_font(path, *, blank=False):
@@ -97,6 +99,11 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(ingest([private, self.source], self.root, self.root / "out"), first)
         self.assertEqual(asset.stat().st_mtime_ns, stamp)
         self.assertEqual(len(list((self.root / "out" / "private").glob("*.ttf"))), 1)
+
+    def test_ascii_specimen_explicitly_uses_basic_layout_even_with_raqm(self):
+        with patch("catalog.features.check_feature", return_value=True), patch("catalog.ImageFont.truetype") as load:
+            specimen_face((self.root / "fixture.ttf").read_bytes(), "AB")
+        self.assertEqual(load.call_args.kwargs["layout_engine"], ImageFont.Layout.BASIC)
 
     def test_rejects_unapproved_source_hash_and_embedding_restriction(self):
         for change in ({"sha256": "0" * 64}, {"web": True, "convert": False},

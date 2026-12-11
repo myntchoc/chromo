@@ -45,7 +45,11 @@ python typography/catalog.py /tmp/chromo-font-sources/manifest.json /tmp/chromo-
 python typography/recognize.py --compile-index /tmp/chromo-catalog
 ```
 
-The recognition index is keyed by the catalog and recognition model versions.
+The recognition index is keyed by the catalog, recognition model and
+rasterizer versions. Build the catalog specimens and index in the same worker
+runtime used for recognition. Model v18 selects the same layout for ASCII
+specimens across Pillow builds. Matching non-ASCII text requires RAQM.
+OCR and cover-inspired case treatment are still available without it.
 Deferred delivery keeps discovered binaries out of the browser build and
 publishes an eligible asset only when a completed worker job selects its face.
 OFL notices declaring a Reserved Font Name remain analysis-only in the

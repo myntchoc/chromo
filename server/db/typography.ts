@@ -135,7 +135,12 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
   }
 
   return {
-    async profile(reference: ReleaseReference) {
+    async profile(reference: ReleaseReference, corroborating: readonly ReleaseReference[] = []) {
+      const referenceKeys = [...new Set([reference, ...corroborating].map(({ provider, id }) => `${provider}:${id}`))];
+      const matchingEdition = db.select({ key: typographyReferences.editionKey }).from(typographyReferences)
+        .where(inArray(typographyReferences.key, referenceKeys))
+        .groupBy(typographyReferences.editionKey)
+        .having(sql`count(*) = ${referenceKeys.length}`);
       const [record] = await db.select({
         release: typographyEditions.release,
         grant: typographyEditions.artworkGrant,
@@ -158,7 +163,11 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       })
         .from(typographyReferences)
         .innerJoin(typographyEditions, eq(typographyEditions.key, typographyReferences.editionKey))
-        .where(and(eq(typographyReferences.key, `${reference.provider}:${reference.id}`), eq(typographyEditions.active, true)));
+        .where(and(
+          eq(typographyReferences.key, `${reference.provider}:${reference.id}`),
+          eq(typographyEditions.active, true),
+          referenceKeys.length > 1 ? inArray(typographyEditions.key, matchingEdition) : undefined,
+        ));
       if (!record) return null;
       const { release, grant, catalogVersion, claims, lettering } = record;
       let analysis: Recognition | null = null;

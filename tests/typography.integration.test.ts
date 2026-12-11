@@ -121,6 +121,19 @@ it("reuses an explicitly linked edition and keeps alternate artwork separate", a
   expect(await (await request("profile?provider=spotify&id=unknown")).json()).toEqual({ profile: null });
 });
 
+it("resolves corroborating references only when all agree on the active edition", async () => {
+  const both = await request("profile?provider=spotify&id=s123&provider=apple&id=a123");
+  expect(profileBody.parse(await both.json()).profile.edition.key).toBe(release.key);
+  const repeated = await request("profile?provider=spotify&id=s123&provider=spotify&id=s123");
+  expect(profileBody.parse(await repeated.json()).profile.edition.key).toBe(release.key);
+  const otherEdition = await request("profile?provider=spotify&id=s123&provider=youtube&id=alternate");
+  expect(await otherEdition.json()).toEqual({ profile: null });
+  const unknown = await request("profile?provider=spotify&id=s123&provider=apple&id=unknown");
+  expect(await unknown.json()).toEqual({ profile: null });
+  expect(await request("profile?provider=spotify&id=s123&id=unpaired")).toHaveProperty("status", 400);
+  expect(await request("profile?provider=spotify&id=s123&provider=barcode&id=4006381333932")).toHaveProperty("status", 400);
+});
+
 it("accepts canonical release identifiers at the profile API without guessing an edition", async () => {
   const reference = "0e1a7c1b-d13b-4f31-b2b2-bd3b7ba27c30";
   const response = await request(`profile?provider=musicbrainz-release&id=${reference}`);
@@ -583,7 +596,9 @@ it("recognizes an unresolved artist role when a reviewed title no longer needs O
       model_version, status) select ${typographyJobId(catalog)}, e.key, e.release->>'artworkHash',
       ${catalog}, ${typographyModelVersion}, 'pending' from typography_editions e where e.key = ${key}`);
 
-    const pendingProfile = await repo.profile({ provider: "spotify", id: "role-scope-reviewed-title" });
+    const pendingResponse = await request("profile?provider=spotify&id=role-scope-reviewed-title");
+    expect(pendingResponse.headers.get("cache-control")).toBe("no-store");
+    const pendingProfile = profileBody.parse(await pendingResponse.json()).profile;
     expect(pendingProfile).toMatchObject({ status: "resolved", recognitionPending: true });
     expect(pendingProfile?.roles["album-title"]?.method).toBe("verified-original");
     const pendingJobs = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
@@ -603,7 +618,9 @@ it("recognizes an unresolved artist role when a reviewed title no longer needs O
       }],
     } }).where(eq(typographyJobs.id, job.id));
 
-    const profile = await repo.profile({ provider: "spotify", id: "role-scope-reviewed-title" });
+    const finishedResponse = await request("profile?provider=spotify&id=role-scope-reviewed-title");
+    expect(finishedResponse.headers.get("cache-control")).toBe("public, max-age=45");
+    const profile = profileBody.parse(await finishedResponse.json()).profile;
     expect(profile?.roles["album-title"]?.identification).toMatchObject({ status: "verified", fontId: "open.regular" });
     expect(profile?.roles["artist-name"]?.method).toBe("visual-match");
     expect(profile?.recognitionPending).toBeUndefined();

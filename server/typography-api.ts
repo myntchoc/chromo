@@ -19,10 +19,17 @@ export async function handleTypography(request: Request, repository: Repository,
   };
 
   if (url.pathname === "/api/typography/profile") {
-    const reference = releaseReference.safeParse({ provider: url.searchParams.get("provider"), id: url.searchParams.get("id") });
-    if (!reference.success) return invalid();
-    const profile = await repository.profile(reference.data);
-    return json({ profile }, profile?.status === "resolved" ? 45 : 10);
+    const providers = url.searchParams.getAll("provider");
+    const ids = url.searchParams.getAll("id");
+    if (providers.length !== ids.length || providers.length === 0 || providers.length > 8) return invalid();
+    const references = z.tuple([releaseReference]).rest(releaseReference).safeParse(
+      providers.map((provider, index) => ({ provider, id: ids[index] })),
+    );
+    if (!references.success) return invalid();
+    const [reference, ...corroborating] = references.data;
+    const profile = await repository.profile(reference, corroborating);
+    const cacheSeconds = profile?.recognitionPending ? 0 : profile?.status === "resolved" ? 45 : 10;
+    return json({ profile }, cacheSeconds);
   }
   if (url.pathname === "/api/typography/catalog") {
     const query = z.string().trim().max(80).safeParse(url.searchParams.get("q") ?? "");

@@ -18,7 +18,7 @@ model or add another database or job queue.
 | Phase | Existing behavior | Remaining work |
 | --- | --- | --- |
 | 7A Providers | Code-defined source registry, reviewed access policies, typed discovery outcomes, bounded calls, retry backoff and an injected rate-limit gate. Mock tests cover success, failures, timeout, review bypass, conflict and disabled access. | A permitted live metadata adapter, a rate gate shared across processes and live verification. No external adapter is enabled. |
-| 7B Identity | Operator imports link Spotify, Apple, YouTube, artwork hashes, and canonical MusicBrainz/Discogs release identifiers, validated UPC/EANs and local-audio hashes to a distinct edition key. Hash-bound local metadata accepts track title, ISRC, disc/track numbers and duration. | Automated metadata disambiguation, persisted resolution evidence and conflict status. MusicBrainz release-group IDs are metadata only and cannot resolve an edition by themselves. |
+| 7B Identity | Operator imports link Spotify, Apple, YouTube, artwork hashes, and canonical MusicBrainz/Discogs release identifiers, validated UPC/EANs and local-audio hashes to a distinct edition key. Hash-bound local metadata accepts track title, ISRC, disc/track numbers and duration. The profile API can require several references to agree on the active edition. | Automated metadata disambiguation, persisted resolution evidence and conflict status. MusicBrainz release-group IDs are metadata only and cannot resolve an edition by themselves. |
 | 7C Acquisition | Reviewed imports require source type, retrieval date, evidence summary, lettering treatment, access and retention status, and a review mechanism/date. Provider results require equivalent provenance and stay proposed. | A separately moderated community submission path and a legitimately sourced evaluation cohort. |
 | 7D Evidence | Imports preserve immutable claim rows, increment revisions and link superseded claims. Official or documented identity stays verified even when the cover treatment is modified; rendering authorization remains separate. | Independent-source checks, family alias normalization, richer conflict resolution, role/edition scope enforcement, and withdrawal invalidation tests. |
 | 7E Substitutes | Edition manifests can record a reviewed substitute for the album title or artist name. The resolver requires a matching verified attribution, licensed catalog delivery, and glyph coverage. The inspector shows the original family and stored reason. Licensed variants of the same catalog family take precedence over reviewed cross-family substitutes. | Measure human fidelity on independent covers. |
@@ -309,3 +309,18 @@ revision and that a rejected reference collision leaves the previous
 profile and claim history intact. The local CLI also imported a fixture into
 an isolated database and resolved it through `inspect`. The hosted Neon
 rehearsal remains open.
+
+## Corroborating edition references
+
+A profile request can repeat the `provider` and `id` parameters in matching
+order, up to eight pairs. The resolver requires every distinct reference to
+identify the same active edition in one database read. A missing reference
+or a disagreement returns an empty profile. A single verified reference
+continues to work as before. This check uses stored references and does not
+infer a new mapping.
+
+A profile with recognition pending now uses `Cache-Control: no-store`.
+Once recognition completes, the resolved response can be cached for 45
+seconds. The database integration test exercises both responses through the
+profile endpoint so the 12-second playback refresh cannot be hidden by the
+old 45-second cache lifetime.

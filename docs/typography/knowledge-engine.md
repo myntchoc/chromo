@@ -671,3 +671,18 @@ with the OCR evidence redacted while private retention is still permitted.
 The database regression covers both an existing snapshot and a new save.
 The native PostgreSQL withdrawal rehearsal also passed again with the
 updated query.
+
+## Paired human fidelity scoring
+
+`typography/evaluate_fidelity.py` compares the existing rubric across two
+builds. Ratings pair by edition, reviewer, browser, and viewport. Complete
+rubric scores and compatibility judgments have separate denominators, so
+a static comparison can contribute a compatibility judgment when motion
+cannot be scored. Each edition contributes equally to the mean. Compatibility
+requires a majority of paired observations for that edition, and the report
+counts ties and incomplete pairs. Use a separate input for held-out editions
+when evaluating the held-out target.
+
+The scorer passed synthetic arithmetic and validation checks. The real
+ratings file is empty, so mean score, compatibility, and improvement are
+unmeasured. Independent reviewers must supply those observations.

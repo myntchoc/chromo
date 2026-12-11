@@ -22,7 +22,7 @@ model or add another database or job queue.
 | 7C Acquisition | Reviewed imports require source type, retrieval date, evidence summary, lettering treatment, access and retention status, and a review mechanism/date. Provider results require equivalent provenance and stay proposed. | A separately moderated community submission path and a legitimately sourced evaluation cohort. |
 | 7D Evidence | Imports preserve immutable claim rows, increment revisions and link superseded claims. Official or documented identity stays verified even when the cover treatment is modified; rendering authorization remains separate. | Independent-source checks, family alias normalization, richer conflict resolution, role/edition scope enforcement, and withdrawal invalidation tests. |
 | 7E Substitutes | The resolver serves an authorized documented original, custom lettering or visual candidate. | Reviewed original-to-substitute relationships, a stored reason, license checks, coverage checks, and measurable human comparison. |
-| 7F Resolution | Profile reads reuse completed recognition per role. A reviewed album-title attribution skips new title work without blocking an unresolved artist-name role. New jobs cover the exact set of missing roles; legacy jobs cover both. Personal overrides stay separate. | Safe profile upgrades at playback boundaries and warm-cache discovery guarantees remain open. |
+| 7F Resolution | Profile reads reuse completed recognition per role. A reviewed album-title attribution skips new title work without blocking an unresolved artist-name role. New jobs cover the exact set of missing roles; legacy jobs cover both. Personal overrides stay separate. Chromium and WebKit verify a late catalog lyric font applies on the next cue without interrupting local audio. | Verify other upgrade paths and the warm-cache discovery guarantee. |
 | 7G Persistence | Editions, references, versioned knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. Withdrawing an artwork analysis grant restricts queued and completed jobs and clears derived recognition results, including when a profile read finds the artwork hash and grant removed. Profile reads requeue a stale role scope when a reviewed claim is withdrawn. | Persist discovery misses across runs, wire a production request budget and shared rate gate, audit source policies, and expand invalidation for knowledge and substitute changes. |
 | 7H Corrections | The inspector accepts factual corrections with HTTPS evidence links and visual feedback. Operators can list factual corrections by release without exposing account IDs in command output. | Record moderation decisions and link accepted evidence to reviewed revisions. Add rollback and explain original versus rendered substitutes. |
 | 7I Evaluation | A 45-cover, five-manifest licensed OCR set and masked player comparisons are available. | Independent typeface labels and held-out knowledge cases, cohort metrics, all ten end-to-end scenarios, hosted rehearsal and an honest production-readiness report. |
@@ -201,3 +201,23 @@ The local suite passed 243 TypeScript tests, type checking, lint, migration
 consistency, and the production build. The build reports the existing large
 JavaScript chunk warning. The hosted migration and production acceptance
 scenarios remain open.
+
+## Playback boundary verification
+
+A browser regression delays the catalog response until local audio is playing.
+The font loads while the first lyric still uses its prior font. The player
+continues through the next cue and applies the loaded font there. The test
+uses a fixture profile and real WOFF2 font bytes. It does not exercise hosted
+discovery or live providers.
+
+The catalog upgrade and late-artwork regressions passed all 16 checks across
+Chromium and WebKit at desktop, tablet, mobile, and compact sizes.
+
+```sh
+npm exec -- playwright test tests/browser/album-transition.pw.ts --grep 'catalog typography upgrade|late artwork keeps'
+```
+
+CHROMO-03 still needs integration with the current CHROMO-02 branch.
+A merge simulation against `album-presentations` at `0165812f` found
+conflicts in `LyricStage.tsx`, `Player.tsx`, `player.css`, and
+`visualizer.test.ts`. GitHub reports CHROMO-02 PR #10 as a draft.

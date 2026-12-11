@@ -7,7 +7,7 @@ import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
   type ReleaseEdition, type ReleaseReference, type RenderingFont, type TypographyFeedback, type TypographyOverride,
-  type TypographyRole, assetHash, catalogFont, fontCovers, fontId, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyOverride, typographyRecognitionRoles, typographyRoles, visualSubstituteCandidate,
+  type TypographyRole, assetHash, catalogFont, compareFontVariants, fontCovers, fontVariantOrigin, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyOverride, typographyRecognitionRoles, typographyRoles, visualSubstituteCandidate,
 } from "../../shared/typography";
 import {
   profiles, typographyAssets, typographyCatalog, typographyEditions,
@@ -39,22 +39,16 @@ function authorizedFont(catalog: Catalog, id: string) {
   return font.success ? font.data : undefined;
 }
 
-const familyVariantMetadata = renderingFont.pick({ family: true, variant: true, weight: true, italic: true })
-  .extend({ familyId: fontId });
-
 function sameFamilyVariant(catalog: Catalog, id: string, text: string) {
-  const original = familyVariantMetadata.safeParse(catalog.find((row) => row.key === id)?.entry);
+  const original = fontVariantOrigin.safeParse(catalog.find((row) => row.key === id)?.entry);
   if (!original.success) return;
-  const { familyId, family, variant, italic, weight } = original.data;
+  const { familyId, family, variant } = original.data;
   const candidates = catalog.flatMap((row) => {
     if (row.key === id || row.entry.familyId !== familyId) return [];
     const font = authorizedFont([row], row.key);
     return font && fontCovers(font, text) ? [font] : [];
   });
-  candidates.sort((first, second) =>
-    Number(first.italic !== italic) - Number(second.italic !== italic) ||
-    Math.abs(first.weight - weight) - Math.abs(second.weight - weight) ||
-    first.id.localeCompare(second.id));
+  candidates.sort((first, second) => compareFontVariants(original.data, first, second));
   const font = candidates[0];
   if (font) return { font, sameFamilyOriginal: { family, variant } };
 }

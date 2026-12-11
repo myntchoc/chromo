@@ -6,13 +6,13 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isDeepStrictEqual, promisify } from "node:util";
 import { PGlite } from "@electric-sql/pglite";
 import { Client } from "@neondatabase/serverless";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { drizzle as neonDrizzle } from "drizzle-orm/neon-serverless";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { drizzle as pgliteDrizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
-import { assetHash, claimAcceptanceDecision, claimRevisionDecision, correctionRejection, edition, fontCovers, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, matchingCoverLettering, recognition, releaseBarcode, releaseReference, renderingFont, sourceBackedKnowledgeClaim, typographyRecognitionRoles, visualSubstituteCandidate, type KnowledgeClaim, type LetteringAsset, type ReleaseEdition } from "../shared/typography";
+import { assetHash, claimAcceptanceDecision, claimRevisionDecision, compareFontVariants, correctionRejection, edition, fontCovers, fontId, fontSubset, fontVariantOrigin, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, matchingCoverLettering, recognition, releaseBarcode, releaseReference, renderingFont, reviewedTypefaceClaims, sourceBackedKnowledgeClaim, typographyRecognitionRoles, visualSubstituteCandidate, type KnowledgeClaim, type LetteringAsset, type ReleaseEdition } from "../shared/typography";
 import { typographyAssets, typographyCatalog, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge, typographyLettering, typographyReferences } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { purgeUnauthorizedTypography, retainsArtworkRecognition, typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
@@ -136,6 +136,16 @@ async function publishCatalog(db: Db, folder: string) {
   return catalog.version;
 }
 
+type CatalogFace = typeof typographyCatalog.$inferSelect;
+
+function deliveryCoverage(row: CatalogFace) {
+  if (!(row.renderHash && row.noticeHash)) {
+    const license = registry.shape.fonts.valueType.shape.license.safeParse(row.entry.license).data;
+    if (!license?.web || !license.conversion || !license.notice || !deliveryLicenses.has(license.id)) return;
+  }
+  return renderingFont.shape.coverage.safeParse(row.entry.coverage).data;
+}
+
 async function prepareFontRenditions(db: Db, folder: string, release: ReleaseEdition, analysis: z.infer<typeof recognition>) {
   const candidates = [...new Set(analysis.regions.flatMap((region) => region.candidates.map(({ fontId }) => fontId)))];
   if (!candidates.length) return [];
@@ -144,13 +154,8 @@ async function prepareFontRenditions(db: Db, folder: string, release: ReleaseEdi
     eq(typographyCatalog.active, true),
   ));
   const available = new Map(catalog.flatMap((row) => {
-    const coverage = renderingFont.shape.coverage.safeParse(row.entry.coverage);
-    if (!coverage.success) return [];
-    if (!(row.renderHash && row.noticeHash)) {
-      const license = registry.shape.fonts.valueType.shape.license.safeParse(row.entry.license).data;
-      if (!license?.web || !license.conversion || !license.notice || !deliveryLicenses.has(license.id)) return [];
-    }
-    return [[row.key, { coverage: coverage.data }] as const];
+    const coverage = deliveryCoverage(row);
+    return coverage ? [[row.key, { coverage }] as const] : [];
   }));
   const ids = new Set(typographyRecognitionRoles.flatMap((role) => {
     const regions = analysis.regions.filter((region) => region.role === role);
@@ -166,8 +171,12 @@ async function prepareFontRenditions(db: Db, folder: string, release: ReleaseEdi
     return selected ? [selected.fontId] : [];
   }));
   const entries = catalog.filter(({ key, renderHash }) => ids.has(key) && !renderHash);
+  return materializeFontRenditions(folder, analysis.catalogVersion, entries);
+}
+
+async function materializeFontRenditions(folder: string, catalogVersion: string, entries: CatalogFace[]) {
   if (!entries.length) return [];
-  const { stdout } = await runPython("catalog.py", ["--materialize-delivery", folder, analysis.catalogVersion,
+  const { stdout } = await runPython("catalog.py", ["--materialize-delivery", folder, catalogVersion,
     ...entries.map(({ key }) => key)]);
   const renditions = z.record(fontId, fontRendition).parse(JSON.parse(stdout));
   const root = join(folder, "delivery");
@@ -179,6 +188,77 @@ async function prepareFontRenditions(db: Db, folder: string, release: ReleaseEdi
     renderingFont.parse({ ...entry, id: key, hash: rendition.sha256, notice: noticeHash });
     return [readLocal(root, license.notice, 96 * 1024).then((notice) => ({ key, root, rendition, noticeHash, notice }))];
   }));
+}
+
+async function publishFontRenditions(db: Db, catalogVersion: string,
+  renditions: Awaited<ReturnType<typeof materializeFontRenditions>>) {
+  for (const { key, root, rendition, noticeHash, notice } of renditions) {
+    const [eligible] = await db.update(typographyCatalog).set({ renderHash: rendition.sha256, noticeHash })
+      .where(and(eq(typographyCatalog.key, key), eq(typographyCatalog.active, true),
+        eq(typographyCatalog.catalogVersion, catalogVersion), sql`${typographyCatalog.renderHash} is null`))
+      .returning({ key: typographyCatalog.key });
+    if (!eligible) continue;
+    await storeFontRendition(db, root, rendition);
+    await storeAsset(db, noticeHash, "text/plain", notice);
+  }
+}
+
+async function deliverReviewedFonts(db: Db, folder: string, catalogVersion: string, limit: number,
+  editions: readonly ReleaseEdition[], claimsByEdition: ReadonlyMap<string, readonly KnowledgeClaim[]>) {
+  const selections = editions.flatMap((release) => typographyRecognitionRoles.flatMap((role) => {
+    const claims = claimsByEdition.get(release.key) ?? [];
+    if (!hasReviewedOriginalTypeface(claims, role)) return [];
+    const [original] = reviewedTypefaceClaims(claims, role);
+    if (!original) return [];
+    const substitute = release.reviewedSubstitutes?.find((candidate) =>
+      candidate.role === role && candidate.originalFontId === original.fontId);
+    return [{ original: original.fontId, substitute: substitute?.substituteFontId,
+      text: (role === "album-title" ? release.title : release.artist).normalize("NFC") }];
+  }));
+  const ids = [...new Set(selections.flatMap(({ original, substitute }) => substitute ? [original, substitute] : [original]))];
+  if (!ids.length) return;
+  const familyId = sql<string>`${typographyCatalog.entry}->>'familyId'`;
+  const originalFamilies = db.select({ familyId }).from(typographyCatalog).where(and(
+    inArray(typographyCatalog.key, [...new Set(selections.map(({ original }) => original))]),
+    eq(typographyCatalog.catalogVersion, catalogVersion), eq(typographyCatalog.active, true),
+  ));
+  const catalog = await db.select().from(typographyCatalog).where(and(
+    or(inArray(typographyCatalog.key, ids), inArray(familyId, originalFamilies)),
+    eq(typographyCatalog.catalogVersion, catalogVersion), eq(typographyCatalog.active, true),
+  ));
+  const byId = new Map(catalog.map((row) => [row.key, row]));
+  const familyVariants = new Map<string, Array<{ row: CatalogFace; id: string; weight: number; italic: boolean }>>();
+  for (const row of catalog) {
+    const variant = fontVariantOrigin.safeParse(row.entry).data;
+    if (!variant) continue;
+    const family = familyVariants.get(variant.familyId) ?? [];
+    family.push({ row, id: row.key, weight: variant.weight, italic: variant.italic });
+    familyVariants.set(variant.familyId, family);
+  }
+  const selected = new Map<string, CatalogFace>();
+  for (const { original, substitute, text } of selections) {
+    const originalRow = byId.get(original);
+    const mapped = substitute ? byId.get(substitute) : undefined;
+    const origin = fontVariantOrigin.safeParse(originalRow?.entry).data;
+    const eligible = (row: CatalogFace | undefined): row is CatalogFace => {
+      const coverage = row && deliveryCoverage(row);
+      return !!coverage && fontCovers({ coverage }, text);
+    };
+    const sibling = origin && familyVariants.get(origin.familyId)
+      ?.filter(({ row, id }) => id !== original && eligible(row))
+      .sort((first, second) => compareFontVariants(origin, first, second))[0]?.row;
+    const choice = eligible(originalRow) ? originalRow : sibling ?? (eligible(mapped) ? mapped : undefined);
+    if (choice && !choice.renderHash) selected.set(choice.key, choice);
+  }
+  const pending = [...selected.values()].sort((left, right) => left.key.localeCompare(right.key));
+  for (const row of pending.slice(0, limit)) {
+    try {
+      const assets = await materializeFontRenditions(folder, catalogVersion, [row]);
+      await db.transaction((tx) => publishFontRenditions(tx, catalogVersion, assets));
+    } catch {
+      log({ event: "typography_reviewed_font_delivery_retryable", font: row.key });
+    }
+  }
 }
 
 async function runPython(command: string, args: string[]) {
@@ -515,7 +595,7 @@ function claimEvidence(value: unknown) {
 const activeDeliverableLettering = and(eq(typographyLettering.active, true),
   sql`${typographyLettering.hash} = ${typographyLettering.lettering}->>'hash'`);
 
-export async function enqueueTypography(db: Db, catalogVersion: string) {
+export async function enqueueTypography(db: Db, catalogVersion: string, delivery?: { folder: string; limit: number }) {
   const claimRows = await db.select({ editionKey: typographyKnowledge.editionKey, claim: typographyKnowledge.claim })
     .from(typographyKnowledge).innerJoin(typographyEditions, eq(typographyEditions.key, typographyKnowledge.editionKey))
     .where(and(eq(typographyKnowledge.active, true), eq(typographyEditions.active, true)));
@@ -538,6 +618,10 @@ export async function enqueueTypography(db: Db, catalogVersion: string) {
   `);
   const editions = await db.select({ key: typographyEditions.key, release: typographyEditions.release })
     .from(typographyEditions).where(eq(typographyEditions.active, true));
+  if (delivery) {
+    await deliverReviewedFonts(db, delivery.folder, catalogVersion, delivery.limit,
+      editions.map(({ release }) => release), claimsByEdition);
+  }
   const letteringRows = await db.select({ editionKey: typographyLettering.editionKey, lettering: typographyLettering.lettering })
     .from(typographyLettering).innerJoin(typographyEditions, eq(typographyEditions.key, typographyLettering.editionKey))
     .where(and(activeDeliverableLettering, eq(typographyEditions.active, true)));
@@ -697,18 +781,7 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
           result: sql`case when ${disposition} = 'completed' then ${JSON.stringify(result)}::jsonb else null end`,
           lease: null, updatedAt: new Date(),
         }).where(lease).returning({ status: typographyJobs.status });
-        if (saved?.status === "completed") {
-          for (const { key, root, rendition, noticeHash, notice } of renditions) {
-            const [eligible] = await tx.update(typographyCatalog).set({
-              renderHash: rendition.sha256, noticeHash,
-            }).where(and(eq(typographyCatalog.key, key), eq(typographyCatalog.active, true),
-              eq(typographyCatalog.catalogVersion, job.catalogVersion),
-              sql`${typographyCatalog.renderHash} is null`)).returning({ key: typographyCatalog.key });
-            if (!eligible) continue;
-            await storeFontRendition(tx, root, rendition);
-            await storeAsset(tx, noticeHash, "text/plain", notice);
-          }
-        }
+        if (saved?.status === "completed") await publishFontRenditions(tx, job.catalogVersion, renditions);
         return saved;
       });
       if (updated?.status === "completed") log({ event: "typography_analysis_completed", job: job.id,
@@ -969,7 +1042,7 @@ async function main() {
       const result = await db.execute(sql`select 1 from typography_catalog where active and catalog_version = ${catalogVersion} limit 1`);
       const rows = z.union([z.object({ rows: z.array(z.unknown()) }).transform((value) => value.rows), z.array(z.unknown())]).parse(result);
       if (!rows.length) throw new Error("Publish the matching catalog before processing");
-      await enqueueTypography(db, catalogVersion);
+      await enqueueTypography(db, catalogVersion, { folder: resolve(source), limit });
       await consumeTypography(db, resolve(source), catalogVersion, resolve(extra), limit);
     } else throw new Error("Unknown typography command or missing artwork root");
   } finally {

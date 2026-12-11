@@ -58,6 +58,16 @@ export const renderingFont = z.object({
 });
 export type RenderingFont = z.infer<typeof renderingFont>;
 
+export const fontVariantOrigin = renderingFont.pick({ family: true, variant: true, weight: true, italic: true })
+  .extend({ familyId: fontId });
+
+export function compareFontVariants(original: Pick<RenderingFont, "weight" | "italic">,
+  first: Pick<RenderingFont, "weight" | "italic" | "id">, second: Pick<RenderingFont, "weight" | "italic" | "id">) {
+  return Number(first.italic !== original.italic) - Number(second.italic !== original.italic) ||
+    Math.abs(first.weight - original.weight) - Math.abs(second.weight - original.weight) ||
+    first.id.localeCompare(second.id);
+}
+
 export const catalogFont = z.object({
   id: fontId, family: label, variant: label, classification: z.string().max(60),
   scripts: z.array(z.string().length(4)).max(180),

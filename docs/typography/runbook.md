@@ -166,6 +166,12 @@ npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db inspect youtube 
 ```
 
 An album profile request can queue an existing edition with a valid artwork and derived-data grant for OCR-supported roles that lack a reviewed, unambiguous attribution. A reviewed claim skips work for its own role, while completed recognition is reused per role. Pending work that includes a newly resolved role is marked stale and replaced with a job for the still-uncovered roles. The same rule applies when the scheduled worker enqueues reviewed editions.
+The scheduled worker also prepares deferred, eligible font files for
+unambiguous reviewed claims. If the original cannot be delivered, it checks
+eligible same-family variants and any explicitly mapped reviewed substitute.
+An edition with no artwork
+grant can use this documentary path. The batch uses the same limit as job
+processing. Proposed claims do not trigger font delivery.
 Every job still makes one base OCR pass over the authorized cover so it can locate its requested text. Artist-only work skips title-specific recovery and matching. If both title and artist remain unresolved, they share one job and one scan.
 For a metadata-only example, import
 [`charli-xcx-brat-2024.json`](../../typography/knowledge/charli-xcx-brat-2024.json)

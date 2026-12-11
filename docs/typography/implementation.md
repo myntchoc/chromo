@@ -1094,3 +1094,12 @@ The review report's Resolution filter includes every stored rendering role.
 A verified artist-name font can match the filter even when the title uses
 a fallback. The regenerated 53-case report passed Chromium and WebKit
 checks at desktop and mobile sizes.
+
+`typography/evaluate_knowledge.py` scores saved resolver profiles against
+separately sourced edition and role labels. It reports attribution
+precision, edition accuracy, rendering methods, missing observations and
+unlabeled accepted roles by development and held-out split. The precision
+interval assumes independent observations. Correlated roles or repeated
+editions cannot substitute for independent samples. An empty-input run
+correctly reports the 98% gate as inconclusive. Automated scoring does not
+establish perceptual fidelity on its own.

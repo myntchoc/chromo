@@ -21,6 +21,10 @@ python3 -m venv /tmp/chromo-typography-python
 npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db publish /tmp/chromo-catalog
 ```
 
+Install `pytest==9.0.2` in the same virtual environment and run
+`/tmp/chromo-typography-python/bin/python -m pytest typography`
+to reproduce the Python regression check in GitHub Actions.
+
 `local:` uses a disposable PGlite directory and applies the checked-in migration.
 The `neon` target needs `TYPOGRAPHY_DATABASE_URL` and `TYPOGRAPHY_NEON_DATABASE_HOST`
 with Chromo's existing Neon connection restrictions. Apply the application

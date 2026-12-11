@@ -78,8 +78,9 @@ CATEGORIES = {
 
 
 def category(values):
-    return next((CATEGORIES[value.lower()] for value in values
-                 if isinstance(value, str) and value.lower() in CATEGORIES), "unknown")
+    return next((CATEGORIES[value] for value in
+                 (name.lower().replace("_", "-") for name in values if isinstance(name, str))
+                 if value in CATEGORIES), "unknown")
 
 
 def font_fingerprint(font):

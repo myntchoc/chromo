@@ -135,7 +135,7 @@ def specimen_mask(data, text, coordinates=None):
     return mask.crop(bounds)
 
 
-def parsed_font(data):
+def parsed_font(data, *, lazy=None):
     if len(data) < 12 or data[:4] not in {b"OTTO", bytes.fromhex("00010000")}:
         raise ValueError("Only single-face, uncompressed TrueType or OpenType sources are accepted")
     tables = struct.unpack_from(">H", data, 4)[0]
@@ -152,7 +152,7 @@ def parsed_font(data):
     ordered = sorted(intervals)
     if any(right > start for (_, right), (start, _) in zip(ordered, ordered[1:])):
         raise ValueError("Font tables overlap")
-    return TTFont(io.BytesIO(data), checkChecksums=2, recalcTimestamp=False)
+    return TTFont(io.BytesIO(data), checkChecksums=2, lazy=lazy, recalcTimestamp=False)
 
 
 def encode_delivery(font, out):
@@ -200,7 +200,7 @@ def compile_subset(font, selection, cache, out):
 
 
 def compile_font(entry, data, out, *, defer_delivery=False):
-    with parsed_font(data) as font:
+    with parsed_font(data, lazy=True if defer_delivery else None) as font:
         cmap = font.getBestCmap()
         if not cmap or len(font.getGlyphOrder()) > 65535:
             raise ValueError("Unsupported font glyph map")

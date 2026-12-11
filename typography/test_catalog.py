@@ -56,6 +56,7 @@ class CatalogTest(unittest.TestCase):
         damaged[16] ^= 1
         (family / "Fixture-Bad.ttf").write_bytes(damaged)
         (family / "OFL.txt").write_text("SIL Open Font License, Version 1.1\n", encoding="utf-8")
+        (family / "METADATA.pb").write_text('category: "SANS_SERIF"\n', encoding="utf-8")
         for command in (
             ("init", "-q"),
             ("remote", "add", "origin", "https://github.com/google/fonts"),
@@ -66,6 +67,7 @@ class CatalogTest(unittest.TestCase):
         target = self.root / "discovery"
         entries = discover(checkout, target, [], "google-fonts")
         self.assertEqual([entry["sha256"] for entry in entries], [hashlib.sha256(valid).hexdigest()])
+        self.assertEqual(entries[0]["classification"], "sans")
         report = json.loads((target / "google-fonts-discovery.json").read_bytes())
         self.assertIn("bad checksum", report["quarantined"]["ofl/fixture/Fixture-Bad.ttf"])
 

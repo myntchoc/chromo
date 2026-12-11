@@ -57,6 +57,15 @@ def test_small_perfect_sample_and_missing_or_unlabeled_observations_stay_inconcl
     assert partial["verifiedAttributionGate"]["status"] == "inconclusive"
 
 
+def test_licensed_base_face_preserves_evidence_without_scoring_exact_rendering():
+    expected = [label("modified-cover", {"album-title": "font.original"})]
+    observed = [profile("modified-cover", {"album-title": verified("font.original", "licensed-base-face")})]
+    result = evaluate(expected, observed)["splits"]["held-out"]
+    assert result["verifiedAttributionPrecision"]["hits"] == 1
+    assert result["exactOriginalSelections"]["hits"] == 0
+    assert result["substituteSelections"]["hits"] == 1
+
+
 def test_empty_and_mismatched_inputs_do_not_establish_precision():
     empty = evaluate([], [])["pooledDescriptive"]
     assert empty["verifiedAttributionPrecision"] == {"hits": 0, "total": 0, "wilson95": None}

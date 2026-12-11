@@ -58,8 +58,15 @@ type RoleProfile = NonNullable<AlbumTypographyProfile["roles"][TypographyRole]>;
 function identificationFor(claims: KnowledgeClaim[]): RoleProfile["identification"] {
   const reviewed = reviewedTypefaceClaims(claims);
   const verified = reviewed.find((claim) => ["official", "documented"].includes(claim.tier));
+  const custom = claims.some((claim) => claim.status === "reviewed" && claim.letteringTreatment === "custom-lettering" &&
+    (claim.tier === "official" || claim.tier === "documented"));
   if (hasConflictingTypefaceClaims(reviewed)) return { status: "conflicting", claims };
-  if (verified) return { status: "verified", fontId: verified.fontId, claims };
+  if (verified) {
+    const modified = reviewed.some((claim) => claim.fontId === verified.fontId &&
+      (claim.customModification || claim.letteringTreatment === "modified-typeface"));
+    return { status: "verified", fontId: verified.fontId, ...(modified && { letteringTreatment: "modified-typeface" }), claims };
+  }
+  if (custom) return { status: "custom", letteringTreatment: "custom-lettering", claims };
   const corroborated = reviewed[0];
   if (corroborated && hasIndependentTypefaceCorroboration(reviewed)) {
     return { status: "probable", fontId: corroborated.fontId, claims };
@@ -96,8 +103,10 @@ function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Cat
     else originalDelivery = "available";
   }
   const evidence = { identification, alternatives, originalDelivery };
+  const modified = identification?.letteringTreatment === "modified-typeface";
+  if (asset && modified) return { method: "authorized-lettering", lettering: asset, ...evidence };
   if (verified && originalDelivery === "available") {
-    return { method: "verified-original", font: verified, ...evidence };
+    return { method: modified ? "licensed-base-face" : "verified-original", font: verified, ...evidence };
   }
   if (asset) return { method: "authorized-lettering", lettering: asset, ...evidence };
   const reviewedOriginal = identification?.status === "verified" && hasReviewedOriginalTypeface(claims, role)
@@ -298,7 +307,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       }
       const snapshot = {
         schemaVersion: 1, status: analysis || Object.values(roles).some((role) =>
-          ["verified-original", "same-family-variant", "authorized-lettering", "knowledge-based-substitute"].includes(role.method)) ? "resolved" : "provisional",
+          ["verified-original", "licensed-base-face", "same-family-variant", "authorized-lettering", "knowledge-based-substitute"].includes(role.method)) ? "resolved" : "provisional",
         edition: release, resolverVersion, catalogVersion, modelVersion: analysis?.model ?? null,
         roles, direction: release.direction ?? neutralDirection, recognition: grant?.publishEvidence === true ? analysis : null,
       } satisfies Omit<AlbumTypographyProfile, "id" | "resolvedAt">;

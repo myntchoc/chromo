@@ -18,6 +18,7 @@ const faces = new Map<string, { promise: Promise<FontFace>; users: number }>();
 export const typographyAsset = (hash: string) => `/api/typography/asset?hash=${hash}`;
 export const typographyLabels = {
   "verified-original": "Verified original",
+  "licensed-base-face": "Licensed base typeface",
   "same-family-variant": "Licensed variant of the original family",
   "knowledge-based-substitute": "Reviewed substitute",
   "visual-match": "Visual approximation",

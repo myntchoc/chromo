@@ -75,7 +75,10 @@ export function TypographyInspector({ text, profile, titleRole = "album-title", 
     {display.font && <a href={typographyAsset(display.font.notice)}>Font license</a>}
     {identification && <details>
       <summary>{identification.status === "conflicting" ? "Conflicting typeface attributions" :
-        identification.status === "proposed" ? "Unconfirmed typeface evidence" : "Typeface evidence"}</summary>
+        identification.status === "proposed" ? "Unconfirmed typeface evidence" :
+        identification.status === "custom" ? "Documented custom lettering" :
+        identification.letteringTreatment === "modified-typeface" ? "Verified base typeface for modified lettering" :
+        "Typeface evidence"}</summary>
       <ul>{identification.claims.map((claim) =>
         <li key={`${claim.source}:${claim.fontId}:${claim.tier}:${claim.citedOn}`}><a href={claim.source} rel="noreferrer" target="_blank">{claim.note}</a></li>)}</ul>
     </details>}

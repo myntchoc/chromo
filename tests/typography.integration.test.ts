@@ -282,6 +282,14 @@ it("keeps an official typeface attribution verified when the artwork treatment i
     const profile = await repo.profile({ provider: "spotify", id: "s123" });
     expect(profile?.roles["album-title"]?.identification).toMatchObject({ status: "verified", fontId: "closed.regular" });
     expect(profile?.roles["album-title"]?.method).toBe("neutral-fallback");
+    await db.update(typographyKnowledge).set({ claim: { ...claim, fontId: "open.regular" } })
+      .where(eq(typographyKnowledge.id, "modified-typeface-fixture"));
+    const printable = await repo.profile({ provider: "spotify", id: "s123" });
+    expect(printable?.roles["album-title"]).toMatchObject({
+      method: "licensed-base-face",
+      identification: { status: "verified", fontId: "open.regular", letteringTreatment: "modified-typeface" },
+      font: { id: "open.regular" },
+    });
   } finally {
     await db.delete(typographyKnowledge).where(eq(typographyKnowledge.id, "modified-typeface-fixture"));
   }
@@ -343,7 +351,10 @@ it("requires independent checked publications before describing an attribution a
         tier: "visual", fontId: "closed.regular" } },
     ]);
     const excluded = await repo.profile(reference);
-    expect(excluded?.roles["album-title"]?.identification).toMatchObject({ status: "proposed" });
+    expect(excluded?.roles["album-title"]?.identification).toMatchObject({
+      status: "custom", letteringTreatment: "custom-lettering",
+    });
+    expect(excluded?.roles["album-title"]?.identification?.fontId).toBeUndefined();
     expect(excluded?.roles["album-title"]?.font).toBeUndefined();
 
     await db.insert(typographyKnowledge).values({

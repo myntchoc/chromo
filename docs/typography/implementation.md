@@ -938,3 +938,23 @@ edition,reviewer,browser,viewport,build,compatible,reason,letterform,aesthetic,r
 ```sh
 python typography/evaluate_fidelity.py ratings.csv BASELINE_BUILD CANDIDATE_BUILD
 ```
+
+## Gazzetta attribution rehearsal
+
+The reviewed metadata for Taylor Swift's *The Life of a Showgirl* applies
+to the album-title role on US Apple Music release 1833328839. Fast Company
+reports designer Edwin Moreira's confirmation of Gazzetta, and Wallpaper
+identifies the family in the title on the pictured cover. The claim
+identifies the family. It leaves the variant unspecified.
+
+The local CLI resolved the standard track reference to the documented
+Gazzetta family, recorded that the original is absent from the active
+catalog, and returned neutral rendering. The separate Track by Track
+reference returned no profile. No artwork or font binary was imported.
+The report now includes this 53rd case. This is a source-backed curation
+case for the resolver. An independent precision benchmark still requires
+separately labeled editions.
+
+- [Designer interview](https://www.fastcompany.com/91392024/taylor-swifts-life-of-a-showgirl-album-typeface)
+- [Cover typography coverage](https://www.wallpaper.com/art/music/taylor-swift-life-of-a-showgirl-font-gazzetta)
+- [Edition and track reference](https://music.apple.com/us/album/the-fate-of-ophelia/1833328839?i=1833328840)

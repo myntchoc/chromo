@@ -1,10 +1,13 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
 import { handleApi } from "../server/api";
 import { createRepository } from "../server/db/repository";
+import { typographyEditions } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { edition, profileResponse, releaseReference } from "../shared/typography";
 import { importRelease } from "./typography";
@@ -41,9 +44,23 @@ try {
   ]) {
     await importRelease(db, `typography/knowledge/${filename}`);
   }
-  for (const path of metadataPaths) {
-    metadataOnly.parse(JSON.parse(await readFile(path, "utf8")));
-    await importRelease(db, path);
+  if (metadataPaths.length) {
+    const editions = await db.select({ key: typographyEditions.key }).from(typographyEditions);
+    const keys = new Set(editions.map(({ key }) => key));
+    const directory = await mkdtemp(join(tmpdir(), "chromo-metadata-replay-"));
+    try {
+      const validatedPath = join(directory, "release.json");
+      for (const path of metadataPaths) {
+        const metadata = metadataOnly.parse(JSON.parse(await readFile(path, "utf8")));
+        const { key } = metadata.release;
+        if (keys.has(key)) throw new Error(`Metadata replay edition already exists: ${key}`);
+        keys.add(key);
+        await writeFile(validatedPath, JSON.stringify(metadata));
+        await importRelease(db, validatedPath);
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   }
 
   const origin = "http://localhost:8788";

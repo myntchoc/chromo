@@ -234,6 +234,9 @@ The second replay imports only release identity and exact provider aliases
 through the existing release importer. The benchmark command validates
 those optional inputs against a strict metadata-only shape. It accepts
 a null artwork hash and rejects claim, lettering, or artwork grant fields.
+It rejects duplicate edition keys before importing them, so replay fixtures
+cannot replace the existing reviewed control records. The importer reads
+the validated metadata from a private temporary file.
 The three fixture manifests live under the benchmark directory. The
 documentary font labels are separate from the imported release metadata.
 

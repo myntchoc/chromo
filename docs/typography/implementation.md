@@ -1257,3 +1257,21 @@ V13 associated 11 of those titles and accepted zero exact title faces
 across all 100 covers. The historical held-out result stayed at two title
 associations among 16 printed titles. The pinned inputs and predictions
 are linked from the recognition benchmark.
+
+## Resolver replay isolation
+
+The metadata-only replay returned three exact edition profiles with
+neutral rendering and no verified attributions. A fixture that reused
+the existing BRAT edition key originally retired its control claim.
+The benchmark now rejects duplicate edition keys and passes only
+validated metadata to the release importer. After this change, the
+held-out API responses and combined scorer output reproduce the saved
+results. The 98% gate remains inconclusive.
+
+A fresh local production-mode build passed 32 targeted playback checks
+in Chromium and WebKit across desktop, tablet, mobile, and compact
+viewports. The checks cover unavailable fonts, a catalog font upgrade
+at the next lyric cue, and revalidation when revisiting albums with
+OCR-derived or reviewed profiles. The browser checks use profile
+fixtures. The live protected preview also passed the separate health,
+access, reviewed-profile, and unknown-reference probes.

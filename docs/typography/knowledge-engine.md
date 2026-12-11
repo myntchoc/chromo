@@ -1040,3 +1040,14 @@ metadata alone resolved all three to provisional neutral profiles.
 The rerun accepted zero verified roles and the 98% gate remained
 inconclusive. The [metadata-only replay](scoring-contract.md#metadata-only-resolver-replay)
 records the before and after cases and the exact source references.
+
+The benchmark rejects a metadata-only fixture that shares an edition
+key with a reviewed control or another fixture. This preserves the
+control attribution and keeps the replay limited to the validated
+release metadata. The saved coverage and gate results reproduce with
+that input check in place.
+
+The targeted Chromium and WebKit rerun passed all 32 playback cases
+with profile fixtures, including the cue-boundary upgrade and both
+album revisit paths. The independent 98% precision gate and held-out
+perceptual fidelity remain open. [Playback verification](implementation.md#resolver-replay-isolation)

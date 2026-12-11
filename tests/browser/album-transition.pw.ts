@@ -308,17 +308,7 @@ test("late artwork keeps the current lyric steady and activates at the next time
 test("a catalog typography upgrade waits for the next lyric cue during playback", async ({ page }) => {
   test.setTimeout(45_000);
   await page.goto("/local-audio");
-  const wordmark = Buffer.from(await page.evaluate(() => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 128;
-    canvas.height = 32;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Canvas unavailable");
-    context.fillStyle = "#ffffff";
-    context.font = "bold 14px sans-serif";
-    context.fillText("FIXTURE ALBUM", 4, 22);
-    return canvas.toDataURL().split(",")[1];
-  }), "base64");
+  const wordmark = await readFile(new URL("./fixtures/typography-wordmark.png", import.meta.url));
   const wordmarkHash = createHash("sha256").update(wordmark).digest("hex");
   const lettering = {
     id: "fixture.wordmark", hash: wordmarkHash, role: "album-title", text: "Fixture album",

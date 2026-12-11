@@ -727,3 +727,13 @@ or OCR language settings invalidate the old identity. A regression changes
 the artist before OCR and again during OCR. Both runs leave the old job
 stale with no saved result. The same test verifies that withdrawal during
 OCR still leaves the job restricted and empty.
+
+The updated worker reprocessed Ben Wendel's licensed *Frame* cover in an
+isolated database. The lookup first showed pending recognition. Pinned V13
+OCR then recovered album-title and artist-name regions. Neither region met
+the match threshold.
+
+The full browser run on `0b1d73d1` found one WebKit mobile test failure.
+The trace captured an HTTP 200 response containing a 1 × 1 PNG from the
+test's canvas generator. The test now serves a fixed 128 × 32 fixture and
+still verifies that the wordmark renders at its intrinsic width.

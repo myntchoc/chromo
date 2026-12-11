@@ -272,6 +272,19 @@ metrics only with independently documented typography evidence. Retain author
 credit, the source and the applicable license when sharing artwork. The manifest
 identifies the single resized cover and its original.
 
+The report records candidate coverage before scoring labeled fonts. Shortlist
+metrics use the stored retrieval rank among candidates the worker returns.
+Reranking metrics use their final similarity order. Both use the same
+independently labeled in-catalog cases, including those with missed titles.
+With no such cases, the sample count is zero and the interval is unavailable.
+Run `typography/diagnose_corpus.py <report> <output>` to separate missing
+title associations, split fragments, missing candidates and withheld
+matches by split. Pass the artwork and registry paths together to trace
+missed development and calibration titles. With the same paths,
+`--annotated-titles` uses the independent transcription and its single
+annotated box to test masking and ranking directly on those splits. This
+diagnostic does not change recognition totals or supply a typeface label.
+
 ## Typography visual review
 
 Generate the controlled recognition report first. Then copy the three generated

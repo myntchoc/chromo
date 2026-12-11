@@ -163,7 +163,19 @@ def summarize(results):
 
     indexed = [case for case in printed if case.get("typeface", {}).get("kind") == "indexed"]
     outside = [case for case in printed if case.get("typeface", {}).get("kind") == "outside-catalog"]
-    ranked_outside = [case for case in outside if any(region["candidates"] for region in title_regions(case["regions"]))]
+    def candidate_lists(case):
+        return [region["candidates"] for region in title_regions(case["regions"]) if region["candidates"]]
+
+    def target_in_reranked(case, limit):
+        expected = case["typeface"]["fontId"]
+        return any(candidate["fontId"] == expected for ranked in candidate_lists(case) for candidate in ranked[:limit])
+
+    def target_in_shortlist(case, limit):
+        expected = case["typeface"]["fontId"]
+        return any(candidate["fontId"] == expected and candidate["retrievalRank"] <= limit
+                   for ranked in candidate_lists(case) for candidate in ranked)
+
+    ranked_outside = [case for case in outside if candidate_lists(case)]
     accepted = [case for case in results if title_matches(case)]
     verifiable = [case for case in accepted if case.get("typeface") or case["titleExpectation"] == "absent"]
     return {
@@ -181,9 +193,12 @@ def summarize(results):
         "associatedTitleRegionOverlap": proportion(sum(any(overlaps(region["bounds"], box) for region in title_regions(case["regions"]))
                                                        for case, box in annotated), len(annotated)),
         "noTitleFalseAssociations": proportion(sum(bool(title_regions(case["regions"])) for case in absent), len(absent)),
-        "topFiveRetrieval": proportion(sum(any(candidate["fontId"] == case["typeface"]["fontId"] and candidate["retrievalRank"] <= 5
-                                               for region in title_regions(case["regions"]) for candidate in region["candidates"])
-                                            for case in indexed), len(indexed)),
+        "titleCandidateCoverage": proportion(sum(bool(candidate_lists(case)) for case in printed), len(printed)),
+        "indexedCandidateCoverage": proportion(sum(bool(candidate_lists(case)) for case in indexed), len(indexed)),
+        "topOneRetrieval": proportion(sum(target_in_shortlist(case, 1) for case in indexed), len(indexed)),
+        "topFiveRetrieval": proportion(sum(target_in_shortlist(case, 5) for case in indexed), len(indexed)),
+        "topOneReranking": proportion(sum(target_in_reranked(case, 1) for case in indexed), len(indexed)),
+        "topFiveReranking": proportion(sum(target_in_reranked(case, 5) for case in indexed), len(indexed)),
         "matchPrecision": proportion(sum(correct_match(case) for case in verifiable), len(verifiable)),
         "outsideCatalogRejection": proportion(sum(not title_matches(case) for case in ranked_outside), len(ranked_outside)),
         "outsideCatalogWithheld": proportion(sum(len(title_matches(case)) != 1 for case in outside), len(outside)),

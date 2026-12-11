@@ -61,12 +61,18 @@ test("only plays an eligible YouTube video in its visible native player", async 
               events.onStateChange({ data: state });
             };
             this.end = () => this.setState(0);
+            this.fail = () => {
+              this.state = -1;
+              events.onError({ data: 5 });
+            };
             this.pauseVideo = () => this.setState(2);
             window.addEventListener("fixture-ended", this.end);
+            window.addEventListener("fixture-failed", this.fail);
             this.playVideo = () => {
               document.documentElement.dataset.fixturePlaying = "true";
               this.setState(1);
             };
+            window.addEventListener("fixture-playing", this.playVideo);
             queueMicrotask(events.onReady);
           }
           getCurrentTime() {
@@ -79,7 +85,11 @@ test("only plays an eligible YouTube video in its visible native player", async 
             document.documentElement.dataset.fixtureResumed = String(position);
           }
           getPlayerState() { return this.state }
-          destroy() { window.removeEventListener("fixture-ended", this.end) }
+          destroy() {
+            window.removeEventListener("fixture-ended", this.end);
+            window.removeEventListener("fixture-failed", this.fail);
+            window.removeEventListener("fixture-playing", this.playVideo);
+          }
         } };
         window.onYouTubeIframeAPIReady?.();
       ` });
@@ -188,6 +198,14 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(page.locator("html")).toHaveAttribute("data-fixture-clock", "Embeddable recording");
   await expect(albumCover).toHaveCount(0);
   await expect(page.getByText("Reviewed next album", { exact: true })).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-failed")));
+  await expect(page.getByRole("button", { name: "Retry player connection" })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-ended")));
+  await expect(page.getByRole("heading", { name: "Embeddable recording" })).toBeVisible();
+  await expect(page.getByText("Reviewed next album", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Retry player connection" }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-playing")));
+  await expect(timeline).toHaveAttribute("aria-valuetext", "0:01 of 3:05");
   await page.evaluate(() => window.dispatchEvent(new Event("fixture-ended")));
   await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
   await expect(page.getByText("Reviewed next album", { exact: true })).toBeVisible();

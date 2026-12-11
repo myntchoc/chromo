@@ -250,6 +250,7 @@ export function YouTubePlayer({ playback, profile, artwork, getToken, preference
     function failed(embeddingDenied = false) {
       if (disposed) return;
       stopSampling();
+      played = false;
       transport.current = undefined;
       setPosition(undefined);
       setState(-1);

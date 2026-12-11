@@ -283,6 +283,43 @@ class RecognitionTest(unittest.TestCase):
                 self.assertEqual(original["regions"][0]["text"], "REVIEWED TITLE")
                 secondary.assert_not_called()
 
+    def test_secondary_fragments_use_recovered_bounds_without_guessing_one_font(self):
+        from recognize import analyze
+
+        image = Image.new("RGB", (300, 300))
+        readings = [
+            [],
+            [("FIELD NOTES", .97, [72, 108, 443, 216]), ("AT DAWN", .98, [540, 108, 972, 216])],
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "registry.json").write_text('{"version":"fixture","fonts":{}}')
+            with (patch.dict("os.environ", {"TYPOGRAPHY_TESSDATA_DIR": "fixture"}),
+                  patch("recognize.approved_artwork", return_value=image),
+                  patch("recognize.detect_lines", return_value=[]),
+                  patch("recognize.read_secondary_regions", side_effect=readings),
+                  patch("recognize.rank_candidates") as rank):
+                result = analyze({"sha256": "fixture"}, root, root, "Field Notes at Dawn", "Fixture Artist")
+        regions = {region["text"]: region for region in result["regions"]}
+        self.assertEqual(set(regions), {"FIELD NOTES", "AT DAWN"})
+        self.assertEqual(regions["AT DAWN"]["bounds"], [0.5, 0.1, 0.9, 0.2])
+        for region in regions.values():
+            self.assertEqual(region["role"], "album-title")
+            self.assertEqual(region["association"], "secondary-ocr")
+            self.assertEqual(region["classification"], "unresolved-lettering")
+            self.assertIsNone(region["match"])
+        rank.assert_not_called()
+
+    def test_secondary_layout_keeps_exact_bilingual_reads_and_rejects_competing_boxes(self):
+        image = Image.new("RGB", (300, 300))
+        upper = DetectedLine("Afternoon Light", .99, [50, 25, 250, 78], image)
+        lower = DetectedLine("Golau Prynhawn", .99, [45, 74, 245, 130], image)
+        title = "Golau Prynhawn / Afternoon Light"
+        self.assertEqual(title_fragments([upper, lower], title, "Fixture Artist", secondary=True), {0, 1})
+        self.assertEqual(title_fragments([upper, lower], title, upper.text, secondary=True), set())
+        duplicate = DetectedLine(lower.text, .98, [45, 170, 245, 223], image)
+        self.assertEqual(title_fragments([upper, lower, duplicate], title, "Fixture Artist", secondary=True), set())
+
     def test_artist_scoped_analysis_keeps_artist_font_evidence_without_title_regions(self):
         from recognize import analyze
 

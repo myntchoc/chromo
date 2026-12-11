@@ -23,7 +23,7 @@ from lettering_style import STYLE_FONT, cover_style
 from ocr_models import language_names, verify_packs
 from secondary_ocr import read_regions as read_secondary_regions
 
-MODEL = "tesseract-ppocr-glyph-shape-v20"
+MODEL = "tesseract-ppocr-glyph-shape-v21"
 DESCRIPTOR_VERSION = "tesseract-glyph-shape-v18"
 MAX_ARTWORK_BYTES = 16 * 1024 * 1024
 MAX_PIXELS = 12_000_000
@@ -327,7 +327,7 @@ def same_ocr_box(first, second):
     return overlap >= .8 * max((c - a) * (d - b), (right - x) * (bottom - y))
 
 
-def title_fragments(lines, title, artist):
+def title_fragments(lines, title, artist, *, secondary=False):
     """Associate distinct OCR rows without inventing a single font specimen."""
     expected, artist_key = text_key(title), text_key(artist)
     if not expected or expected == artist_key:
@@ -347,9 +347,16 @@ def title_fragments(lines, title, artist):
     def rows_align(first, second):
         a, b, c, d = lines[first].rect
         x, y, right, bottom = lines[second].rect
-        return (lines[first].normalized is lines[second].normalized and d <= y
+        overlap = .20 * min(d - b, bottom - y) if secondary else 0
+        return (lines[first].normalized is lines[second].normalized and b < y and d <= y + overlap
                 and min(c, right) - max(a, x) >= .25 * min(c - a, right - x)
                 and max(d - b, bottom - y) <= 3 * min(d - b, bottom - y))
+
+    def same_row(first, second):
+        a, b, c, d = lines[first].rect
+        x, y, right, bottom = lines[second].rect
+        return (x >= c and x - c <= max(d - b, bottom - y)
+                and min(d, bottom) - max(b, y) >= .75 * min(d - b, bottom - y))
 
     candidates = []
     for index in sorted(range(len(lines)), key=lambda index: -lines[index].confidence):
@@ -357,16 +364,27 @@ def title_fragments(lines, title, artist):
         if (lines[index].confidence >= .80 and len(key) >= 4 and key != artist_key and key in expected
                 and not any(same_reading(index, earlier) for earlier in candidates)):
             candidates.append(index)
-    candidates.sort(key=lambda index: lines[index].rect[1])
-    matches = []
+    def matches_layout(order, position, count):
+        candidates_in_order = sorted(candidates, key=lambda index: lines[index].rect[order])
+        return (sequence for sequence in combinations(candidates_in_order, count)
+                if all(position(first, second) for first, second in pairwise(sequence)))
+
+    translated = [text_key(part) for part in title.split("/")]
+    matches = set()
     for count in (2, 3):
-        for sequence in combinations(candidates, count):
+        for sequence in matches_layout(1, rows_align, count):
             parts = [keys[index] for index in sequence]
             if ("".join(parts) == expected
-                    and (not spaced or all(end in word_ends for end in accumulate(map(len, parts[:-1]))))
-                    and all(rows_align(first, second) for first, second in pairwise(sequence))):
-                matches.append(sequence)
-    return set(matches[0]) if len(matches) == 1 else set()
+                    and (not spaced or all(end in word_ends for end in accumulate(map(len, parts[:-1]))))):
+                matches.add(frozenset(sequence))
+            elif secondary and count == 2 and len(translated) == 2 and parts == translated[::-1]:
+                matches.add(frozenset(sequence))
+    if secondary:
+        for sequence in matches_layout(0, same_row, 2):
+            first, second = (keys[index] for index in sequence)
+            if first + second == expected and len(first) in word_ends:
+                matches.add(frozenset(sequence))
+    return set(matches.pop()) if len(matches) == 1 else set()
 
 
 def estimated_rotation(mask):
@@ -843,6 +861,29 @@ def select_match(candidates):
     return None
 
 
+def recover_secondary_title(image, title, artist):
+    expected = text_key(title)
+    for scale in (1, 1080 / max(image.size)):
+        sample = image if scale == 1 else image.resize(
+            tuple(max(1, round(length * scale)) for length in image.size), Image.Resampling.LANCZOS)
+        horizontal, vertical = image.width / sample.width, image.height / sample.height
+        rows = [row for row in read_secondary_regions(sample) if text_key(row[0]) in expected]
+        exact = [row for row in rows if role_of(row[0], title, artist) == "album-title"]
+        if len(exact) > 1:
+            return []
+        relevant = exact or sorted(rows, key=lambda row: -row[1])[:MAX_REGIONS]
+        lines = [DetectedLine(text, confidence, (math.floor(a * horizontal), math.floor(b * vertical),
+                              min(image.width, math.ceil(c * horizontal)), min(image.height, math.ceil(d * vertical))),
+                              image, association="secondary-ocr")
+                 for text, confidence, (a, b, c, d) in relevant]
+        if exact:
+            return lines
+        fragments = title_fragments(lines, title, artist, secondary=True)
+        if fragments:
+            return sorted((lines[index] for index in fragments), key=lambda line: expected.index(text_key(line.text)))
+    return []
+
+
 def analyze(record, source_root, registry_root, title, artist, languages="eng", roles=("album-title", "artist-name")):
     image = approved_artwork(record, source_root)
     registry = json.loads((registry_root / "registry.json").read_bytes())
@@ -857,12 +898,12 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng", 
     has_exact_title = any(role_of(line.text, title, artist) == "album-title" for line in lines)
     pinned_packs = os.environ.get("TYPOGRAPHY_TESSDATA_DIR")
     if pinned_packs and "album-title" in roles and not fragments and not has_exact_title and len(text_key(title)) >= 3:
-        alternatives = [DetectedLine(text, confidence, bounds, image, association="secondary-ocr")
-                        for text, confidence, bounds in read_secondary_regions(image)
-                        if role_of(text, title, artist) == "album-title"]
-        if len(alternatives) == 1:
-            lines = [*alternatives, *lines]
-            has_exact_title = True
+        alternatives = recover_secondary_title(image, title, artist)
+        if alternatives:
+            lines = [*alternatives, *lines][:MAX_REGIONS]
+            has_exact_title = len(alternatives) == 1
+            if not has_exact_title:
+                fragments = set(range(len(alternatives)))
     recovered = unique_title_recovery(lines, title, artist) if "album-title" in roles and not fragments and not has_exact_title else None
     for index, line in enumerate(lines):
         text = line.text
@@ -879,7 +920,7 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng", 
         if line is recovered:
             region.update(association="fuzzy-title-recovery", classification="unresolved-lettering")
         elif index in fragments:
-            association = "title-fragment-crop" if line.association == "title-fragment-crop" else "title-fragment"
+            association = line.association if line.association in ("title-fragment-crop", "secondary-ocr") else "title-fragment"
             region.update(role="album-title", association=association, classification="unresolved-lettering")
         elif eligible and role in roles:
             tight = line.association == "shared-ocr-line"

@@ -179,10 +179,10 @@ processing. Proposed claims do not trigger font delivery.
 Every job still makes one base OCR pass over the authorized cover so it can locate its requested text. Artist-only work skips title-specific recovery and matching. If both title and artist remain unresolved, they share one job and one scan.
 For a metadata-only example, import
 [`charli-xcx-brat-2024.json`](../../typography/knowledge/charli-xcx-brat-2024.json)
-and inspect `apple 1739079976`. This edition documents the Arial family and
-intentionally rasterized artwork treatment. The profile exposes the attribution
-under Typeface evidence. The entry supplies neither an artwork analysis grant
-nor a deliverable font.
+and inspect `musicbrainz-release ab55ac76-eee5-4f89-ac14-7bb9aa837bc8`.
+This is the original green cover edition. Streaming IDs and barcode are shared
+by different covers. The profile shows the documented Arial family and
+rasterized treatment under Typeface evidence. This example is documentary only.
 
 Each worker run also enqueues currently reviewed editions and handles a
 bounded number of jobs. No user request enqueues an external URL or paid work.
@@ -193,11 +193,13 @@ for the worker. Build with `docker build -f typography/Dockerfile .`. The
 build installs the [pinned Tesseract pack set](../../typography/ocr-models.json)
 and verifies each download against the lock file. The worker checks the requested
 packs at job time and fails the job if it cannot load one. If Tesseract
-finds no album title, the worker tries one offline pass with the pinned
-RapidOCR PP-OCRv6 models. Only a unique region that reads the release title
-can supply additional title evidence. That pass can inform case and licensed
-styling, and abstains from exact typeface identification. The image checks the
-wheel's model hashes with networking disabled. See the [model license and
+finds no album title, the worker tries the pinned RapidOCR PP-OCRv6 models
+offline at the source size and can retry at a maximum edge of 1,080 pixels.
+It accepts one complete reading or a unique sequence of fragments that
+covers the title. Each fragment retains its own bounds. Complete fragments
+with consistent casing can inform the listening view. RapidOCR alone cannot
+establish an exact typeface. The image checks the wheel's model hashes with
+networking disabled. See the [model license and
 attribution notice](https://github.com/RapidAI/RapidOCR/blob/v3.10.1/python/MODEL_LICENSES.md).
 Run
 `process` with the same arguments as the CLI, a read-only artwork volume,

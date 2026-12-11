@@ -145,12 +145,15 @@ function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Cat
       },
     };
   }
-  const [region] = regions;
   const key = text ? coverTextKey(text) : "";
-  const hasCaseEvidence = text && key.length >= 3 && regions.length === 1 && region &&
-    region.ocrConfidence >= .90 && coverTextKey(region.text) === key && region.text.toUpperCase() !== region.text.toLowerCase();
-  const observedLetterCase = hasCaseEvidence && region.text === region.text.toUpperCase() && text !== text.toUpperCase()
-    ? "uppercase" : hasCaseEvidence && region.text === region.text.toLowerCase() && text !== text.toLowerCase() ? "lowercase" : undefined;
+  const completeSecondaryTitle = role === "album-title" && regions.length > 1 && regions.every(
+    (region) => region.association === "secondary-ocr" && region.classification === "unresolved-lettering");
+  const observedText = (regions.length === 1 || completeSecondaryTitle) && regions.every((region) => region.ocrConfidence >= .90)
+    ? regions.map((region) => region.text).join(" ") : undefined;
+  const hasCaseEvidence = text && key.length >= 3 && observedText && coverTextKey(observedText) === key &&
+    observedText.toUpperCase() !== observedText.toLowerCase();
+  const observedLetterCase = hasCaseEvidence && observedText === observedText.toUpperCase() && text !== text.toUpperCase()
+    ? "uppercase" : hasCaseEvidence && observedText === observedText.toLowerCase() && text !== text.toLowerCase() ? "lowercase" : undefined;
   const authoredDirection = release.direction && ["album-title", "artist-name", "track-title"].includes(role);
   const observed = !authoredDirection && role === "album-title" && text ? observedTitleStyle(regions, text) : undefined;
   const styleFont = observed && authorizedFont(catalog, observed.fontId);

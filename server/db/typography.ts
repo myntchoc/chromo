@@ -292,21 +292,24 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       const withRecognitionState = (profile: AlbumTypographyProfile): AlbumTypographyProfile =>
         recognitionPending ? { ...profile, recognitionPending: true } : profile;
       const id = await hashOf(JSON.stringify(snapshot));
-      const [cached] = await db.select({ profile: typographyProfiles.profile }).from(typographyProfiles)
-        .where(eq(typographyProfiles.id, id));
+      const eligibleEdition = analysis ? sql`
+        from typography_editions e
+        where e.key = ${release.key} and ${retainsArtworkRecognition(sql`${analysis.artworkHash}`)}
+          ${snapshot.recognition ? sql`and e.artwork_grant->'publishEvidence' = 'true'::jsonb` : sql``}
+      ` : undefined;
+      const readSavedProfile = () => db.select({ profile: typographyProfiles.profile }).from(typographyProfiles)
+        .where(and(eq(typographyProfiles.id, id), eligibleEdition ? sql`exists (select 1 ${eligibleEdition})` : undefined));
+      const [cached] = await readSavedProfile();
       if (cached) return withRecognitionState(cached.profile);
       const profile: AlbumTypographyProfile = { id, resolvedAt: new Date().toISOString(), ...snapshot };
       const insert = db.insert(typographyProfiles);
-      const [saved] = await (analysis ? insert.select(sql`
+      const [saved] = await (eligibleEdition ? insert.select(sql`
         select ${id}, e.key, ${JSON.stringify(profile)}::jsonb, now()
-        from typography_editions e
-        where e.key = ${release.key} and ${retainsArtworkRecognition(sql`${analysis.artworkHash}`)}
-        for share of e
+        ${eligibleEdition} for share of e
       `) : insert.values({ id, editionKey: release.key, profile }))
         .onConflictDoNothing().returning({ profile: typographyProfiles.profile });
       if (saved) return withRecognitionState(saved.profile);
-      const [winner] = await db.select({ profile: typographyProfiles.profile }).from(typographyProfiles)
-        .where(eq(typographyProfiles.id, id));
+      const [winner] = await readSavedProfile();
       return winner ? withRecognitionState(winner.profile) : analysis ? null : withRecognitionState(profile);
     },
 

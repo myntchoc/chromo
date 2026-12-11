@@ -1141,6 +1141,27 @@ it("purges OCR jobs and derived profile snapshots when artwork permission is wit
       pauseBeforeSnapshot.mockRestore();
     }
 
+    for (const cached of [true, false]) {
+      await db.update(typographyEditions).set({ artworkGrant: grant }).where(eq(typographyEditions.key, key));
+      await db.update(typographyJobs).set({ status: "completed", result }).where(eq(typographyJobs.editionKey, key));
+      if (cached) expect((await repo.profile(reference))?.recognition).toEqual(result);
+      else await db.delete(typographyProfiles).where(eq(typographyProfiles.id, original.id));
+      const withdrawPublication = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (algorithm, data) => {
+        await db.update(typographyEditions).set({ artworkGrant: { ...grant, publishEvidence: false } })
+          .where(eq(typographyEditions.key, key));
+        return digest(algorithm, data);
+      });
+      try {
+        expect((await repo.profile(reference))?.recognition ?? null).toBeNull();
+      } finally {
+        withdrawPublication.mockRestore();
+      }
+      expect(await repo.profile(reference)).toMatchObject({ modelVersion: typographyModelVersion, recognition: null });
+      if (!cached) expect(await db.select().from(typographyProfiles).where(eq(typographyProfiles.id, original.id))).toEqual([]);
+      const [retained] = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
+      expect(retained).toMatchObject({ status: "completed", result });
+    }
+
   } finally {
     await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
     await rm(root, { recursive: true, force: true });

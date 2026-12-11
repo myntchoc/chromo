@@ -903,3 +903,12 @@ edition import waited and then deleted the derived snapshot and cleared the
 OCR job result. Both sequences ended with zero derived snapshots. This
 rehearsal used a local Unix socket. Managed Neon and edge behavior still
 need hosted verification.
+
+Publication and private retention can be withdrawn separately. The profile
+lookup rechecks both permissions before returning a saved OCR snapshot or
+creating one with raw evidence. If publication changes during lookup, that
+response omits the stale evidence. A fresh lookup returns derived rendering
+with the OCR evidence redacted while private retention is still permitted.
+The database regression covers both an existing snapshot and a new save.
+The native PostgreSQL withdrawal rehearsal also passed again with the
+updated query.

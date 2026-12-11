@@ -12,7 +12,7 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { drizzle as pgliteDrizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
-import { assetHash, claimAcceptanceDecision, claimRevisionDecision, compareFontVariants, correctionRejection, edition, fontCovers, fontId, fontSubset, fontVariantOrigin, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, matchingCoverLettering, recognition, releaseBarcode, releaseReference, renderingFont, reviewedTypefaceClaims, sourceBackedKnowledgeClaim, typographyRecognitionRoles, visualSubstituteCandidate, type KnowledgeClaim, type LetteringAsset, type ReleaseEdition } from "../shared/typography";
+import { assetHash, claimAcceptanceDecision, claimRevisionDecision, compareFontVariants, correctionRejection, edition, fontCovers, fontId, fontSubset, fontVariantOrigin, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, matchingCoverLettering, observedTitleStyle, recognition, recognitionFontIds, releaseBarcode, releaseReference, renderingFont, reviewedTypefaceClaims, sourceBackedKnowledgeClaim, typographyRecognitionRoles, visualSubstituteCandidate, type KnowledgeClaim, type LetteringAsset, type ReleaseEdition } from "../shared/typography";
 import { typographyAssets, typographyCatalog, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge, typographyLettering, typographyReferences } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { purgeUnauthorizedTypography, retainsArtworkRecognition, typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
@@ -147,7 +147,7 @@ function deliveryCoverage(row: CatalogFace) {
 }
 
 async function prepareFontRenditions(db: Db, folder: string, release: ReleaseEdition, analysis: z.infer<typeof recognition>) {
-  const candidates = [...new Set(analysis.regions.flatMap((region) => region.candidates.map(({ fontId }) => fontId)))];
+  const candidates = [...new Set(recognitionFontIds(analysis.regions))];
   if (!candidates.length) return [];
   const catalog = await db.select().from(typographyCatalog).where(and(
     inArray(typographyCatalog.key, candidates), eq(typographyCatalog.catalogVersion, analysis.catalogVersion),
@@ -168,7 +168,9 @@ async function prepareFontRenditions(db: Db, folder: string, release: ReleaseEdi
     };
     if (matches.length === 1 && match && eligible(match)) return [match];
     const selected = visualSubstituteCandidate(regions, text, eligible);
-    return selected ? [selected.fontId] : [];
+    if (selected) return [selected.fontId];
+    const style = role === "album-title" && !release.direction ? observedTitleStyle(regions, text) : undefined;
+    return style && eligible(style.fontId) ? [style.fontId] : [];
   }));
   const entries = catalog.filter(({ key, renderHash }) => ids.has(key) && !renderHash);
   return materializeFontRenditions(folder, analysis.catalogVersion, entries);

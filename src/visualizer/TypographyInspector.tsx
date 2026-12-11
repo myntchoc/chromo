@@ -7,7 +7,7 @@ import {
 import { readSessionToken } from "../session-token";
 import { TypographyTitle } from "./TypographyTitle";
 import {
-  typographyAsset, typographyJson, typographyPresentation, useSelectedFont,
+  typographyAsset, typographyJson, typographyLabels, typographyPresentation, useSelectedFont,
   useTypographyFont, type useTypographyPreference,
 } from "./typography";
 
@@ -66,7 +66,8 @@ export function TypographyInspector({ text, profile, titleRole = "album-title", 
         axes={display.axes} lettering={display.lettering} />
     </div>
     <p>{loaded.failed ? "Reading fallback" : display.label}
-      {loaded.family && display.font ? ` · ${display.font.family} ${display.font.variant}` : ""}</p>
+      {loaded.family && display.font ? ` · ${display.font.family}` : ""}
+      {loaded.family && display.font && !(display.label === typographyLabels.procedural && display.axes) ? ` ${display.font.variant}` : ""}</p>
     {display.sameFamilyOriginal && <p>Original typeface: {display.sameFamilyOriginal.family} {display.sameFamilyOriginal.variant}</p>}
     {display.substitute && <>
       <p>Original typeface: {display.substitute.originalFamily}</p>

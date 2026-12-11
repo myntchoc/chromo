@@ -78,6 +78,12 @@ const candidate = z.object({
   shape: fraction.optional(), proportions: fraction.optional(),
   relativeWidth: z.number().min(.1).max(10).optional(), axes,
 });
+const coverStyle = z.object({
+  fontId: z.literal("archivo.regular"),
+  axes: z.object({ wght: z.union([z.literal(300), z.literal(400), z.literal(600)]),
+    wdth: z.union([z.literal(75), z.literal(100), z.literal(125)]) }),
+  tracking: direction.shape.tracking,
+});
 export const recognition = z.object({
   model: label, catalogVersion: assetHash, artworkHash: assetHash,
   regions: z.array(z.object({
@@ -89,13 +95,26 @@ export const recognition = z.object({
     association: z.enum(["title-fragment", "title-fragment-crop", "shared-ocr-line", "contrast-recovery", "sharpening-recovery", "fuzzy-title-recovery", "stripe-recovery", "secondary-ocr"]).optional(),
     classification: z.enum(["unclassified", "typeface-like", "unresolved-lettering", "connected-lettering"]),
     scripts: z.array(z.string().length(4)).max(32),
-    candidates: z.array(candidate).max(12), match: fontId.nullable(),
+    candidates: z.array(candidate).max(12), match: fontId.nullable(), style: coverStyle.optional(),
   })).max(12),
 });
 export type Recognition = z.infer<typeof recognition>;
 
 export function coverTextKey(value: string) {
   return value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, "");
+}
+
+export function recognitionFontIds(regions: Recognition["regions"]) {
+  return regions.flatMap(({ candidates, style }) => [...candidates.map(({ fontId }) => fontId), ...(style ? [style.fontId] : [])]);
+}
+
+export function observedTitleStyle(regions: readonly Recognition["regions"][number][], title: string) {
+  const [region] = regions;
+  if (regions.length !== 1 || region?.role !== "album-title" || region.ocrConfidence < .90) return;
+  const expected = title.trim().replace(/\s+/gu, " ");
+  if ([expected, expected.toUpperCase(), expected.toLowerCase()].includes(region.text.trim().replace(/\s+/gu, " "))) {
+    return region.style;
+  }
 }
 
 export function visualSubstituteCandidate(regions: readonly Recognition["regions"][number][], text: string,
@@ -278,6 +297,7 @@ export const profileResponse = z.object({
     method: z.enum(["verified-original", "licensed-base-face", "same-family-variant", "knowledge-based-substitute", "visual-match", "visual-substitute", "authorized-lettering", "procedural", "neutral-fallback"]),
     font: renderingFont.optional(), lettering: letteringAsset.optional(), substitute: reviewedSubstitute.optional(),
     observedLetterCase: direction.shape.letterCase,
+    observedTracking: direction.shape.tracking.optional(),
     originalDelivery: z.enum(["available", "catalog-unavailable", "not-in-catalog", "no-delivery-asset", "invalid-asset-metadata", "missing-glyphs"]).optional(),
     sameFamilyOriginal: z.object({ family: label, variant: label }).optional(),
     identification: z.object({ status: z.enum(["verified", "probable", "conflicting", "proposed", "custom"]),

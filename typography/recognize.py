@@ -19,10 +19,11 @@ from fontTools import unicodedata
 from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageOps, features
 
 from catalog import ASSET_ID, UnusableSpecimen, canonical, digest, read_local, specimen_face, specimen_mask, specimen_rasterizer, write_atomic
+from lettering_style import STYLE_FONT, cover_style
 from ocr_models import language_names, verify_packs
 from secondary_ocr import read_regions as read_secondary_regions
 
-MODEL = "tesseract-ppocr-glyph-shape-v19"
+MODEL = "tesseract-ppocr-glyph-shape-v20"
 DESCRIPTOR_VERSION = "tesseract-glyph-shape-v18"
 MAX_ARTWORK_BYTES = 16 * 1024 * 1024
 MAX_PIXELS = 12_000_000
@@ -258,7 +259,7 @@ def specimen_text(text, reference, scripts):
     return reference if comparable(text) == comparable(reference) else text
 
 
-def observed_mask(image, rect, tight_horizontal=False):
+def observed_mask(image, rect, tight_horizontal=False, contrast_fraction=.44):
     left, top, right, bottom = rect
     padding = max(2, (bottom - top) // 7)
     side = 0 if tight_horizontal else padding
@@ -278,7 +279,7 @@ def observed_mask(image, rect, tight_horizontal=False):
     if contrast < 38:
         return None
     mask = Image.new("L", crop.size)
-    mask.putdata([255 if value >= max(30, contrast * .44) else 0 for value in distances])
+    mask.putdata([255 if value >= max(30, contrast * contrast_fraction) else 0 for value in distances])
     bounds = mask.getbbox()
     if bounds is None or sum(mask.histogram()[128:]) / (width * height) > .65:
         return None
@@ -881,7 +882,8 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng", 
             association = "title-fragment-crop" if line.association == "title-fragment-crop" else "title-fragment"
             region.update(role="album-title", association=association, classification="unresolved-lettering")
         elif eligible and role in roles:
-            observed = observed_mask(line.normalized, line.rect, tight_horizontal=line.association == "shared-ocr-line")
+            tight = line.association == "shared-ocr-line"
+            observed = observed_mask(line.normalized, line.rect, tight_horizontal=tight)
             if observed is not None:
                 uppercase_latin = scripts == ["Latn"] and text.isupper()
                 geometry = normalize_perspective(observed) if uppercase_latin else None
@@ -898,6 +900,14 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng", 
                 region["match"] = None if suspicious or line.association == "secondary-ocr" else select_match(candidates)
                 if region["match"]:
                     region["classification"] = "typeface-like"
+                observed_title = " ".join(text.split())
+                release_title = " ".join(title.split())
+                if (pinned_packs and role == "album-title" and not suspicious and not region["match"] and not geometry
+                        and not line.orientation and line.confidence >= .90
+                        and observed_title in (release_title, release_title.upper(), release_title.lower())):
+                    alternate = observed_mask(line.normalized, line.rect, tight_horizontal=tight, contrast_fraction=.54)
+                    if alternate and (style := cover_style(registry_root, fonts.get(STYLE_FONT), text, observed, alternate)):
+                        region["style"] = style
         regions.append(region)
 
     model = MODEL if pinned_packs else "tesseract-glyph-shape-v18-system-packs"

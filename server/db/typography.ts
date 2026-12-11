@@ -7,7 +7,7 @@ import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
   type ReleaseEdition, type ReleaseReference, type RenderingFont, type TypographyFeedback, type TypographyOverride,
-  type TypographyRole, assetHash, catalogFont, compareFontVariants, coverTextKey, fontCovers, fontVariantOrigin, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyOverride, typographyRecognitionRoles, typographyRoles, visualSubstituteCandidate,
+  type TypographyRole, assetHash, catalogFont, compareFontVariants, coverTextKey, fontCovers, fontVariantOrigin, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, observedTitleStyle, recognitionFontIds, renderingFont, reviewedTypefaceClaims, typographyOverride, typographyRecognitionRoles, typographyRoles, visualSubstituteCandidate,
 } from "../../shared/typography";
 import {
   profiles, typographyAssets, typographyCatalog, typographyEditions,
@@ -152,6 +152,16 @@ function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Cat
   const observedLetterCase = hasCaseEvidence && region.text === region.text.toUpperCase() && text !== text.toUpperCase()
     ? "uppercase" : hasCaseEvidence && region.text === region.text.toLowerCase() && text !== text.toLowerCase() ? "lowercase" : undefined;
   const authoredDirection = release.direction && ["album-title", "artist-name", "track-title"].includes(role);
+  const observed = !authoredDirection && role === "album-title" && text ? observedTitleStyle(regions, text) : undefined;
+  const styleFont = observed && authorizedFont(catalog, observed.fontId);
+  const styleText = observedLetterCase === "uppercase" ? text?.toUpperCase()
+    : observedLetterCase === "lowercase" ? text?.toLowerCase() : text;
+  if (observed && styleFont && styleText && fontCovers(styleFont, styleText) &&
+      Object.entries(observed.axes).every(([tag, value]) => styleFont.axes.some((axis) =>
+        axis.tag === tag && axis.min <= value && axis.max >= value))) {
+    return { method: "procedural", font: styleFont, axes: observed.axes, observedTracking: observed.tracking,
+      observedLetterCase, ...evidence };
+  }
   return { method: authoredDirection || observedLetterCase ? "procedural" : "neutral-fallback",
     font: authoredDirection && role !== "artist-name" ? inspired : undefined, observedLetterCase, ...evidence };
 }
@@ -278,7 +288,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       const ids = [...new Set([
         ...claims.map((claim) => claim.fontId),
         ...release.reviewedSubstitutes?.map(({ substituteFontId }) => substituteFontId) ?? [],
-        ...analysis?.regions.flatMap(({ candidates }) => candidates.map(({ fontId }) => fontId)) ?? [],
+        ...recognitionFontIds(analysis?.regions ?? []),
       ])];
       const originalIds = claims.filter(({ role, status, tier }) =>
         (role === "album-title" || role === "artist-name") && status === "reviewed" &&

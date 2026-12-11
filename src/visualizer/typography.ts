@@ -256,7 +256,9 @@ export function typographyPresentation(
     label: typographyLabels[personal ? "manual" : automatic],
     direction: {
       ...base, material: personal?.material ?? base.material,
-      texture: personal?.texture ?? base.texture, tracking: personal?.tracking ?? base.tracking, letterCase,
+      texture: personal?.texture ?? base.texture,
+      tracking: personal?.tracking ?? (personal?.fontId ? undefined : roleProfile?.observedTracking) ?? base.tracking,
+      letterCase,
     },
     lettering: personal ? undefined : roleProfile?.lettering,
     substitute: personal ? undefined : roleProfile?.substitute,

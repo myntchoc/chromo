@@ -502,7 +502,7 @@ accuracy. The Python suite passed 52 tests and 33 subtests.
 | --- | --- | --- |
 | A. Known licensed original | Profile integration verifies reviewed rendering, role-scoped OCR bypass, and snapshot reuse. Browser fixtures load a licensed font. | Run one reviewed edition through the hosted profile and asset endpoints. |
 | B. Restricted original | Profile integration checks the retained attribution, denied original binary, and authorized substitute. Browser fixtures render the substitute and show its reason. | Verify delivery and human fidelity on a rights-cleared real edition. |
-| C. Unknown release | The API returns a fallback and queues approved recognition. Worker tests verify scope and persisted output. Provider failures return bounded outcomes. | Run discovery, real OCR, and fallback together against a hosted unknown edition. |
+| C. Unknown release | A local CLI rehearsal imported the licensed Frame cover, returned a fallback, ran actual V13 OCR, and reused the saved profile. Provider fixture failures return bounded outcomes. | Run discovery, real OCR, and fallback together against a hosted unknown edition. |
 | D. Alternate edition | The profile API distinguishes alternate artwork and rejects conflicting aliases. | Exercise real alternate-edition identity evidence. |
 | E. Conflicting claims | Profile integration verifies abstention for conflicting variants and preserves the evidence. | Inspect a real conflicting case in the player. |
 | F. Custom lettering | The resolver checks edition, role, and intended text. Chromium and WebKit render a fixture wordmark for its album while the track title and timed lyrics stay text. | Rehearse with a real rights-cleared wordmark and hosted asset delivery. |
@@ -537,3 +537,18 @@ lyrics still advance. It then verifies that a recovered typography update
 replaces the mark at the next cue and loads the new lyric font. The browser
 uses a fixture profile and asset responses. Database integration separately
 checks edition, role, and text authorization.
+
+## Real local worker rehearsal
+
+The operator CLI published the rebuilt 21-face catalog to an isolated PGlite
+database and imported Ben Wendel's *Frame* using the pinned licensed corpus
+cover and its recorded rights evidence. The artwork-hash lookup returned a
+provisional profile with recognition pending. The worker then completed one
+job using the pinned English OCR pack.
+
+The next lookup returned a new profile with separate album-title and
+artist-name regions for `FRAME` and `BEN WENDEL`. Neither region met the
+font match threshold, so both roles retained their fallback rendering. Running
+the worker again completed no jobs, and the profile response stayed identical.
+This rehearses the real local import, job, OCR, and profile path. It does
+not exercise hosted delivery or a live discovery outage.

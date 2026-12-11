@@ -3,6 +3,7 @@ import { defaultPreferences, type Preferences } from "../../shared/contracts";
 import { maxLivePlaylistEntries, maxPlaylistExportBytes, type PlaylistCapabilities, type PlaylistContinuation, type PlaylistImportResult, type PlaylistLink, parsePlaylistExport, parsePlaylistLink, playlistCapabilities, playlistEntryUrl, playlistImportResult, playlistLimitHeader, playlistOriginUrl, playlistStatusHeader, type SpotifyGrant } from "../../shared/playlists";
 import { lyricLookupRequest } from "../../shared/lyric-lookup";
 import { playlistTypographyReference } from "../../shared/playlist-typography";
+import { startSpotifyPlayback } from "./SpotifyPlayback";
 import { YouTubePlayer, type YouTubePlayback } from "./YouTubePlayer";
 import { readSessionToken } from "../session-token";
 import { Cover, localAsset, MascotStatus } from "../visualizer/Artwork";
@@ -835,6 +836,12 @@ export function PlaylistLibrary({
     </header>
     <SpotifyAttribution origin={playlist?.origin} navigate={navigate} />
     <div className="studio-actions studio-library-actions" data-demo={!playlist || undefined}>
+      {playlist?.origin?.provider === "spotify" && getToken && sessionId && import.meta.env.VITE_CHROMO_PREVIEW === "1" &&
+        <button type="button" onClick={() => {
+          const origin = playlist.origin;
+          if (!origin) return;
+          void startSpotifyPlayback(origin.id, sessionId, getToken).catch(() => setRefreshMessage("Spotify playback consent could not open."));
+        }}>Connect Spotify playback</button>}
       {firstLocal && <StudioLink to={playerPath(firstLocal.id)} navigate={navigate} className="studio-button demo-primary">Play available</StudioLink>}
       <StudioLink to="/player" navigate={navigate} className={firstLocal ? "studio-button" : "studio-button demo-primary"}>{playlist ? "Try demo" : "Open player"}</StudioLink>
       {refreshOrigin && getToken && onRefresh && <button type="button" aria-disabled={refreshing || undefined}

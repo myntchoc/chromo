@@ -148,12 +148,12 @@ export function parsePlaylistExport(text: string): ExportedPlaylist {
 
 const spotifyCode = z.string().regex(/^[A-Za-z0-9._~-]{1,2048}$/);
 const spotifyVerifier = z.string().regex(/^[A-Za-z0-9._~-]{43,128}$/);
-const spotifyGrant = z.strictObject({ code: spotifyCode, verifier: spotifyVerifier });
+export const spotifyGrant = z.strictObject({ code: spotifyCode, verifier: spotifyVerifier });
 export type SpotifyGrant = z.infer<typeof spotifyGrant>;
 export const youtubeReadScope = "https://www.googleapis.com/auth/youtube.readonly";
 const youtubeGrant = z.strictObject({ code: z.string().regex(/^[!-~]{1,2048}$/) });
 export const spotifyAuthorizationRequest = z.strictObject({
-  resource: z.literal("album").optional(),
+  resource: z.enum(["album", "playback"]).optional(),
   state: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
 });

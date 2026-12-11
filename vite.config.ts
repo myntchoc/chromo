@@ -29,7 +29,8 @@ export default defineConfig(({ mode, command, isPreview }) => {
     : [];
 
   return {
-    define: { "import.meta.env.CHROMO_LOCAL_DESIGN": JSON.stringify(localDesign) },
+    define: { "import.meta.env.CHROMO_LOCAL_DESIGN": JSON.stringify(localDesign),
+      "import.meta.env.VITE_CHROMO_PREVIEW": JSON.stringify(appEnvironment === "preview" ? "1" : "0") },
     plugins: [
       react(),
       localDesign.includes("chromo-favicon-24.svg") && {

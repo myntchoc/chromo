@@ -69,7 +69,10 @@ export async function lookupMusicBrainzRelease(
 ): Promise<ReleaseLookup> {
   const access = accessPolicy.safeParse(options.access);
   if (!access.success) return { status: "blocked", reason: "access-policy" };
-  const barcodes = [...new Set(edition.references.flatMap((ref) => ref.provider === "barcode" ? [ref.id] : []))];
+  const barcodes = [...new Set([
+    ...edition.references.flatMap((ref) => ref.provider === "barcode" ? [ref.id] : []),
+    ...edition.observedBarcodes ?? [],
+  ])];
   const [barcode] = barcodes;
   if (!barcode || barcodes.length !== 1) return { status: "blocked", reason: "missing-barcode" };
   const fingerprint = JSON.stringify(["musicbrainz-release-search-v3", access.data.mode, edition.key, barcode,

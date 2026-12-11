@@ -56,12 +56,18 @@ export const applePlaylistArtwork = z.object({
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
 });
+export const playlistAlbumReference = z.discriminatedUnion("provider", [
+  z.strictObject({ provider: z.literal("spotify"), id: z.string().regex(/^[A-Za-z0-9]{22}$/) }),
+  z.strictObject({ provider: z.literal("apple"), id: z.string().regex(/^\d{1,30}$/), storefront: z.string().regex(/^[a-z]{2}$/) }),
+]);
+
 const playlistEntries = z.array(z.strictObject({
   source: playlistProvider,
   id: shortText,
   title: shortText,
   artist: shortText.optional(),
   album: shortText.optional(),
+  albumReference: playlistAlbumReference.optional(),
   durationMs: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
   isrc: z.string().regex(/^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$/).optional(),
   appleMusicUrl: z.string().max(2048).optional(),
@@ -73,7 +79,7 @@ const playlistEntries = z.array(z.strictObject({
   }).optional(),
   explicit: z.boolean().optional(),
   availability: z.enum(["listed", "unavailable", "unsupported"]),
-}));
+}).refine((entry) => !entry.albumReference || entry.source === entry.albumReference.provider));
 const exportedPlaylist = z.strictObject({
   title: shortText,
   origin: z.discriminatedUnion("provider", [
@@ -109,6 +115,13 @@ export function appleMusicTrackUrl(value: unknown, id: string, storefront: strin
     return `${url.origin}${url.pathname}?i=${id}`;
   }
   if (path[3] === id) return `${url.origin}${url.pathname}`;
+}
+
+export function applePlaylistAlbumReference(trackUrl: string | undefined, storefront: string) {
+  const link = trackUrl ? URL.parse(trackUrl) : null;
+  const id = link?.origin === "https://music.apple.com" && link.pathname.startsWith(`/${storefront}/`) &&
+    link.searchParams.has("i") && /^\/[a-z]{2}\/album\/(?:[^/]+\/)?(\d+)\/?$/.exec(link.pathname)?.[1];
+  return id ? playlistAlbumReference.safeParse({ provider: "apple", id, storefront }).data : undefined;
 }
 
 export function playlistEntryUrl(entry: PlaylistEntry, origin: ExportedPlaylist["origin"]): string | undefined {

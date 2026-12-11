@@ -21,6 +21,7 @@ export const typographyLabels = {
   "same-family-variant": "Licensed variant of the original family",
   "knowledge-based-substitute": "Reviewed substitute",
   "visual-match": "Visual approximation",
+  "visual-substitute": "Cover-inspired substitute",
   "authorized-lettering": "Custom lettering",
   procedural: "Artwork-inspired",
   "neutral-fallback": "Neutral fallback",
@@ -244,7 +245,7 @@ export function typographyPresentation(
   const automatic = roleProfile?.method === "neutral-fallback" && provisional ? "procedural" :
     roleProfile?.method ?? (provisional ? "procedural" : "neutral-fallback");
   const personal = preference && (!preference.fontId || preference.fontId === font?.id) ? preference : undefined;
-  const base = profile?.edition.direction ?? provisional ?? neutralDirection;
+  const base = roleProfile?.direction ?? profile?.edition.direction ?? provisional ?? neutralDirection;
   return {
     label: typographyLabels[personal ? "manual" : automatic],
     direction: {

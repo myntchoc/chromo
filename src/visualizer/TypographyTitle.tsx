@@ -23,6 +23,7 @@ export function TypographyTitle({ text, direction, family, face, axes, lettering
     "--type-tracking": `${direction.tracking}em`, "--type-texture": String(direction.texture),
     "--type-slant": `${direction.slant}deg`, "--type-width": String(direction.width),
     ...(expressiveWeight && { fontWeight: expressiveWeight }),
+    ...(!accessible && direction.letterCase && { textTransform: direction.letterCase }),
     ...(family && face && {
       fontFamily: `"${family}", var(--reading-family, system-ui), sans-serif`, fontStyle: face.italic ? "italic" : "normal",
       fontWeight: face.weight, fontVariationSettings: coordinates || "normal",

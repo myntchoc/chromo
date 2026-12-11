@@ -244,6 +244,8 @@ it("keeps the standard BRAT attribution scoped to its documented Apple Music edi
     const standard = profileBody.parse(await (await request("profile?provider=apple&id=1739079976")).json()).profile;
     expect(standard.edition.key).toBe(standardKey);
     expect(standard.roles["album-title"]?.identification).toMatchObject({ status: "verified", fontId: "arial.family" });
+    const standardAlbum = await request("profile?provider=apple&id=1739079974");
+    expect(profileBody.parse(await standardAlbum.json()).profile).toEqual(standard);
 
     const expanded = profileBody.parse(await (await request("profile?provider=apple&id=1750468119")).json()).profile;
     expect(expanded.edition.key).toBe(expandedKey);
@@ -252,6 +254,8 @@ it("keeps the standard BRAT attribution scoped to its documented Apple Music edi
 
     const conflicting = await request("profile?provider=apple&id=1739079976&provider=apple&id=1750468119");
     expect(await conflicting.json()).toEqual({ profile: null });
+    const conflictingAlbums = await request("profile?provider=apple&id=1739079974&provider=apple&id=1750468113");
+    expect(await conflictingAlbums.json()).toEqual({ profile: null });
   } finally {
     await db.delete(typographyEditions).where(inArray(typographyEditions.key, [standardKey, expandedKey]));
   }

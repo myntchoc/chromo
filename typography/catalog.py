@@ -18,8 +18,12 @@ VERSION = 1
 MAX_FONT_BYTES = 20 * 1024 * 1024
 ASSET_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,79}")
 SHA256 = re.compile(r"[a-f0-9]{64}")
-ADAPTERS = {"google-fonts", "independent", "commercial", "user-import"}
+ADAPTERS = {"google-fonts", "fontsource", "velvetyne", "independent", "commercial", "user-import"}
 RENDER_LICENSES = {"OFL-1.1", "Apache-2.0", "LicenseRef-ChromoReviewedWeb"}
+
+
+class UnusableSpecimen(ValueError):
+    pass
 
 
 def digest(data):
@@ -72,6 +76,12 @@ def validate_source(entry):
     if entry["adapter"] == "google-fonts":
         if url.hostname != "github.com" or not re.fullmatch(r"/google/fonts/(blob|tree)/[a-f0-9]{40}/.+", url.path):
             raise ValueError("Google Fonts source must reference the official repository at a pinned revision")
+    if entry["adapter"] == "fontsource":
+        if url.hostname != "github.com" or not re.fullmatch(r"/fontsource/font-files/blob/[a-f0-9]{40}/sources/[a-z0-9-]+/files/[^/]+", url.path):
+            raise ValueError("Fontsource must reference original sources at a pinned revision")
+    if entry["adapter"] == "velvetyne":
+        if url.hostname != "github.com" or not re.fullmatch(r"/velvetyne/[A-Za-z0-9_-]+/blob/[a-f0-9]{40}/(?:[Ff]onts/)?[^/]+", url.path):
+            raise ValueError("Velvetyne must reference original sources at a pinned revision")
     if not isinstance(entry.get("license"), str) or not ASSET_ID.fullmatch(entry["license"].lower()):
         raise ValueError("A machine-readable license identifier is required")
     if any(type(entry.get(permission)) is not bool for permission in ("analyze", "web", "convert")):
@@ -105,17 +115,23 @@ def ranges(codepoints):
 
 
 def specimen_mask(data, text, coordinates=None):
-    face = ImageFont.truetype(io.BytesIO(data), 72)
-    if coordinates is not None:
-        face.set_variation_by_axes(coordinates)
-    left, top, right, bottom = face.getbbox(text)
+    try:
+        face = ImageFont.truetype(io.BytesIO(data), 72)
+        if coordinates is not None:
+            face.set_variation_by_axes(coordinates)
+        left, top, right, bottom = face.getbbox(text)
+    except (OSError, ValueError, OverflowError) as error:
+        raise UnusableSpecimen(f"Cannot measure font specimen: {error}") from error
     if not 0 < right - left <= 8192 or not 0 < bottom - top <= 512:
-        raise ValueError("Invalid specimen dimensions")
+        raise UnusableSpecimen("Invalid specimen dimensions")
     mask = Image.new("L", (right - left, bottom - top))
-    ImageDraw.Draw(mask).text((-left, -top), text, font=face, fill=255)
+    try:
+        ImageDraw.Draw(mask).text((-left, -top), text, font=face, fill=255)
+    except (OSError, ValueError, OverflowError) as error:
+        raise UnusableSpecimen(f"Cannot render font specimen: {error}") from error
     bounds = mask.getbbox()
     if not bounds:
-        raise ValueError("Font specimen has no visible ink")
+        raise UnusableSpecimen("Font specimen has no visible ink")
     return mask.crop(bounds)
 
 
@@ -183,7 +199,7 @@ def compile_subset(font, selection, cache, out):
     return result
 
 
-def compile_font(entry, data, out):
+def compile_font(entry, data, out, *, defer_delivery=False):
     with parsed_font(data) as font:
         cmap = font.getBestCmap()
         if not cmap or len(font.getGlyphOrder()) > 65535:
@@ -203,6 +219,7 @@ def compile_font(entry, data, out):
                 features.update(record.FeatureTag for record in font[table].table.FeatureList.FeatureRecord)
         information = dict(
             family=family, variant=variant, version=names.getDebugName(5), coverage=ranges(cmap),
+            postScriptName=names.getDebugName(6), foundry=names.getDebugName(8),
             weight=font["OS/2"].usWeightClass if "OS/2" in font else 400,
             italic=bool(font["head"].macStyle & 2),
             scripts=sorted({unicodedata.script(chr(cp)) for cp in cmap} - {"Zyyy", "Zinh", "Zzzz"}),
@@ -224,7 +241,7 @@ def compile_font(entry, data, out):
                 specimen_mask(data, text).save(preview_bytes, format="PNG")
                 write_atomic(specimen, preview_bytes.getvalue())
             information["analysis"] = {"file": filename, "specimen": preview, "text": text}
-        if entry["web"]:
+        if entry["web"] and not defer_delivery:
             cached = out / "private" / (entry["sha256"] + f".woff2-{VERSION}.json")
             if cached.exists():
                 asset = json.loads(cached.read_bytes())
@@ -245,14 +262,17 @@ def compile_font(entry, data, out):
         return information
 
 
-def ingest(entries, root, out):
+def ingest(entries, root, out, *, defer_discovered_delivery=False):
     root = root.resolve()
     registered = {}
+    quarantined = {}
+    seen = set()
     for entry in entries:
         validate_source(entry)
         identifier = entry["id"]
-        if identifier in registered:
+        if identifier in seen:
             raise ValueError("Duplicate font variant ID")
+        seen.add(identifier)
         license_record = {"id": entry["license"], "web": entry["web"],
                           "conversion": entry["convert"], "analysis": entry["analyze"]}
         font = {"family": entry.get("family"), "variant": entry.get("variant"),
@@ -271,23 +291,76 @@ def ingest(entries, root, out):
             if not path.exists():
                 write_atomic(path, notice)
             license_record["notice"] = notice_file
-            font = compile_font(entry, data, out)
+            discovered = entry["adapter"] in {"google-fonts", "fontsource", "velvetyne"} and entry["file"].startswith("discovered/")
+            try:
+                font = compile_font(entry, data, out, defer_delivery=defer_discovered_delivery and discovered)
+            except UnusableSpecimen as error:
+                if not discovered:
+                    raise
+                quarantined[identifier] = {"source": entry["source"], "reason": str(error)}
+                continue
+        provenance = {key: entry[key] for key in ("alternateSources", "upstream", "originalNoticeSha256", "sourceFingerprint") if key in entry}
         registered[identifier] = {
+            **provenance,
             **font, "familyId": entry["family_id"], "aliases": entry.get("aliases", []),
             "languages": entry.get("languages", []), "classification": entry.get("classification", "unknown"),
             "source": entry["source"], "adapter": entry["adapter"], "sourceHash": entry.get("sha256"),
             "license": license_record,
         }
     registry = {"schema": VERSION, "version": digest(canonical(registered)), "fonts": registered}
+    write_atomic(out / "private" / "catalog-quarantine.json", canonical(quarantined))
     write_atomic(out / "registry.json", canonical(registry))
     return registry
 
 
+def materialize_delivery(root, version, identifiers):
+    registry = json.loads(read_local(root, "registry.json", 48 * 1024 * 1024))
+    if registry["version"] != version or not 0 < len(identifiers) <= 2:
+        raise ValueError("Delivery request must identify the current catalog and at most two fonts")
+    renditions = {}
+    for identifier in identifiers:
+        entry = registry["fonts"][identifier]
+        license_record = entry["license"]
+        if (not license_record["web"] or not license_record["conversion"]
+                or license_record["id"] not in RENDER_LICENSES or not license_record.get("notice")):
+            continue
+        if entry["delivery"]:
+            renditions[identifier] = entry["delivery"]
+            continue
+        data = read_local(root / "private", entry["analysis"]["file"], MAX_FONT_BYTES)
+        if digest(data) != entry["sourceHash"]:
+            raise ValueError("Font no longer matches its approved source hash")
+        cache = root / "private" / (entry["sourceHash"] + f".woff2-{VERSION}.json")
+        if cache.is_file():
+            asset = json.loads(cache.read_bytes())
+            path = root / "delivery" / asset["file"]
+            if path.is_file() and digest(path.read_bytes()) == asset["sha256"]:
+                renditions[identifier] = asset
+                continue
+        with parsed_font(data) as font:
+            if "OS/2" not in font or font["OS/2"].fsType != 0:
+                raise ValueError("Font embedding flags prohibit automated web delivery")
+            asset = encode_delivery(font, root)
+        write_atomic(cache, canonical(asset))
+        renditions[identifier] = asset
+    return renditions
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("manifest", type=Path)
-    parser.add_argument("output", type=Path)
+    parser.add_argument("manifest", type=Path, nargs="?")
+    parser.add_argument("output", type=Path, nargs="?")
+    parser.add_argument("--materialize-delivery", nargs="+", metavar="REGISTRY VERSION FONT")
+    parser.add_argument("--defer-discovered-delivery", action="store_true",
+                        help="Build recognition specimens without converting all discovered faces for delivery")
     arguments = parser.parse_args()
+    if arguments.materialize_delivery:
+        folder, version, *identifiers = arguments.materialize_delivery
+        print(json.dumps(materialize_delivery(Path(folder), version, identifiers)))
+        raise SystemExit(0)
+    if arguments.manifest is None or arguments.output is None:
+        parser.error("Catalog compilation requires a manifest and output directory")
     entries = json.loads(arguments.manifest.read_bytes())
-    registry = ingest(entries, arguments.manifest.parent, arguments.output)
+    registry = ingest(entries, arguments.manifest.parent, arguments.output,
+                      defer_discovered_delivery=arguments.defer_discovered_delivery)
     print(json.dumps({"version": registry["version"], "fonts": len(registry["fonts"])}))

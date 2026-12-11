@@ -27,15 +27,58 @@ with Chromo's existing Neon connection restrictions. Apply the application
 migration with the existing development or preview migration runner before
 publishing. Only run these commands against the selected isolated environment.
 
+## Expanded catalog and authorized release observations
+
+To expand the starter registry, check out pinned revisions from the official
+Google Fonts and Fontsource repositories outside Chromo. The supplemental
+Velvetyne adapter accepts individual foundry repositories. Bootstrap scans
+the original font files present in each checkout and checks them against the
+pinned Git objects. A sparse checkout limits a rehearsal. Discovery reports
+record the revision, unstaged files, duplicate sources, and quarantines.
+
+```sh
+python typography/bootstrap.py /tmp/chromo-font-sources \
+  --discover-checkout /path/to/google-fonts \
+  --discover-fontsource /path/to/fontsource-font-files \
+  --discover-velvetyne /path/to/velvetyne-typeface
+python typography/catalog.py /tmp/chromo-font-sources/manifest.json /tmp/chromo-catalog --defer-discovered-delivery
+python typography/recognize.py --compile-index /tmp/chromo-catalog
+```
+
+The recognition index is keyed by the catalog and recognition model versions.
+Deferred delivery keeps discovered binaries out of the browser build and
+publishes an eligible asset only when a completed worker job selects its face.
+OFL notices declaring a Reserved Font Name remain analysis-only in the
+automatic import. Unrecognized notices and embedding restrictions require
+review. Rebuild and verify the registry before publishing a new catalog version.
+
+A trusted metadata source can send an array of release observations to
+`typography.ts … observe <observations.json>`. Each record carries the exact
+edition reference, title, credited artist, HTTPS provenance, and an optional
+artwork grant. Include corroborated edition aliases only when they identify
+the same release, and supply a provenance URL that supports the mapping. A barcode can be
+recorded for release proposals. The local artwork file must match the grant
+hash. A licensed observation can stage a Creative Commons original from
+Wikimedia Commons by listing its direct original URL and license in
+`artwork.acquisition`. Supply the individual license evidence and a pinned
+SHA-256 in the grant. A hash mismatch rejects the download. A
+provider album reference and its artwork document different facts. A playback
+video ID does not establish an album edition. Repeated observations keep the
+existing edition. Conflicts and inactive records stay unchanged. The operator
+`import` command continues to own reviewed evidence and grant changes.
+The `ingest-licensed-credits` command accepts a permitted local export with
+the dataset and permission source recorded. It applies only to exact enrolled
+references. It stores proposed evidence and leaves reviewed claims unchanged.
+It does not fetch or retain the source pages.
+
 ## Rights and ingestion
 
-Provider modes, the current source-by-source access boundary, and the missing
-shared rate-limit dependency are documented in the
+Provider modes and the current source-by-source access boundary are documented in the
 [knowledge provider registry](knowledge-provider-registry.md). No external
 metadata provider is enabled for automatic discovery.
 
 - The pinned starter file has source and notice hashes for 21 OFL faces. The
-  bootstrap fetches only from the pinned Google Fonts revision. Additional
+  default bootstrap fetches the pinned Google Fonts starter files. Additional
   independent, commercial and user-authorized files use the same manifest
   format, supplied from a reviewed local directory. The worker fetches no URLs.
 - Set the `analyze`, `web` and `convert` grants independently. A metadata-only
@@ -56,9 +99,10 @@ metadata provider is enabled for automatic discovery.
   remain in the private worker directory. Publish a replacement manifest to
   retire an entry. Existing browser and edge responses can live for five minutes.
 - Supply editions by canonical key. Only put multiple provider references in one
-  edition after confirming their equivalence. A YouTube reference is an explicitly
-  mapped video ID. Spotify and Apple use the imported track identifier until the
-  corresponding release identifier is available. Artwork aliases are exact bytes,
+  edition after confirming their equivalence. A YouTube video alias requires an
+  explicit reviewed mapping. Spotify and Apple imports carry the actual album
+  reference when it is available. Reviewed track aliases remain available for
+  older editions. Artwork aliases use exact bytes,
   so re-encoded covers need an explicit reviewed mapping. A conflict aborts import.
 - Supply cover bytes from an owned or individually licensed source. A grant records
   the file under the private artwork root, its SHA-256, evidence string, explicit `analyze` and `retainDerived` grants, and installed

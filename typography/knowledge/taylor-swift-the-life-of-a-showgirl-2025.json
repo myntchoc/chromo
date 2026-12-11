@@ -6,6 +6,7 @@
     "edition": "2025 US Apple Music release 1833328839",
     "artworkHash": null,
     "references": [
+      { "provider": "apple", "id": "1833328839" },
       { "provider": "apple", "id": "1833328840" }
     ],
     "evidence": "Apple Music links The Fate of Ophelia (1833328840) to release 1833328839 at https://music.apple.com/us/album/the-fate-of-ophelia/1833328839?i=1833328840. The listing shows the cover with the orange title around the underwater portrait described by Wallpaper."

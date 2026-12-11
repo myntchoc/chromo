@@ -1,4 +1,6 @@
 import hashlib
+import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,10 +9,11 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 
+from bootstrap import discover
 from catalog import ingest
 
 
-def fixture_font(path):
+def fixture_font(path, *, blank=False):
     font = FontBuilder(1000, isTTF=True)
     font.setupGlyphOrder([".notdef", "A", "B"])
     font.setupCharacterMap({65: "A", 66: "B"})
@@ -19,7 +22,7 @@ def fixture_font(path):
     pen.lineTo((280, 700))
     pen.lineTo((540, 0))
     pen.closePath()
-    glyph = pen.glyph()
+    glyph = TTGlyphPen(None).glyph() if blank else pen.glyph()
     font.setupGlyf({".notdef": TTGlyphPen(None).glyph(), "A": glyph, "B": glyph})
     font.setupHorizontalMetrics({key: (560, 0) for key in [".notdef", "A", "B"]})
     font.setupHorizontalHeader(ascent=800, descent=-200)
@@ -41,6 +44,43 @@ class CatalogTest(unittest.TestCase):
                            adapter="independent", source="https://example.org/font",
                            license="OFL-1.1", notice="OFL.txt", analyze=True, web=True,
                            convert=True, specimen="AB", classification="display")
+
+    def test_discovery_quarantines_a_bad_checksum_and_keeps_the_next_font(self):
+        checkout = self.root / "checkout"
+        family = checkout / "ofl" / "fixture"
+        family.mkdir(parents=True)
+        valid = (self.root / "fixture.ttf").read_bytes()
+        (family / "Fixture-Regular.ttf").write_bytes(valid)
+        damaged = bytearray(valid)
+        # The first table record begins at byte 12, followed by its checksum.
+        damaged[16] ^= 1
+        (family / "Fixture-Bad.ttf").write_bytes(damaged)
+        (family / "OFL.txt").write_text("SIL Open Font License, Version 1.1\n", encoding="utf-8")
+        for command in (
+            ("init", "-q"),
+            ("remote", "add", "origin", "https://github.com/google/fonts"),
+            ("add", "."),
+            ("-c", "user.name=Chromo", "-c", "user.email=chromo@example.org", "commit", "-qm", "Fixture"),
+        ):
+            subprocess.run(["git", "-C", str(checkout), *command], check=True)
+        target = self.root / "discovery"
+        entries = discover(checkout, target, [], "google-fonts")
+        self.assertEqual([entry["sha256"] for entry in entries], [hashlib.sha256(valid).hexdigest()])
+        report = json.loads((target / "google-fonts-discovery.json").read_bytes())
+        self.assertIn("bad checksum", report["quarantined"]["ofl/fixture/Fixture-Bad.ttf"])
+
+    def test_ingest_quarantines_a_discovered_face_without_visible_ink(self):
+        blank = self.root / "discovered" / "blank.ttf"
+        blank.parent.mkdir()
+        fixture_font(blank, blank=True)
+        entry = dict(self.source, id="fixture.blank", adapter="google-fonts",
+                     file="discovered/blank.ttf", sha256=hashlib.sha256(blank.read_bytes()).hexdigest(),
+                     source="https://github.com/google/fonts/blob/" + "a" * 40 + "/ofl/fixture/blank.ttf")
+        out = self.root / "out"
+        registry = ingest([entry, self.source], self.root, out, defer_discovered_delivery=True)
+        self.assertEqual(set(registry["fonts"]), {"fixture.regular"})
+        report = json.loads((out / "private" / "catalog-quarantine.json").read_bytes())
+        self.assertEqual(report["fixture.blank"]["source"], entry["source"])
 
     def test_ingest_publishes_only_authorized_font_and_reuses_existing_asset(self):
         private = dict(self.source, id="fixture.private", web=False)

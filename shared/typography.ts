@@ -12,7 +12,7 @@ export type TypographyRecognitionRole = (typeof typographyRecognitionRoles)[numb
 const providerReference = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const musicBrainzId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
   .transform((value) => value.toLowerCase());
-const barcode = z.string().regex(/^(?:[0-9]{8}|[0-9]{12}|[0-9]{13}|[0-9]{14})$/).refine((value) => {
+export const releaseBarcode = z.string().regex(/^(?:[0-9]{8}|[0-9]{12}|[0-9]{13}|[0-9]{14})$/).refine((value) => {
   const digits = [...value].map(Number);
   const checkDigit = digits.pop();
   const sum = digits.reverse().reduce((total, digit, index) => total + digit * (index % 2 === 0 ? 3 : 1), 0);
@@ -25,7 +25,7 @@ export const releaseReference = z.discriminatedUnion("provider", [
   z.object({ provider: z.literal("artwork"), id: assetHash }),
   z.object({ provider: z.literal("musicbrainz-release"), id: musicBrainzId }),
   z.object({ provider: z.literal("discogs-release"), id: z.string().regex(/^[1-9][0-9]{0,11}$/) }),
-  z.object({ provider: z.literal("barcode"), id: barcode }),
+  z.object({ provider: z.literal("barcode"), id: releaseBarcode }),
   z.object({ provider: z.literal("audio"), id: assetHash }),
 ]);
 export type ReleaseReference = z.infer<typeof releaseReference>;
@@ -35,6 +35,7 @@ export const direction = z.object({
   material, texture: z.number().min(0).max(1), tracking: z.number().min(-.035).max(.08),
   width: z.number().min(.85).max(1.12), slant: z.number().min(-10).max(10),
   composition: z.enum(["start", "center", "end"]),
+  letterCase: z.enum(["uppercase", "lowercase"]).optional(),
   motion: z.enum(["fluid", "mechanical", "elastic", "restrained", "rhythmic", "atmospheric"]),
 });
 export type TypographyDirection = z.infer<typeof direction>;
@@ -64,7 +65,8 @@ export const catalogFont = z.object({
 const fraction = z.number().min(0).max(1);
 const candidate = z.object({
   fontId, familyId: fontId, similarity: z.number().min(0).max(1), retrievalRank: z.int().min(1).max(12),
-  axes,
+  shape: fraction.optional(), proportions: fraction.optional(),
+  relativeWidth: z.number().min(.1).max(10).optional(), axes,
 });
 export const recognition = z.object({
   model: label, catalogVersion: assetHash, artworkHash: assetHash,
@@ -74,13 +76,30 @@ export const recognition = z.object({
     orientation: z.number().min(-180).max(180),
     perspective: z.object({ rightHeightRatio: z.number().min(.59).max(1.7), supportingGlyphs: z.int().min(5).max(40) }).optional(),
     role: z.enum(["album-title", "artist-name", "ambiguous", "other"]),
-    association: z.enum(["title-fragment", "title-fragment-crop", "shared-ocr-line", "contrast-recovery", "sharpening-recovery"]).optional(),
+    association: z.enum(["title-fragment", "title-fragment-crop", "shared-ocr-line", "contrast-recovery", "sharpening-recovery", "fuzzy-title-recovery", "stripe-recovery"]).optional(),
     classification: z.enum(["unclassified", "typeface-like", "unresolved-lettering", "connected-lettering"]),
     scripts: z.array(z.string().length(4)).max(32),
     candidates: z.array(candidate).max(12), match: fontId.nullable(),
   })).max(12),
 });
 export type Recognition = z.infer<typeof recognition>;
+
+export function visualSubstituteCandidate(regions: readonly Recognition["regions"][number][], text: string) {
+  const [region] = regions;
+  if (regions.length !== 1 || !region || region.match || region.classification !== "unresolved-lettering" ||
+    region.ocrConfidence < .8) return;
+  const comparable = (value: string) => value.normalize("NFKC").toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M}]/gu, "");
+  if (comparable(region.text) !== comparable(text)) return;
+  const [closest] = region.candidates;
+  if (!closest || closest.similarity < .72) return;
+  // Similar faces can be equally plausible substitutes. Exact identification has its own margin.
+  if (closest.shape !== undefined && closest.proportions !== undefined) {
+    return closest.shape >= .60 && closest.proportions >= .80 ? closest : undefined;
+  }
+  const rival = region.candidates.find((candidate) => candidate.familyId !== closest.familyId);
+  if (rival && closest.similarity - rival.similarity >= .04) return closest;
+}
 
 const evidenceSourceType = z.enum([
   "official-primary", "designer-interview", "foundry-publication", "specialist-publication",
@@ -123,6 +142,10 @@ export const knowledgeClaim = z.object({
   status: z.enum(["reviewed", "proposed", "withdrawn"]), customModification: z.boolean(),
   letteringTreatment: letteringTreatment.optional(), evidenceSummary: z.string().trim().min(1).max(1000).optional(),
   permissionStatus: evidencePermission.optional(), retentionPolicy: evidenceRetention.optional(),
+  datasetPermission: z.strictObject({
+    dataset: fontId, source: z.url({ protocol: /^https$/ }).max(1000),
+    reviewedBy: z.string().trim().min(1).max(120),
+  }).optional(),
   reviewerId: z.string().trim().min(1).max(120).optional(), reviewMechanism: reviewMechanism.optional(),
   reviewedOn: z.iso.date().optional(), claimVersion: z.int().min(1).max(999).default(1),
   supersedesId: knowledgeClaimId.optional(), decision: claimDecision.optional(), note: z.string().min(1).max(1000),
@@ -210,6 +233,10 @@ const reviewedSubstitute = z.object({
 export const edition = z.object({
   key: fontId, title: label, artist: label, edition: label, artworkHash: assetHash.nullable(),
   references: z.array(releaseReference).max(100), evidence: z.string().min(1).max(1000),
+  observedBarcodes: z.array(releaseBarcode).max(10).optional(),
+  referenceEvidence: z.array(z.object({
+    reference: releaseReference, source: z.url({ protocol: /^https$/ }).max(800),
+  })).max(100).optional(),
   localAudio: localAudio.optional(),
   reviewedSubstitutes: z.array(reviewedSubstitute).max(2).refine((records) =>
     new Set(records.map(({ role }) => role)).size === records.length, "Each role can have one reviewed substitute").optional(),
@@ -232,13 +259,13 @@ export const profileResponse = z.object({
   resolverVersion: z.string(), modelVersion: z.string().nullable(), catalogVersion: assetHash.nullable(),
   schemaVersion: z.literal(1), resolvedAt: z.iso.datetime(), status: z.enum(["provisional", "resolved"]),
   roles: z.partialRecord(typographyRole, z.object({
-    method: z.enum(["verified-original", "same-family-variant", "knowledge-based-substitute", "visual-match", "authorized-lettering", "procedural", "neutral-fallback"]),
+    method: z.enum(["verified-original", "same-family-variant", "knowledge-based-substitute", "visual-match", "visual-substitute", "authorized-lettering", "procedural", "neutral-fallback"]),
     font: renderingFont.optional(), lettering: letteringAsset.optional(), substitute: reviewedSubstitute.optional(),
     originalDelivery: z.enum(["available", "catalog-unavailable", "not-in-catalog", "no-delivery-asset", "invalid-asset-metadata", "missing-glyphs"]).optional(),
     sameFamilyOriginal: z.object({ family: label, variant: label }).optional(),
     identification: z.object({ status: z.enum(["verified", "probable", "conflicting", "proposed"]),
       fontId: fontId.optional(), claims: z.array(knowledgeClaim) }).optional(),
-    axes: axes.optional(), alternatives: z.array(catalogFont).max(12),
+    axes: axes.optional(), direction: direction.optional(), alternatives: z.array(catalogFont).max(12),
   })),
   direction, recognition: recognition.nullable(), recognitionPending: z.literal(true).optional(),
 });

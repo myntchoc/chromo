@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { recordingIsrc } from "../shared/lyric-lookup";
-import { type ExportedPlaylist, maxLivePlaylistEntries, type SpotifyGrant } from "../shared/playlists";
+import { type ExportedPlaylist, maxLivePlaylistEntries, playlistAlbumReference, type SpotifyGrant } from "../shared/playlists";
 import { maxPlaylistPagesPerRequest, playlistBatchBudgetMs, type PlaylistImport, type PlaylistImportError } from "./playlist-import";
 
 const accounts = "https://accounts.spotify.com";
@@ -13,7 +13,7 @@ const spotifyMetadata = z.object({ id: text, name: text, snapshot_id: text.optio
 const item = z.object({
   id: text.nullish(), name: text.optional(), type: z.string().optional(),
   artists: z.array(z.object({ name: text })).max(50).optional(),
-  album: z.object({ name: text }).optional(),
+  album: z.object({ name: text, id: z.unknown().optional() }).optional(),
   duration_ms: z.number().int().positive().optional(),
   is_playable: z.boolean().optional(),
   explicit: z.boolean().optional(),
@@ -122,7 +122,7 @@ export async function readSpotifyPlaylistBatch(
     target.searchParams.set("limit", String(pageSize));
     target.searchParams.set("offset", String(offset));
     target.searchParams.set("fields",
-      "offset,next,items(is_local,item(id,name,type,artists(name),album(name),duration_ms,is_playable,restrictions(reason),explicit,external_ids(isrc)))");
+      "offset,next,items(is_local,item(id,name,type,artists(name),album(id,name),duration_ms,is_playable,restrictions(reason),explicit,external_ids(isrc)))");
     const response = await request(target, auth, fetcher);
     if (response.kind === "error") return partialOrError(response.code);
     const page = spotifyPage.safeParse(response.payload);
@@ -136,6 +136,7 @@ export async function readSpotifyPlaylistBatch(
       playlist.entries.push({
         source: "spotify", id: track?.id ?? `${id}:${offset + position}`, title: track?.name ?? "Unavailable track",
         artist: artist || undefined, album: track?.album?.name, durationMs: track?.duration_ms, explicit: track?.explicit,
+        albumReference: listed ? playlistAlbumReference.safeParse({ provider: "spotify", id: track.album?.id }).data : undefined,
         isrc: listed ? recordingIsrc.safeParse(track.external_ids?.isrc).data : undefined,
         availability: unsupported ? "unsupported" : listed ? "listed" : "unavailable",
       });

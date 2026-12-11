@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import heapq
 import io
 import json
 import math
@@ -18,10 +19,10 @@ from statistics import median
 from fontTools import unicodedata
 from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageFont, ImageOps, features
 
-from catalog import ASSET_ID, canonical, digest, read_local, specimen_mask, write_atomic
+from catalog import ASSET_ID, UnusableSpecimen, canonical, digest, read_local, specimen_mask, write_atomic
 from ocr_models import language_names, verify_packs
 
-MODEL = "tesseract-glyph-shape-v13"
+MODEL = "tesseract-glyph-shape-v16"
 MAX_ARTWORK_BYTES = 16 * 1024 * 1024
 MAX_PIXELS = 12_000_000
 MAX_REGIONS = 12
@@ -177,6 +178,33 @@ def role_of(text, title, artist):
     if key == text_key(title):
         return "album-title"
     return "other"
+
+
+def unique_title_recovery(lines, title, artist):
+    expected = text_key(title)
+    if len(expected) < 8 or expected == text_key(artist):
+        return None
+    scripts = {unicodedata.script(char) for char in expected} - {"Zyyy", "Zinh", "Zzzz"}
+    if not scripts:
+        return None
+    candidates = []
+    for line in lines:
+        if line.confidence < .92 or role_of(line.text, title, artist) != "other":
+            continue
+        observed = text_key(line.text)
+        observed_scripts = {unicodedata.script(char) for char in observed} - {"Zyyy", "Zinh", "Zzzz"}
+        if observed_scripts != scripts or abs(len(expected) - len(observed)) > 1:
+            continue
+        if len(expected) == len(observed):
+            close = sum(a != b for a, b in zip(expected, observed)) == 1
+        else:
+            longer, shorter = sorted((expected, observed), key=len, reverse=True)
+            mismatch = next((index for index, (a, b) in enumerate(zip(longer, shorter)) if a != b), len(shorter))
+            close = longer[:mismatch] + longer[mismatch + 1:] == shorter
+        if close:
+            candidates.append(line)
+    # Several plausible reads do not identify one cover region.
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def split_shared_credit(row, title, artist):
@@ -419,6 +447,30 @@ def recover_title_prefix(image, lines, languages, deadline, title, artist):
     return recovered, anchor
 
 
+def recover_title_stripe(image, languages, deadline, title, artist):
+    gray = ImageOps.grayscale(image)
+    width, height = gray.size
+    scale = max(1, min(3, 1200 / width))
+    # Overlapping stripes preserve complete words near a crop boundary.
+    measure = min(deadline, time.monotonic() + 5)
+    for fraction in (0., .29, .58):
+        top, bottom = int(height * fraction), int(height * (fraction + .42))
+        stripe = gray.crop((0, top, width, bottom))
+        stripe = stripe.resize((round(stripe.width * scale), round(stripe.height * scale)), Image.Resampling.LANCZOS)
+        for sample in (stripe, ImageOps.invert(stripe)):
+            rows = bounded_ocr(sample, languages, measure, 6)
+            match = unique_credible_reading(rows, lambda text: role_of(text, title, artist) == "album-title")
+            if match is None:
+                if time.monotonic() >= measure:
+                    return None
+                continue
+            left, start, right, end = match["rect"]
+            rect = [math.floor(left / scale), top + math.floor(start / scale),
+                    min(width, math.ceil(right / scale)), min(height, top + math.ceil(end / scale))]
+            return DetectedLine(match["text"], match["ocrConfidence"], rect, image, association="stripe-recovery")
+    return None
+
+
 def detect_lines(image, languages, title, artist, roles=("album-title", "artist-name")):
     title_requested = "album-title" in roles
     artist_requested = "artist-name" in roles
@@ -522,6 +574,10 @@ def detect_lines(image, languages, title, artist, roles=("album-title", "artist-
         if pair:
             prefix, suffix = pair
             return [prefix, suffix, *recovered_artist, *(line for line in lines if line is not suffix)][:MAX_REGIONS]
+        if high - low >= 30:
+            recovered = recover_title_stripe(image, languages, time.monotonic() + 5, title, artist)
+            if recovered:
+                return [recovered, *recovered_artist, *lines][:MAX_REGIONS]
     return [*recovered_fragments, *recovered_artist, *lines][:MAX_REGIONS]
 
 
@@ -637,6 +693,14 @@ def stats(mask):
 
 
 def index_catalog(root, registry):
+    identity = [1, MODEL, registry["version"]]
+    artifact = root / "private" / (digest(canonical(identity)) + ".index.json")
+    if artifact.is_file():
+        compiled = json.loads(artifact.read_bytes())
+        if compiled["identity"] != identity:
+            raise ValueError("Compiled catalog index does not match the recognition model")
+        return compiled["fonts"]
+
     indexed = {}
     for identifier, font in registry["fonts"].items():
         analysis = font.get("analysis")
@@ -652,13 +716,18 @@ def index_catalog(root, registry):
                 data = read_local(root / "private", analysis["file"], 20 * 1024 * 1024)
                 if digest(data) != font["sourceHash"]:
                     raise ValueError("Indexed source no longer matches the approved font")
-                vector["uppercase"] = stats(specimen_mask(data, text))
-                face = ImageFont.truetype(io.BytesIO(data), 72)
-                if covers(font, "ABCDEFGHIJKLMNOPQRSTUVWXYZ "):
-                    height = specimen_mask(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZ").height
-                    vector["capitalAdvances"] = {char: face.getlength(char) / height for char in "ABCDEFGHIJKLMNOPQRSTUVWXYZ "}
+                try:
+                    vector["uppercase"] = stats(specimen_mask(data, text))
+                    if covers(font, "ABCDEFGHIJKLMNOPQRSTUVWXYZ "):
+                        height = specimen_mask(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZ").height
+                        face = ImageFont.truetype(io.BytesIO(data), 72)
+                        vector["capitalAdvances"] = {char: face.getlength(char) / height for char in "ABCDEFGHIJKLMNOPQRSTUVWXYZ "}
+                except (UnusableSpecimen, OSError):
+                    # A usable general specimen can still be indexed.
+                    pass
             write_atomic(cache, canonical(vector))
         indexed[identifier] = json.loads(cache.read_bytes())
+    write_atomic(artifact, canonical({"identity": identity, "fonts": indexed}))
     return indexed
 
 
@@ -695,10 +764,10 @@ def rank_candidates(root, fonts, index, text, observed):
         estimate = sum(advances[char] for char in text)
         return general + .16 * abs(math.log(estimate / aspect))
 
-    retrieved = sorted(
+    retrieved = heapq.nsmallest(CANDIDATE_LIMIT, (
         (retrieval_distance(vector), identifier, font)
         for identifier, font, vector in compatible_fonts(fonts, index, text)
-    )[:CANDIDATE_LIMIT]
+    ))
     target = silhouette(observed, (144, 32))
     ranking = []
     for rank, (retrieval_distance, identifier, font) in enumerate(retrieved, 1):
@@ -722,14 +791,16 @@ def rank_candidates(root, fonts, index, text, observed):
             intersection = sum(min(a, b) for a, b in zip(target, candidate))
             union = sum(max(a, b) for a, b in zip(target, candidate))
             shape = intersection / union
-            proportions = math.exp(-abs(math.log(observed.width * mask.height / (observed.height * mask.width))))
+            relative_width = observed.width * mask.height / (observed.height * mask.width)
+            proportions = math.exp(-abs(math.log(relative_width)))
             actual = stats(mask)
             structure = 1 - min(1, 3 * distance(observed_stats, actual))
             spacing = 1 - min(1, 4 * abs(observed_stats[2] - actual[2]))
             score = .60 * shape + .15 * structure + .15 * proportions + .10 * spacing
             if best is None or score > best["similarity"]:
                 best = dict(fontId=identifier, familyId=font["familyId"], retrievalRank=rank, similarity=score,
-                            retrievalDistance=retrieval_distance, shape=shape,
+                            retrievalDistance=retrieval_distance, shape=shape, proportions=proportions,
+                            relativeWidth=max(.1, min(10, relative_width)),
                             axes={axis["tag"]: value for axis, value in zip(font["axes"], coordinates)})
                 best_mask = mask
         best["joinedRun"] = longest_joined_run(best_mask) if uppercase else 0
@@ -758,9 +829,11 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng", 
         raise ValueError("Recognition scope must contain album-title or artist-name")
     lines = detect_lines(image, languages, title, artist, roles)
     fragments = title_fragments(lines, title, artist) if "album-title" in roles else set()
+    has_exact_title = any(role_of(line.text, title, artist) == "album-title" for line in lines)
+    recovered = unique_title_recovery(lines, title, artist) if "album-title" in roles and not fragments and not has_exact_title else None
     for index, line in enumerate(lines):
         text = line.text
-        role = role_of(text, title, artist)
+        role = "album-title" if line is recovered else role_of(text, title, artist)
         if index not in fragments and role not in roles:
             continue
         scripts = sorted({unicodedata.script(char) for char in text} - {"Zyyy", "Zinh", "Zzzz"})
@@ -770,7 +843,9 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng", 
         if line.association:
             region["association"] = line.association
         eligible = line.confidence >= .80 and len(text_key(text)) >= 3
-        if index in fragments:
+        if line is recovered:
+            region.update(association="fuzzy-title-recovery", classification="unresolved-lettering")
+        elif index in fragments:
             association = "title-fragment-crop" if line.association == "title-fragment-crop" else "title-fragment"
             region.update(role="album-title", association=association, classification="unresolved-lettering")
         elif eligible and role in roles:
@@ -799,13 +874,21 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng", 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("artwork_grant", type=Path)
-    parser.add_argument("registry", type=Path)
-    parser.add_argument("--title", required=True)
-    parser.add_argument("--artist", required=True)
+    parser.add_argument("--compile-index", type=Path, metavar="REGISTRY")
+    parser.add_argument("artwork_grant", type=Path, nargs="?")
+    parser.add_argument("registry", type=Path, nargs="?")
+    parser.add_argument("--title")
+    parser.add_argument("--artist")
     parser.add_argument("--languages", default="eng")
     parser.add_argument("--roles", nargs="+", choices=("album-title", "artist-name"),
                         default=("album-title", "artist-name"))
     args = parser.parse_args()
+    if args.compile_index:
+        folder = args.compile_index
+        registry = json.loads((folder / "registry.json").read_bytes())
+        print(json.dumps({"catalogVersion": registry["version"], "indexed": len(index_catalog(folder, registry))}))
+        raise SystemExit(0)
+    if args.artwork_grant is None or args.registry is None or args.title is None or args.artist is None:
+        parser.error("Artwork recognition requires the grant, registry, title and artist")
     print(json.dumps(analyze(json.loads(args.artwork_grant.read_bytes()), args.artwork_grant.parent,
                              args.registry, args.title, args.artist, args.languages, args.roles), ensure_ascii=False))

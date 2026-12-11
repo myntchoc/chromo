@@ -53,6 +53,12 @@ export const knowledgeProviderDefinitions = [
     statusNote: "Existing operator-reviewed imports remain the approved attribution ingestion path.",
   },
   {
+    id: "licensed-credit-export", name: "Permitted typography credit export",
+    capabilities: ["attribution-discovery", "source-provenance", "evidence-validation"],
+    access: { mode: "licensed-dataset", policyReviewed: false, enabled: false, retention: "license-governed" },
+    statusNote: "Local export ingestion requires a reviewed license for the specific dataset. Imported claims remain proposed.",
+  },
+  {
     id: "fonts-in-use", name: "Fonts In Use",
     capabilities: ["attribution-discovery", "source-provenance"],
     access: { mode: "manual-only", policyReviewed: false, enabled: false, retention: "none" },

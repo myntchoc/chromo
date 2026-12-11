@@ -87,7 +87,7 @@ export function LocalAudio({ open, entry, cancel, embeddedMediaReader, sessionLo
         if (!controller.signal.aborted) setChecking(false);
       }
     }
-    const reference = releaseReference.safeParse(entry && { provider: entry.source, id: entry.id });
+    const reference = releaseReference.safeParse(entry?.albumReference ?? (entry && { provider: entry.source, id: entry.id }));
     open({
       kind: "local", id: crypto.randomUUID(), file, artwork, title, isrc: isrc?.data, embeddedMedia: media,
       artist: String(values.get("artist") ?? "").trim(), album: String(values.get("album") ?? "").trim(),

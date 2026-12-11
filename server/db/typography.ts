@@ -7,7 +7,7 @@ import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
   type ReleaseEdition, type ReleaseReference, type RenderingFont, type TypographyFeedback, type TypographyOverride,
-  type TypographyRole, assetHash, catalogFont, fontCovers, fontId, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyOverride, typographyRecognitionRoles, typographyRoles,
+  type TypographyRole, assetHash, catalogFont, fontCovers, fontId, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyOverride, typographyRecognitionRoles, typographyRoles, visualSubstituteCandidate,
 } from "../../shared/typography";
 import {
   profiles, typographyAssets, typographyCatalog, typographyEditions,
@@ -124,6 +124,24 @@ function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Cat
   const font = match ? authorizedFont(catalog, match) : undefined;
   const axes = matchedRegion?.candidates.find((candidate) => candidate.fontId === match)?.axes;
   if (font && (!text || fontCovers(font, text))) return { method: "visual-match", font, axes, ...evidence };
+  const approximation = text ? visualSubstituteCandidate(regions, text) : undefined;
+  const substituteFace = approximation && authorizedFont(catalog, approximation.fontId);
+  if (approximation && substituteFace && text && fontCovers(substituteFace, text)) {
+    const observed = regions[0]?.text;
+    const casing = observed && observed.toUpperCase() !== observed.toLowerCase()
+      ? observed === observed.toUpperCase() ? "uppercase" : observed === observed.toLowerCase() ? "lowercase" : undefined
+      : undefined;
+    const direction = release.direction ?? neutralDirection;
+    return {
+      method: "visual-substitute", font: substituteFace, axes: approximation.axes, ...evidence,
+      direction: {
+        ...direction, letterCase: casing === "uppercase" && fontCovers(substituteFace, text.toUpperCase()) ? casing
+          : casing === "lowercase" && fontCovers(substituteFace, text.toLowerCase()) ? casing : undefined,
+        width: approximation.relativeWidth === undefined ? direction.width :
+          Math.max(.85, Math.min(1.12, approximation.relativeWidth)),
+      },
+    };
+  }
   const procedural = release.direction && ["album-title", "artist-name", "track-title"].includes(role);
   return { method: procedural ? "procedural" : "neutral-fallback",
     font: procedural && role !== "artist-name" ? inspired : undefined, ...evidence };

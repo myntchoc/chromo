@@ -1,4 +1,5 @@
 from statistics import median
+from time import monotonic
 import tempfile
 import unittest
 from pathlib import Path
@@ -86,6 +87,7 @@ class RecognitionTest(unittest.TestCase):
                 with (patch("recognize.tesseract", return_value=[imperfect]),
                       patch("recognize.retry_lines", return_value=[]),
                       patch("recognize.local_contrast", return_value=None),
+                      patch("recognize.recover_title_stripe", return_value=None),
                       patch("recognize.bounded_ocr", side_effect=retry)):
                     lines = detect_lines(image, "eng", "Northline", "Fixture Artist")
                 recovered = [line for line in lines if line.association == "sharpening-recovery"]
@@ -94,6 +96,18 @@ class RecognitionTest(unittest.TestCase):
                     self.assertIs(recovered[0].normalized, image)
                     self.assertEqual(recovered[0].rect, [30, 50, 140, 74])
                     self.assertEqual(recovered[0].text, "NORTHLINE")
+
+    def test_stripe_read_projects_the_title_back_to_source_pixels(self):
+        from recognize import recover_title_stripe
+
+        image = Image.new("RGB", (400, 500), "white")
+        read = ocr_line([("NORTHLINE", 94, (90, 120, 300, 180))])
+        with patch("recognize.bounded_ocr", side_effect=[[], [], [read]]):
+            line = recover_title_stripe(image, "eng", monotonic() + 5, "Northline", "Fixture Artist")
+        self.assertIsNotNone(line)
+        self.assertIs(line.normalized, image)
+        self.assertEqual(line.rect, [30, 185, 100, 205])
+        self.assertEqual(line.association, "stripe-recovery")
 
     def test_shared_credit_line_recovers_title_and_artist_word_bounds(self):
         header = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"

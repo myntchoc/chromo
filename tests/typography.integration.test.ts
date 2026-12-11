@@ -130,6 +130,55 @@ it("attaches a first approved cover to the exact observed edition without restor
   }
 });
 
+it("uses later barcode observations from the same exact edition without creating aliases", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "chromo-observed-barcode-"));
+  const path = join(folder, "observations.json");
+  const reference = { provider: "spotify", id: "barcodeobserved" } as const;
+  const metadata = { reference, title: "Observed album", artist: "Observed artist",
+    provenance: "https://example.org/observed-album" };
+  const barcode = "4006381333931";
+  const candidate = "0e1a7c1b-d13b-4f31-b2b2-bd3b7ba27c30";
+  const observe = async (value: object) => {
+    await writeFile(path, JSON.stringify([value]));
+    return observeReleases(db, path);
+  };
+  const key = `observed.${createHash("sha256").update(`spotify:${reference.id}`).digest("hex")}`;
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({
+    count: 1, releases: [{ id: candidate, barcode, title: metadata.title,
+      "artist-credit": [{ name: metadata.artist }] }],
+  }));
+  const lookup = async () => {
+    const [row] = await db.select().from(typographyEditions).where(eq(typographyEditions.key, key));
+    if (!row) throw new Error("Observed edition was not stored");
+    return lookupMusicBrainzRelease(row.release, {
+      access: { mode: "noncommercial", contact: metadata.provenance },
+      rateLimitGate: async () => true, missStore: typographyDiscoveryMissStore(db),
+      evidenceStore: typographyMusicBrainzEvidenceStore(db, key), fetcher,
+    });
+  };
+  try {
+    await expect(observe(metadata)).resolves.toMatchObject([{ key, status: "enrolled" }]);
+    await expect(lookup()).resolves.toMatchObject({ status: "blocked", reason: "missing-barcode" });
+    await expect(observe({ ...metadata, barcodes: [barcode, barcode] }))
+      .resolves.toMatchObject([{ key, status: "metadata-updated" }]);
+    await expect(observe({ ...metadata, barcodes: [barcode] }))
+      .resolves.toMatchObject([{ key, status: "existing" }]);
+    await expect(lookup()).resolves.toMatchObject({
+      status: "proposed", barcode, verification: "unreviewed", candidates: [{ id: candidate }],
+    });
+    await expect(repo.profile({ provider: "barcode", id: barcode })).resolves.toBeNull();
+    await expect(repo.profile({ provider: "musicbrainz-release", id: candidate })).resolves.toBeNull();
+
+    await expect(observe({ ...metadata, barcodes: ["036000291452"] }))
+      .resolves.toMatchObject([{ key, status: "metadata-updated" }]);
+    await expect(lookup()).resolves.toMatchObject({ status: "blocked", reason: "ambiguous-barcode" });
+    expect(fetcher).toHaveBeenCalledOnce();
+  } finally {
+    await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
 it("shares discovery budgets and confirmed misses across batches", async () => {
   const discover = vi.fn(async () => ({ status: "none" as const }));
   const adapter: TypographyKnowledgeProvider = {

@@ -345,7 +345,10 @@ configuration and live adapter verification remain open.
 ## Operator MusicBrainz lookup
 
 The `lookup-musicbrainz` command searches releases for a stored edition with
-one reviewed barcode. It checks the returned barcode, album title, and
+one distinct reviewed or observed barcode. A later trusted observation with
+the same primary exact release ID can add public barcode evidence to an
+existing edition. Multiple distinct barcodes block lookup, including reuse
+of a cached proposal. It checks the returned barcode, album title, and
 credited artist. One candidate is a proposal. Multiple matching releases or
 an incomplete result set remain ambiguous. The command prints the provider,
 edition key, candidates, and check time. It stores the latest proposal or

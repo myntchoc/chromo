@@ -46,7 +46,7 @@ export type MusicBrainzEvidenceStore = {
 };
 
 type ReleaseLookup =
-  | { status: "blocked"; reason: "access-policy" | "missing-barcode" | "request-limit" }
+  | { status: "blocked"; reason: "access-policy" | "missing-barcode" | "ambiguous-barcode" | "request-limit" }
   | { status: "failed"; reason: "request-failed" | "invalid-response" }
   | { status: "none" }
   | MusicBrainzLookupEvidence;
@@ -74,7 +74,8 @@ export async function lookupMusicBrainzRelease(
     ...edition.observedBarcodes ?? [],
   ])];
   const [barcode] = barcodes;
-  if (!barcode || barcodes.length !== 1) return { status: "blocked", reason: "missing-barcode" };
+  if (!barcode) return { status: "blocked", reason: "missing-barcode" };
+  if (barcodes.length > 1) return { status: "blocked", reason: "ambiguous-barcode" };
   const fingerprint = JSON.stringify(["musicbrainz-release-search-v3", access.data.mode, edition.key, barcode,
     normalized(edition.title), normalized(edition.artist), edition.edition, edition.artworkHash]);
   try {

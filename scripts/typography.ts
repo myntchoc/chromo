@@ -397,8 +397,9 @@ export async function observeReleases(db: Db, path: string) {
         const [existing] = await tx.select().from(typographyEditions).where(eq(typographyEditions.key, existingKey));
         const normalize = (value: string) => value.normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
         const knownAliases = new Set(known.map(({ alias }) => alias));
+        const exactPrimaryKnown = reference.provider !== "artwork" && knownAliases.has(canonical);
         const firstArtwork = existing?.artworkGrant?.state === awaitingObservedArtwork.state &&
-          existing.release.artworkHash === null && reference.provider !== "artwork" && knownAliases.has(canonical)
+          existing.release.artworkHash === null && exactPrimaryKnown
           ? artwork : undefined;
         if (!existing?.active || normalize(existing.release.title) !== normalize(title) ||
           normalize(existing.release.artist) !== normalize(artist) ||
@@ -407,7 +408,11 @@ export async function observeReleases(db: Db, path: string) {
         }
 
         const fresh = [...aliases].filter(([alias]) => !knownAliases.has(alias));
-        if (!fresh.length && !firstArtwork) return { key: existingKey, status: "existing" as const };
+        const previousBarcodes = existing.release.observedBarcodes ?? [];
+        const barcodes = [...new Set([...previousBarcodes, ...(exactPrimaryKnown ? observation.barcodes : [])])];
+        const addedBarcodes = barcodes.some((barcode) => !previousBarcodes.includes(barcode));
+        if (!fresh.length && !firstArtwork && !addedBarcodes) return { key: existingKey, status: "existing" as const };
+        if (barcodes.length > 10) return { key: existingKey, status: "conflict" as const };
         // Artwork hashes and barcodes can be shared across separate editions.
         const exactKnown = known.some(({ alias }) => !alias.startsWith("artwork:"));
         if (!exactKnown) return { key: existingKey, status: "conflict" as const };
@@ -421,6 +426,7 @@ export async function observeReleases(db: Db, path: string) {
         const merged = edition.parse({
           ...existing.release,
           artworkHash: firstArtwork?.sha256 ?? existing.release.artworkHash,
+          observedBarcodes: addedBarcodes ? barcodes : existing.release.observedBarcodes,
           references: [...existing.release.references, ...fresh.map(([, ref]) => ref)],
           referenceEvidence: [...existing.release.referenceEvidence ?? [], ...fresh.map(([, ref]) => ({
             reference: ref, source: provenance,
@@ -430,7 +436,8 @@ export async function observeReleases(db: Db, path: string) {
           release: merged,
           ...(firstArtwork ? { artworkGrant: firstArtwork } : {}),
         }).where(eq(typographyEditions.key, existingKey));
-        return { key: existingKey, status: firstArtwork ? "artwork-attached" as const : "linked" as const };
+        const status = firstArtwork ? "artwork-attached" : fresh.length ? "linked" : "metadata-updated";
+        return { key: existingKey, status };
       }
 
       await tx.insert(typographyEditions).values({ key, release, artworkGrant: artwork ?? awaitingObservedArtwork });

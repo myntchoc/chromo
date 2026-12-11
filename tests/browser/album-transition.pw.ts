@@ -315,12 +315,12 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
     classification: "wordmark", source: "https://example.com/fixture-wordmark", license: "Original test artwork",
     version: 1, transformation: "scale-proportionally", width: 128, height: 32,
   };
-  const bytes = await readFile("node_modules/@fontsource/archivo-black/files/archivo-black-latin-400-normal.woff2");
+  const bytes = await readFile("node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2");
   const hash = createHash("sha256").update(bytes).digest("hex");
   const family = `Chromo-${hash}`;
   const font = {
     id: "fixture.regular", family: "Fixture", variant: "Regular", hash, notice: "a".repeat(64),
-    classification: "sans", weight: 400, italic: false, axes: [], scripts: ["Latn"], languages: ["en"],
+    classification: "sans", weight: 400, italic: false, axes: [{ tag: "wght", min: 100, default: 400, max: 1000 }], scripts: ["Latn"], languages: ["en"],
     coverage: [[32, 126]],
   };
   let releaseProfile: (() => void) | undefined;
@@ -347,7 +347,7 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
         "track-title": { method: "authorized-lettering", alternatives: [], lettering: { ...lettering, role: "track-title" } },
       } : {
         "primary-lyrics": { method: "verified-original", alternatives: [], font },
-        "album-title": { method: "knowledge-based-substitute", alternatives: [], font, substitute: {
+        "album-title": { method: "knowledge-based-substitute", alternatives: [], font, axes: { wght: 650 }, substitute: {
           role: "album-title", originalFontId: "fixture.original", originalFamily: "Fixture Original",
           substituteFontId: font.id, reason: "The original license does not allow delivery.",
           reviewedOn: "2026-12-11",
@@ -424,6 +424,8 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
   await expect(line).toHaveText("Next phrase");
   await expect(line).toHaveCSS("font-family", new RegExp(family));
   await expect(mark).toHaveCount(0);
+  const albumTitle = sleeve(page).locator(".album-typography-title").filter({ hasText: /^Fixture album$/ });
+  await expect(albumTitle).toHaveCSS("font-variation-settings", '"wght" 650');
   await expect(audio).toHaveJSProperty("paused", false);
   await page.getByRole("button", { name: "Album theme", exact: true }).click();
   await expect(page.getByText("Reviewed substitute · Fixture Regular", { exact: true })).toBeVisible();

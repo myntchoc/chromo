@@ -155,9 +155,10 @@ def article(title, origin, regions, profile, defects, content, images=None, edit
     score = max((region["ocrConfidence"] for region in titles), default=None)
     role = profile["roles"].get("album-title", {}) if profile else {}
     method = role.get("method", NO_PROFILE)
+    methods = sorted({value["method"] for value in profile["roles"].values()}) if profile else []
     knowledge, delivery, profile_details = profile_knowledge(profile) if profile else ([NO_PROFILE], [NO_PROFILE], "")
     facets = {
-        "method": [method],
+        "method": methods or [NO_PROFILE],
         "knowledge": knowledge,
         "delivery": delivery,
         "edition": [edition_lookup or ("Resolved edition" if profile else "Lookup not captured")],

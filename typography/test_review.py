@@ -86,6 +86,17 @@ class ReviewTest(unittest.TestCase):
         self.assertIn("Human review pending", pending)
         self.assertIn("0 complete score pairs · 2 compatibility pairs", reviewed)
 
+    def test_resolution_filter_includes_artist_rendering_when_title_uses_fallback(self):
+        profile = {"edition": {"edition": "Original", "key": "album.first"},
+                   "direction": dict.fromkeys(("material", "width", "slant", "tracking",
+                                               "texture", "composition", "motion"), "normal"),
+                   "roles": {"album-title": {"method": "neutral-fallback"},
+                             "artist-name": {"method": "verified-original"}}}
+        record = article("Album", "Licensed", [], profile, [], "")
+        self.assertEqual(record[0]["method"], ["neutral-fallback", "verified-original"])
+        document = render([record], "v13")
+        self.assertIn('<option value="verified-original">verified original</option>', document)
+
     def test_corpus_annotations_are_bound_to_the_reviewed_manifest(self):
         manifest = read_json(Path(__file__).with_name("corpus-independent.json"))
         report = {

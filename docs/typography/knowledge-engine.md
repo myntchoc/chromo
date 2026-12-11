@@ -849,3 +849,14 @@ Variable settings for an inferred font now come from the OCR region that
 accepted the match. A rejected region can list the same font with different
 axis values. The regression verifies that those values cannot override the
 accepted region's settings for either album title or artist name.
+
+The playback upgrade regression now loads a real variable font and verifies
+the album heading's computed weight-axis setting after the lyric cue.
+Chromium and WebKit passed at all four viewport sizes. The profile response
+is simulated in the browser test. Database integration separately verifies
+that an accepted OCR region supplies the axes.
+
+The review report's Resolution filter includes every stored rendering role.
+A verified artist-name font can match the filter even when the title uses
+a fallback. The regenerated 53-case report passed Chromium and WebKit
+checks at desktop and mobile sizes.

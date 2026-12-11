@@ -923,6 +923,48 @@ test("local file tags fill recording fields while preserving listener edits offl
   await expect(page.locator(".demo-now-playing").getByText("Listener artist", { exact: true })).toBeVisible();
 });
 
+test("the public visualizer responds to the decoded local audio bands", async ({ page, viewport }) => {
+  test.skip((viewport?.width ?? 0) < 961, "The audio levels are shown on desktop.");
+  const wav = Buffer.from(await demoAudio(50).arrayBuffer());
+  const rate = wav.readUInt32LE(24);
+  const samplesPerBand = rate * 2;
+  const frequencies = [80, 650, 3500];
+  const samples = samplesPerBand * frequencies.length;
+  const recording = wav.subarray(0, 44 + samples * 2);
+  recording.writeUInt32LE(recording.length - 8, 4);
+  recording.writeUInt32LE(samples * 2, 40);
+  for (const [band, frequency] of frequencies.entries()) {
+    for (let sample = 0; sample < samplesPerBand; sample++) {
+      const value = Math.round(Math.sin(2 * Math.PI * frequency * sample / rate) * 6500);
+      recording.writeInt16LE(value, 44 + (band * samplesPerBand + sample) * 2);
+    }
+  }
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/local-audio");
+  await page.getByLabel("Audio file", { exact: true }).setInputFiles({
+    name: "audio-band-check.wav", mimeType: "audio/wav", buffer: recording,
+  });
+  await page.getByLabel("Recording title", { exact: true }).fill("Audio band check");
+  await page.getByRole("button", { name: "Open player" }).click();
+  const visualizer = page.locator(".demo-audio-levels");
+  await expect(visualizer).toBeVisible();
+  const barHeights = () => visualizer.locator("[data-band]").evaluateAll((bars) =>
+    bars.map((bar) => bar.getBoundingClientRect().height));
+  const resting = await barHeights();
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  for (const index of frequencies.keys()) {
+    await expect.poll(async () => {
+      const heights = await barHeights();
+      const current = heights[index] ?? 0;
+      return current > (resting[index] ?? 0) + 4 &&
+        heights.every((height, other) => other === index || current > height + 3);
+    }).toBe(true);
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(barHeights).toEqual(resting);
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+});
+
 test("local audio advances through three album designs and timed lyrics after one Play", async ({ page }) => {
   const original = Buffer.from(await demoAudio(50).arrayBuffer());
   const sampleBytes = original.readUInt32LE(28) * 4;
@@ -936,6 +978,7 @@ test("local audio advances through three album designs and timed lyrics after on
   ];
   const library = page.getByRole("link", { name: "Library", exact: true });
 
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/local-audio");
   for (const [index, { title, album, color }] of [...recordings].reverse().entries()) {
     const cover = await coverPng(page, color);

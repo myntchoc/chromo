@@ -7,7 +7,7 @@ import "@fontsource/archivo-black/400.css";
 import "@fontsource/noto-sans/400.css";
 import "@fontsource/noto-sans-arabic/400.css";
 import type { Preferences } from "../../shared/contracts";
-import { Cover, ExpandIcon, FullscreenMotif, hasPlaybackMascot, mascotDesktop, PlaybackMascot } from "./Artwork";
+import { Cover, ExpandIcon, FullscreenMotif, mascotDesktop, PlaybackMascot } from "./Artwork";
 import { AlbumThemeInspector } from "./AlbumThemeInspector";
 import { type AlbumFont, albumFonts, recipeFonts, albumFontSample } from "./album-fonts";
 import { audioMeter, restingBands } from "./audio-bands";
@@ -156,7 +156,6 @@ export function Player({ track, options, changeOptions, preferences, stepTrack, 
   const continueAt = useRef<string | undefined>(undefined);
   const autoplay = continueAt.current === track.id;
   useLayoutEffect(() => {
-    if (!hasPlaybackMascot) return;
     const current = audioMeter();
     meter.current = current;
     return () => {
@@ -214,7 +213,7 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   const reducedMotion = configuredReduction || (fullscreen.active && fullscreenReduced);
   const endAction = useRef(onEnded);
   useLayoutEffect(() => { endAction.current = onEnded; }, [onEnded]);
-  const mascotMotion = useRef(false);
+  const audioMotion = useRef(false);
   const [bands, setBands] = useState(restingBands);
   const sourceDialog = useRef<HTMLDialogElement>(null);
   const [sourceView, setSourceView] = useState<SourceView>("sources");
@@ -413,7 +412,7 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
     function tick(media: HTMLAudioElement) {
       sync(media);
       if (document.hidden) return;
-      if (analyser && mascotMotion.current) setBands(analyser.read());
+      if (analyser && audioMotion.current) setBands(analyser.read());
       if (!media.paused && !media.ended) frame = requestAnimationFrame(() => tick(media));
     }
     const start = () => {
@@ -508,12 +507,11 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   }, [audioRef, autoStart, localPositions, meter, track]);
 
   useEffect(() => {
-    if (!hasPlaybackMascot) return;
     const desktop = window.matchMedia(mascotDesktop);
     function update() {
-      mascotMotion.current = desktop.matches && !reducedMotion && !fullscreen.active && !inspecting;
+      audioMotion.current = desktop.matches && !reducedMotion && !fullscreen.active && !inspecting;
       const audio = audioRef.current;
-      if (!mascotMotion.current) setBands(restingBands);
+      if (!audioMotion.current) setBands(restingBands);
       else if (audio && !audio.paused) void meter.current?.start(audio);
     }
     update();
@@ -533,7 +531,7 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
 
   async function play(audio: HTMLAudioElement) {
     setError(false);
-    if (mascotMotion.current) void meter.current?.start(audio);
+    if (audioMotion.current) void meter.current?.start(audio);
     try {
       if (audio.ended || seekedToEnd.current) seek(0);
       await audio.play();

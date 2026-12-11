@@ -433,6 +433,21 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
 .demo-mascot { display: block; width: fit-content; margin-inline-start: auto; }
 .demo-mascot :is(img, svg) { display: block; }
 .demo-mascot-compact { display: none; }
+.demo-audio-levels {
+  display: none;
+  align-items: end;
+  gap: .2rem;
+  width: fit-content;
+  height: 1.65rem;
+  margin-block-start: .65rem;
+  color: var(--lyric-accent);
+}
+.demo-audio-levels > span {
+  width: .3rem;
+  height: 100%;
+  background: currentColor;
+  transform-origin: center bottom;
+}
 
 .mascot-status {
   display: flex;
@@ -445,6 +460,7 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
 @media (min-width: 961px) {
   .demo-mascot-compact { display: block; }
   .demo-mascot-docked { display: none; }
+  .demo-player:not([data-fullscreen]) .demo-audio-levels { display: flex; }
 }
 
 .demo-visual-options {

@@ -220,6 +220,11 @@ The job key scopes artwork, release text, catalog and model versions. Jobs have
 90-second leases, at most three attempts and exponential retry backoff.
 Recognition can use up to 75 seconds from the start of the claim attempt.
 The remaining lease time gives the worker time to prepare and publish the result.
+Verify the worker under its intended CPU quota using representative approved
+covers before scheduling it. In a local half-core replay, one cover hit
+the previous 50-second subprocess limit and finished in 57.9 seconds
+with the updated lease budget. An earlier run at the same quota still
+requested a retry. Check retry counts alongside completed-job durations.
 Log fields include job ID, duration, rejection count and outcome. The API
 does not publish worker input filenames, raw image bytes, credentials or
 unreviewed feedback. Add an alert for rising failed jobs and use bounded

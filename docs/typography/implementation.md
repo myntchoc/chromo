@@ -1042,3 +1042,11 @@ and candidate build IDs match all displayed captures for that edition.
 Older captures without build IDs stay pending. A regression covers matching
 and stale ratings, and the regenerated 53-case report passed Chromium and
 WebKit on desktop and mobile.
+
+The fidelity handoff includes prefilled development and held-out worksheets.
+They cover one development edition and two held-out editions, with four
+rows per edition for desktop and mobile across both captured Chromium
+builds. Screenshot hashes were checked against the capture manifests.
+The worksheets leave reviewer IDs, scores, compatibility and reasons blank.
+They cover static captures. Complete rubric scores still require live
+playback observations for motion.

@@ -7,7 +7,7 @@ import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
   type ReleaseEdition, type ReleaseReference, type RenderingFont, type TypographyFeedback, type TypographyOverride,
-  type TypographyRole, assetHash, catalogFont, fontCovers, fontId, hasConflictingTypefaceClaims, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyRecognitionRoles, typographyRoles,
+  type TypographyRole, assetHash, catalogFont, fontCovers, fontId, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyRecognitionRoles, typographyRoles,
 } from "../../shared/typography";
 import {
   profiles, typographyAssets, typographyCatalog, typographyEditions, typographyFeedback,
@@ -65,8 +65,12 @@ function identificationFor(claims: KnowledgeClaim[]): RoleProfile["identificatio
   const reviewed = reviewedTypefaceClaims(claims);
   const verified = reviewed.find((claim) => ["official", "documented"].includes(claim.tier));
   if (hasConflictingTypefaceClaims(reviewed)) return { status: "conflicting", claims };
-  const preferred = verified ?? reviewed[0];
-  if (preferred) return { status: verified ? "verified" : "probable", fontId: preferred.fontId, claims };
+  if (verified) return { status: "verified", fontId: verified.fontId, claims };
+  const corroborated = reviewed[0];
+  if (corroborated && hasIndependentTypefaceCorroboration(reviewed)) {
+    return { status: "probable", fontId: corroborated.fontId, claims };
+  }
+  if (claims.some((claim) => claim.status !== "withdrawn")) return { status: "proposed", claims };
 }
 
 const proceduralClasses = {

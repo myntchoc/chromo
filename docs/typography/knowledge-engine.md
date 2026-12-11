@@ -20,7 +20,7 @@ model or add another database or job queue.
 | 7A Providers | Code-defined source registry, reviewed access policies, typed discovery outcomes, bounded calls, retry backoff and an injected rate-limit gate. Mock tests cover success, failures, timeout, review bypass, conflict and disabled access. | Deployment configuration and live verification. The operator MusicBrainz adapter is opt-in. Automated adapters remain disabled. |
 | 7B Identity | Operator imports link Spotify, Apple, YouTube, artwork hashes, and canonical MusicBrainz/Discogs release identifiers, validated UPC/EANs and local-audio hashes to a distinct edition key. Hash-bound local metadata accepts track title, ISRC, disc/track numbers and duration. The profile API can require several references to agree on the active edition. | Extend automated matching beyond the operator barcode lookup. Verify stored candidates against live provider responses and independent edition evidence. MusicBrainz release-group IDs are metadata only and cannot resolve an edition by themselves. |
 | 7C Acquisition | Reviewed imports require source type, retrieval date, evidence summary, lettering treatment, access and retention status, and a review mechanism/date. Provider results require equivalent provenance and stay proposed. | A legitimately sourced evaluation cohort. Community evidence uses the factual correction queue and operator acceptance. |
-| 7D Evidence | Imports preserve immutable claim rows, increment revisions and link superseded claims. Official or documented identity stays verified even when the cover treatment is modified; rendering authorization remains separate. | Independent-source checks, family alias normalization, richer conflict resolution, role/edition scope enforcement, and withdrawal invalidation tests. |
+| 7D Evidence | Imports preserve immutable claim rows, increment revisions and link superseded claims. Official or documented identity stays verified even when the cover treatment is modified; rendering authorization remains separate. | Normalize family aliases further and evaluate complex conflicting sources on independently reviewed releases. |
 | 7E Substitutes | Edition manifests can record a reviewed substitute for the album title or artist name. The resolver requires a matching verified attribution, licensed catalog delivery, and glyph coverage. The inspector shows the original family and stored reason. Licensed variants of the same catalog family take precedence over reviewed cross-family substitutes. | Measure human fidelity on independent covers. |
 | 7F Resolution | Profile reads reuse completed recognition per role. A reviewed album-title attribution skips new title work without blocking an unresolved artist-name role. New jobs cover the exact set of missing roles; legacy jobs cover both. Personal overrides stay separate. Chromium and WebKit verify a late catalog lyric font applies on the next cue without interrupting local audio. | Verify other upgrade paths and the warm-cache discovery guarantee. |
 | 7G Persistence | Editions, references, versioned knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. Withdrawing an artwork analysis grant restricts queued and completed jobs and clears derived recognition results, including when a profile read finds the artwork hash and grant removed. Profile reads requeue a stale role scope when a reviewed claim is withdrawn. | Configure shared provider limits for approved adapters, audit source policies, and expand invalidation for knowledge and substitute changes. |
@@ -426,3 +426,21 @@ The rejection file contains an `editionKey` and a `decision` with
 default list view to see all factual reports with their status. The
 acceptance and rejection commands share the edition lock and refuse a
 second decision. Rejection does not modify claim history or profiles.
+
+## Source independence
+
+A probable attribution requires two corroborating publications with source
+cross-checks for the same edition, role, and typeface. For a reprint or
+syndicated article, enter its original publication URL as `originalSource`
+in the claim. The resolver counts a publication host once, including its
+`www` form. A human reviewer still has to establish independence.
+
+Verified attribution requires a reviewed primary or documented typeface
+claim. Visual observations and custom-lettering records remain available as
+evidence. They cannot verify a font or contradict a reviewed typeface claim
+by themselves. Conflicting factual claims remain inspectable.
+
+The integration test verifies that a tracking URL and a declared reprint do
+not raise confidence, an independent checked source can support a probable
+attribution, and a probable attribution cannot serve a font as the verified
+original.

@@ -261,6 +261,58 @@ it("abstains when reviewed sources disagree on the typeface variant", async () =
   }
 });
 
+it("requires independent checked publications before describing an attribution as probable", async () => {
+  const key = "independence.fixture";
+  const reference = { provider: "spotify", id: "independence-fixture" } as const;
+  const original = "https://journal.example/cover-credit";
+  const claim = (source: string, originalSource?: string): KnowledgeClaim => ({
+    role: "album-title", fontId: "open.regular", source, originalSource, tier: "corroborated",
+    status: "reviewed", customModification: false, citedOn: "2026-12-11", reviewedOn: "2026-12-11",
+    claimVersion: 1, reviewMechanism: "source-cross-check", note: "Independent publication fixture.",
+  });
+  await db.insert(typographyEditions).values({ key, release: { ...release, key, artworkHash: null, references: [reference] } });
+  try {
+    await db.insert(typographyReferences).values({ key: `spotify:${reference.id}`, editionKey: key });
+    await db.insert(typographyKnowledge).values([
+      { id: "independence-original", editionKey: key, claim: claim(original) },
+      { id: "independence-same-publication", editionKey: key, claim: claim("https://www.journal.example/cover-credit?utm_source=fixture") },
+      { id: "independence-reprint", editionKey: key, claim: claim("https://mirror.example/reprint", original) },
+    ]);
+    const duplicate = await repo.profile(reference);
+    expect(duplicate?.roles["album-title"]?.identification).toMatchObject({ status: "proposed" });
+    expect(duplicate?.roles["album-title"]?.font).toBeUndefined();
+
+    await db.insert(typographyKnowledge).values({
+      id: "independence-second-publication", editionKey: key, claim: claim("https://another.example/independent-credit"),
+    });
+    const corroborated = await repo.profile(reference);
+    expect(corroborated?.roles["album-title"]?.identification).toMatchObject({ status: "probable", fontId: "open.regular" });
+    expect(corroborated?.roles["album-title"]?.font).toBeUndefined();
+
+    await db.update(typographyKnowledge).set({ active: false }).where(eq(typographyKnowledge.id, "independence-second-publication"));
+    await db.insert(typographyKnowledge).values([
+      { id: "independence-custom", editionKey: key, claim: { ...claim("https://design.example/custom"),
+        tier: "official", letteringTreatment: "custom-lettering", fontId: "closed.regular" } },
+      { id: "independence-visual", editionKey: key, claim: { ...claim("https://design.example/visual"),
+        tier: "visual", fontId: "closed.regular" } },
+    ]);
+    const excluded = await repo.profile(reference);
+    expect(excluded?.roles["album-title"]?.identification).toMatchObject({ status: "proposed" });
+    expect(excluded?.roles["album-title"]?.font).toBeUndefined();
+
+    await db.insert(typographyKnowledge).values({
+      id: "independence-primary", editionKey: key, claim: { ...claim("https://designer.example/credit"),
+        tier: "official", letteringTreatment: "typeface" },
+    });
+    const verified = await repo.profile(reference);
+    expect(verified?.roles["album-title"]).toMatchObject({
+      method: "verified-original", identification: { status: "verified", fontId: "open.regular" },
+    });
+  } finally {
+    await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
+  }
+});
+
 it("persists provenance-rich claim revisions without overwriting reviewed history", async () => {
   const root = await mkdtemp(join(tmpdir(), "chromo-claim-history-"));
   const path = join(root, "edition.json");

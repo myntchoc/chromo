@@ -117,6 +117,7 @@ const claimDecision = z.discriminatedUnion("action", [...claimRevisionDecision.o
 export const knowledgeClaim = z.object({
   role: typographyRole, fontId, variant: label.optional(), foundry: label.optional(), designer: label.optional(),
   source: z.url({ protocol: /^https$/ }).max(2048), sourceType: evidenceSourceType.optional(),
+  originalSource: z.url({ protocol: /^https$/ }).max(2048).optional(),
   citedOn: z.iso.date(), retrievedOn: z.iso.date().optional(),
   tier: z.enum(["official", "documented", "corroborated", "visual", "unverified"]),
   status: z.enum(["reviewed", "proposed", "withdrawn"]), customModification: z.boolean(),
@@ -152,8 +153,18 @@ export type KnowledgeClaim = z.infer<typeof knowledgeClaim>;
 export type ImportedKnowledgeClaim = z.infer<typeof importedKnowledgeClaim>;
 
 export function reviewedTypefaceClaims(claims: readonly KnowledgeClaim[], role?: TypographyRole) {
-  return claims.filter((claim) => claim.status === "reviewed" && claim.tier !== "unverified" &&
+  return claims.filter((claim) => claim.status === "reviewed" &&
+    (claim.tier === "official" || claim.tier === "documented" || claim.tier === "corroborated") &&
+    (!claim.letteringTreatment || claim.letteringTreatment === "typeface" || claim.letteringTreatment === "modified-typeface") &&
     (role === undefined || claim.role === role));
+}
+
+export function hasIndependentTypefaceCorroboration(claims: readonly KnowledgeClaim[]) {
+  const publications = new Set(claims.filter((claim) => claim.tier === "corroborated" &&
+    claim.reviewMechanism === "source-cross-check").map((claim) =>
+    new URL(claim.originalSource ?? claim.source).hostname.replace(/^www\./, ""),
+  ));
+  return publications.size >= 2;
 }
 
 export function hasConflictingTypefaceClaims(claims: readonly Pick<KnowledgeClaim, "role" | "fontId" | "variant">[]) {
@@ -170,8 +181,7 @@ export function hasConflictingTypefaceClaims(claims: readonly Pick<KnowledgeClai
 export function hasReviewedOriginalTypeface(claims: readonly KnowledgeClaim[], role: TypographyRole) {
   const reviewed = reviewedTypefaceClaims(claims, role);
   if (!reviewed.length || hasConflictingTypefaceClaims(reviewed)) return false;
-  return reviewed.some((claim) => ["official", "documented"].includes(claim.tier) &&
-    (!claim.letteringTreatment || ["typeface", "modified-typeface"].includes(claim.letteringTreatment)));
+  return reviewed.some((claim) => claim.tier === "official" || claim.tier === "documented");
 }
 
 const localAudio = z.object({
@@ -218,7 +228,7 @@ export const profileResponse = z.object({
     method: z.enum(["verified-original", "same-family-variant", "knowledge-based-substitute", "visual-match", "authorized-lettering", "procedural", "neutral-fallback"]),
     font: renderingFont.optional(), lettering: letteringAsset.optional(), substitute: reviewedSubstitute.optional(),
     sameFamilyOriginal: z.object({ family: label, variant: label }).optional(),
-    identification: z.object({ status: z.enum(["verified", "probable", "conflicting"]),
+    identification: z.object({ status: z.enum(["verified", "probable", "conflicting", "proposed"]),
       fontId: fontId.optional(), claims: z.array(knowledgeClaim) }).optional(),
     axes: axes.optional(), alternatives: z.array(catalogFont).max(12),
   })),

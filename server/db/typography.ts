@@ -121,9 +121,10 @@ function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Cat
     return { method: "knowledge-based-substitute", font: substituteFont, substitute, ...evidence };
   }
   const matches = new Set(regions.flatMap((region) => region.match ? [region.match] : []));
-  const match = matches.size === 1 ? regions.find((region) => region.match)?.match : undefined;
+  const matchedRegion = matches.size === 1 ? regions.find((region) => region.match) : undefined;
+  const match = matchedRegion?.match;
   const font = match ? authorizedFont(catalog, match) : undefined;
-  const axes = match ? regions.flatMap((region) => region.candidates).find((candidate) => candidate.fontId === match)?.axes : undefined;
+  const axes = matchedRegion?.candidates.find((candidate) => candidate.fontId === match)?.axes;
   if (font && (!text || fontCovers(font, text))) return { method: "visual-match", font, axes, ...evidence };
   const procedural = release.direction && ["album-title", "artist-name", "track-title"].includes(role);
   return { method: procedural ? "procedural" : "neutral-fallback",

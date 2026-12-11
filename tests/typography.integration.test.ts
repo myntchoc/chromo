@@ -1060,10 +1060,15 @@ it("merges scoped results and supersedes a cached inference without losing its e
     for (const [role, text] of [["album-title", scopedRelease.title], ["artist-name", scopedRelease.artist]] as const) {
       const result = {
         model: typographyModelVersion, catalogVersion: catalog, artworkHash, regions: [{
+          text, ocrConfidence: 0.7, bounds: [0.1, 0.3, 0.8, 0.42], orientation: 0, role,
+          classification: "typeface-like", scripts: ["Latn"], match: null,
+          candidates: [{ fontId: "open.regular", familyId: "open.regular", similarity: 0.7,
+            retrievalRank: 1, axes: { wght: 300 } }],
+        }, {
           text, ocrConfidence: 0.99, bounds: [0.1, 0.1, 0.8, 0.12], orientation: 0, role,
           classification: "typeface-like", scripts: ["Latn"], match: "open.regular",
           candidates: [{ fontId: "open.regular", familyId: "open.regular", similarity: 0.99,
-            retrievalRank: 1, axes: {} }],
+            retrievalRank: 1, axes: { wght: 650 } }],
         }],
       };
       await db.execute(sql`insert into typography_jobs (id, edition_key, artwork_hash, catalog_version,
@@ -1074,8 +1079,8 @@ it("merges scoped results and supersedes a cached inference without losing its e
 
     const profilePath = "profile?provider=spotify&id=role-scope-partial-results";
     const profile = profileBody.parse(await (await request(profilePath)).json()).profile;
-    expect(profile?.roles["album-title"]?.method).toBe("visual-match");
-    expect(profile?.roles["artist-name"]?.method).toBe("visual-match");
+    expect(profile?.roles["album-title"]).toMatchObject({ method: "visual-match", axes: { wght: 650 } });
+    expect(profile?.roles["artist-name"]).toMatchObject({ method: "visual-match", axes: { wght: 650 } });
     expect((await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key)))
       .map(({ roleScope }) => roleScope)).toEqual([["album-title"], ["artist-name"]]);
     const [licensed] = await db.select().from(typographyCatalog).where(eq(typographyCatalog.key, "open.regular"));
@@ -1110,7 +1115,7 @@ it("merges scoped results and supersedes a cached inference without losing its e
     const jobs = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
     expect(jobs).toHaveLength(2);
     expect(jobs.find(({ roleScope }) => roleScope.includes("album-title"))).toMatchObject({
-      status: "completed", result: { regions: [{ match: "open.regular" }] },
+      status: "completed", result: { regions: [expect.objectContaining({ match: null }), expect.objectContaining({ match: "open.regular" })] },
     });
   } finally {
     await db.delete(typographyCatalog).where(eq(typographyCatalog.key, "fixture-reviewed-title.regular"));

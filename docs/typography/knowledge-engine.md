@@ -844,3 +844,8 @@ The resolver now tests an inferred font and its alternatives against the
 normalized album or artist text before offering them for rendering. The
 integration regression verifies that a match whose available face lacks
 required glyphs falls back while the saved OCR result remains available.
+
+Variable settings for an inferred font now come from the OCR region that
+accepted the match. A rejected region can list the same font with different
+axis values. The regression verifies that those values cannot override the
+accepted region's settings for either album title or artist name.

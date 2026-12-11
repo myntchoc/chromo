@@ -167,6 +167,21 @@ They do not contribute images to the real-cover cohort.
 [Bandcamp track licensing](https://get.bandcamp.help/en/articles/15263459-how-do-i-change-the-license-on-my-music) ·
 [Album Cover Design Index](https://www.behindthecovers.com/research/album-cover-design-index)
 
+### External benchmark candidates
+
+| Source | Evidence available | Qualification result |
+| --- | --- | --- |
+| CoverDB | The research group documents 6,000 images acquired via Amazon, with text-region boxes, artist names, and album titles. | The published schema has no source-face or typography-role labels. No separate cover-processing grant was located. |
+| Choi and Hyun's typeface pairing study | The authors report 22,897 font-use cases across multiple media collected from Fonts In Use. The inspected supplement describes typeface morphology using one name and three axes per row. | The article carries CC BY-NC-ND 4.0. The inspected supplement supplies no album edition, role, or artwork grant. The study does not establish reusable access to its source archive. |
+| Florence Fu's audit of Laini Abernathy's covers | The Letterform Archive documents Broadway and Futura Black on Joseph Jarman's *Song For…*. The People's Graphic Design Archive assigns Broadway to the album title and distinguishes two artist-name treatments. The University of Chicago lists the Delmark 1967 DS-410 jacket. | This is a role-specific documentary lead. The two archive articles share a source lineage, the historical face has no catalog identity, and a separate image grant has not been established. |
+
+[CoverDB specification](https://dag.cvc.uab.es/dataset/cd-covers/) ·
+[Typeface pairing study and supplements](https://pmc.ncbi.nlm.nih.gov/articles/PMC11681221/) ·
+[Letterform Archive cover analysis](https://letterformarchive.org/news/laini-sylvia-abernathy/) ·
+[People's Graphic Design Archive title scope](https://peoplesgdarchive.org/item/12996/joseph-jarman-s-song-for-album-coverandnbsp) ·
+[University of Chicago exhibition checklist](https://www.lib.uchicago.edu/media/documents/exrad-checklist.pdf#page=8) ·
+[Letterform Archive rights policy](https://letterformarchive.org/image-rights-reproduction/)
+
 ### Typeface evidence embedded in original production files
 
 The CC0 booklet for Kimiko Ishizaka's *Open Goldberg Variations* includes

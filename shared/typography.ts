@@ -189,7 +189,7 @@ export const profileResponse = z.object({
       fontId: fontId.optional(), claims: z.array(knowledgeClaim) }).optional(),
     axes: axes.optional(), alternatives: z.array(catalogFont).max(12),
   })),
-  direction, recognition: recognition.nullable(),
+  direction, recognition: recognition.nullable(), recognitionPending: z.literal(true).optional(),
 });
 export type AlbumTypographyProfile = z.infer<typeof profileResponse>;
 

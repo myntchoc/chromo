@@ -222,3 +222,14 @@ resolution keeps the CHROMO-02 lyric glide and manual theme override behavior
 alongside catalog role fonts and typography-aware motion. The integrated tree
 passed the 16 playback checks, type checking, lint, and all 241 TypeScript
 tests. GitHub reports CHROMO-02 PR #10 as a draft.
+
+The integrated tree also passed 24 desktop regressions across both engines
+covering glide, word timing, shaping, reading fonts, and theme overrides.
+
+A profile can now report pending OCR even when a verified title makes it
+resolved. The player keeps checking within its existing retry budget. The
+pending flag lives on the response and does not change the cached profile
+identity. The database regression verifies the flag clears when the artist
+job completes. Four desktop and mobile browser checks verify that a resolved
+fixture profile with pending work triggers another request and that the
+resulting font waits for a cue boundary.

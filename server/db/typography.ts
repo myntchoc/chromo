@@ -127,6 +127,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       if (!record) return null;
       const { release, grant, catalogVersion, claims, lettering } = record;
       let analysis: Recognition | null = null;
+      let recognitionPending = false;
       if (release.artworkHash && catalogVersion && grant?.analyze === true && grant.retainDerived === true &&
           grant.sha256 === release.artworkHash && (grant.source === "owned" || grant.source === "licensed")) {
         const currentIds = [undefined, ...typographyRecognitionRoles.map((role) => [role] as const)].map((scope) =>
@@ -142,29 +143,17 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
               and j.role_scope @> ARRAY[${role}]::text[] and j.id in (${currentIdsSql})
           `);
         }
-        const jobs = await db.select({
+        const readJobs = () => db.select({
           id: typographyJobs.id, status: typographyJobs.status, roleScope: typographyJobs.roleScope,
           result: typographyJobs.result, updatedAt: typographyJobs.updatedAt,
         }).from(typographyJobs).where(and(eq(typographyJobs.editionKey, release.key), or(
           ...currentIds.map((id) => eq(typographyJobs.id, id)),
         )));
-        const completed = jobs.filter((job) => job.status === "completed" && job.result !== null);
-        const latestResult = [...completed].sort((first, second) => second.updatedAt.getTime() - first.updatedAt.getTime())[0]?.result;
-        if (latestResult) {
-          const regions = new Map<string, Recognition["regions"][number]>();
-          for (const role of typographyRecognitionRoles) {
-            const source = completed.filter((job) => job.roleScope.includes(role))
-              .sort((first, second) => second.updatedAt.getTime() - first.updatedAt.getTime())[0]?.result;
-            for (const region of source?.regions.filter((item) => item.role === role) ?? []) {
-              regions.set(JSON.stringify([region.role, region.text, region.bounds, region.orientation]), region);
-            }
-          }
-          analysis = { ...latestResult, regions: [...regions.values()] };
-        }
-
+        let jobs = await readJobs();
         const requested = typographyRecognitionRoles.filter((role) => !hasReviewedOriginalTypeface(claims, role));
+        const unfinished = ["pending", "processing", "retryable"];
         const missing = requested.filter((role) => !jobs.some((job) => job.roleScope.includes(role) &&
-          ["pending", "processing", "retryable", "completed"].includes(job.status)));
+          (unfinished.includes(job.status) || job.status === "completed")));
         if (missing.length) {
           const roleArray = sql`ARRAY[${sql.join(missing.map((role) => sql`${role}`), sql`, `)}]::text[]`;
           await db.execute(sql`
@@ -179,6 +168,22 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
               updated_at = now(), available_at = now()
             where typography_jobs.status in ('restricted', 'stale')
           `);
+          jobs = await readJobs();
+        }
+        recognitionPending = jobs.some((job) =>
+          unfinished.includes(job.status) && requested.some((role) => job.roleScope.includes(role)));
+        const completed = jobs.filter((job) => job.status === "completed" && job.result !== null);
+        const latestResult = [...completed].sort((first, second) => second.updatedAt.getTime() - first.updatedAt.getTime())[0]?.result;
+        if (latestResult) {
+          const regions = new Map<string, Recognition["regions"][number]>();
+          for (const role of typographyRecognitionRoles) {
+            const source = completed.filter((job) => job.roleScope.includes(role))
+              .sort((first, second) => second.updatedAt.getTime() - first.updatedAt.getTime())[0]?.result;
+            for (const region of source?.regions.filter((item) => item.role === role) ?? []) {
+              regions.set(JSON.stringify([region.role, region.text, region.bounds, region.orientation]), region);
+            }
+          }
+          analysis = { ...latestResult, regions: [...regions.values()] };
         }
       } else {
         await db.execute(sql`
@@ -222,17 +227,19 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
         edition: release, resolverVersion, catalogVersion, modelVersion: analysis?.model ?? null,
         roles, direction: release.direction ?? neutralDirection, recognition: grant?.publishEvidence === true ? analysis : null,
       } satisfies Omit<AlbumTypographyProfile, "id" | "resolvedAt">;
+      const withRecognitionState = (profile: AlbumTypographyProfile): AlbumTypographyProfile =>
+        recognitionPending ? { ...profile, recognitionPending: true } : profile;
       const id = await hashOf(JSON.stringify(snapshot));
       const [cached] = await db.select({ profile: typographyProfiles.profile }).from(typographyProfiles)
         .where(eq(typographyProfiles.id, id));
-      if (cached) return cached.profile;
+      if (cached) return withRecognitionState(cached.profile);
       const profile: AlbumTypographyProfile = { id, resolvedAt: new Date().toISOString(), ...snapshot };
       const [saved] = await db.insert(typographyProfiles).values({ id, editionKey: release.key, profile })
         .onConflictDoNothing().returning({ profile: typographyProfiles.profile });
-      if (saved) return saved.profile;
+      if (saved) return withRecognitionState(saved.profile);
       const [winner] = await db.select({ profile: typographyProfiles.profile }).from(typographyProfiles)
         .where(eq(typographyProfiles.id, id));
-      return winner?.profile ?? profile;
+      return withRecognitionState(winner?.profile ?? profile);
     },
 
     async catalog(query: string) {

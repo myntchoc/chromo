@@ -447,7 +447,7 @@ it("recognizes an unresolved artist role when a reviewed title no longer needs O
     } });
     await db.insert(typographyReferences).values({ key: "spotify:role-scope-reviewed-title", editionKey: key });
     await db.insert(typographyKnowledge).values({ id: "role-scope-reviewed-title-claim", editionKey: key, claim: {
-      role: "album-title", fontId: "closed.regular", source: "https://foundry.example/reviewed-title",
+      role: "album-title", fontId: "open.regular", source: "https://foundry.example/reviewed-title",
       citedOn: "2026-12-11", tier: "official", status: "reviewed", customModification: false,
       letteringTreatment: "typeface", claimVersion: 1, note: "The source names the album-title typeface.",
     } });
@@ -455,7 +455,9 @@ it("recognizes an unresolved artist role when a reviewed title no longer needs O
       model_version, status) select ${typographyJobId(catalog)}, e.key, e.release->>'artworkHash',
       ${catalog}, ${typographyModelVersion}, 'pending' from typography_editions e where e.key = ${key}`);
 
-    await repo.profile({ provider: "spotify", id: "role-scope-reviewed-title" });
+    const pendingProfile = await repo.profile({ provider: "spotify", id: "role-scope-reviewed-title" });
+    expect(pendingProfile).toMatchObject({ status: "resolved", recognitionPending: true });
+    expect(pendingProfile?.roles["album-title"]?.method).toBe("verified-original");
     const pendingJobs = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
     expect(pendingJobs.map(({ roleScope, status }) => [roleScope, status])).toEqual(expect.arrayContaining([
       [["album-title", "artist-name"], "stale"], [["artist-name"], "pending"],
@@ -474,8 +476,9 @@ it("recognizes an unresolved artist role when a reviewed title no longer needs O
     } }).where(eq(typographyJobs.id, job.id));
 
     const profile = await repo.profile({ provider: "spotify", id: "role-scope-reviewed-title" });
-    expect(profile?.roles["album-title"]?.identification).toMatchObject({ status: "verified", fontId: "closed.regular" });
+    expect(profile?.roles["album-title"]?.identification).toMatchObject({ status: "verified", fontId: "open.regular" });
     expect(profile?.roles["artist-name"]?.method).toBe("visual-match");
+    expect(profile?.recognitionPending).toBeUndefined();
     expect((await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key)))
       .map(({ roleScope, status }) => [roleScope, status])).toEqual(expect.arrayContaining([
       [["album-title", "artist-name"], "stale"], [["artist-name"], "completed"],

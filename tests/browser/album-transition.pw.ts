@@ -311,16 +311,19 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
   const family = `Chromo-${hash}`;
   let releaseProfile: (() => void) | undefined;
   const profileReady = new Promise<void>((resolve) => { releaseProfile = resolve; });
+  let requests = 0;
   await page.route("**/api/typography/profile?*", async (route) => {
     const artworkHash = new URL(route.request().url()).searchParams.get("id");
-    await profileReady;
+    const initial = ++requests === 1;
+    if (!initial) await profileReady;
     await route.fulfill({ json: { profile: {
-      id: "fixture-resolved", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
+      id: initial ? "fixture-pending" : "fixture-resolved", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
       resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: hash, modelVersion: null,
       edition: { key: "fixture.release", title: "Fixture album", artist: "Fixture artist", edition: "Original",
         artworkHash, references: [], evidence: "Browser test fixture." },
       direction: neutralDirection, recognition: null,
-      roles: { "primary-lyrics": { method: "verified-original", alternatives: [], font: {
+      ...(initial ? { recognitionPending: true } : {}),
+      roles: initial ? {} : { "primary-lyrics": { method: "verified-original", alternatives: [], font: {
         id: "fixture.regular", family: "Fixture", variant: "Regular", hash, notice: "a".repeat(64),
         classification: "sans", weight: 400, italic: false, axes: [], scripts: ["Latn"], languages: ["en"],
         coverage: [[32, 126]],
@@ -365,6 +368,7 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
   });
   await expect(page.getByText("Imported and selected for this track.")).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect.poll(() => requests, { timeout: 15_000 }).toBe(2);
   await page.getByRole("button", { name: "Play", exact: true }).click();
   const audio = page.locator("audio");
   const line = sleeve(page).locator(".lyric-active");

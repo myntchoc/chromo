@@ -38,6 +38,10 @@ export async function hashBytes(data: ArrayBuffer) {
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function shouldRefreshProfile(profile: AlbumTypographyProfile | null) {
+  return profile?.recognitionPending === true || profile?.status === "provisional";
+}
+
 export function useTypographyProfile(reference: ReleaseReference | undefined) {
   const key = reference ? new URLSearchParams(reference).toString() : undefined;
   const [loaded, setLoaded] = useState<{ key: string; value: AlbumTypographyProfile | null }>();
@@ -52,20 +56,20 @@ export function useTypographyProfile(reference: ReleaseReference | undefined) {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]);
         const { profile } = profilePayload.parse(await typographyJson(`profile?${lookupKey}`, signal));
         if (controller.signal.aborted) return;
-        profiles.set(lookupKey, { value: profile, expires: Date.now() + (profile?.status === "resolved" ? 45_000 : 10_000) });
+        profiles.set(lookupKey, { value: profile, expires: Date.now() + (profile?.status === "resolved" && !shouldRefreshProfile(profile) ? 45_000 : 10_000) });
         if (profiles.size > 32) {
           const oldest = profiles.keys().next().value;
           if (oldest) profiles.delete(oldest);
         }
         setLoaded({ key: lookupKey, value: profile });
-        if (profile?.status === "provisional" && ++attempts < 3) timer = setTimeout(() => { void update(lookupKey); }, 12_000);
+        if (shouldRefreshProfile(profile) && ++attempts < 3) timer = setTimeout(() => { void update(lookupKey); }, 12_000);
       } catch {
         if (!controller.signal.aborted) setLoaded({ key: lookupKey, value: null });
       }
     }
     if (cached && cached.expires > Date.now()) {
       setLoaded({ key, value: cached.value });
-      if (cached.value?.status === "provisional") timer = setTimeout(() => { void update(key); }, 12_000);
+      if (shouldRefreshProfile(cached.value)) timer = setTimeout(() => { void update(key); }, 12_000);
     } else {
       void update(key);
     }

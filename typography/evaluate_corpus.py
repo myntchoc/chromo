@@ -166,6 +166,8 @@ def summarize(results):
     return {
         "releases": len(results),
         "artistGroups": len({case["group"] for case in results}),
+        "independentLabelCoverage": proportion(len(indexed) + len(outside), len(printed)),
+        "acceptedTitleMatches": len(accepted),
         "titleAssociation": proportion(sum(bool(title_regions(case["regions"])) for case in printed), len(printed)),
         "confidentTitleAssociation": proportion(sum(any(region["ocrConfidence"] >= CONFIDENT_TITLE_OCR for region in title_regions(case["regions"]))
                                                      for case in printed), len(printed)),

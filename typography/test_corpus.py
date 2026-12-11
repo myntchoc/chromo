@@ -75,6 +75,8 @@ class CorpusTest(unittest.TestCase):
         self.assertEqual(measures["matchPrecision"]["hits"], 1)
         self.assertEqual(measures["outsideCatalogRejection"]["total"], 1)
         self.assertEqual(measures["unverifiedAcceptedMatches"], 1)
+        self.assertEqual(measures["acceptedTitleMatches"], 2)
+        self.assertEqual((measures["independentLabelCoverage"]["hits"], measures["independentLabelCoverage"]["total"]), (2, 3))
         self.assertEqual(measures["noTitleFalseAssociations"]["hits"], 0)
 
     def test_conflicting_wrong_matches_are_failed_rejections(self):

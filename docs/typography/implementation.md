@@ -1008,3 +1008,13 @@ The hosted acceptance run needs an isolated preview with a managed Neon
 target. Independent labels and human ratings are still needed for the
 attribution precision and fidelity gates. The 45-cover recognition run
 also leaves the 500-cover objective open.
+
+The OCR benchmark now reports independent typeface label coverage and
+the number of accepted title matches alongside precision. Recomputing the
+recorded V13 results found zero independent labels among 43 printed titles
+and zero accepted title matches. The held-out split had zero labels among
+16 printed titles. Precision is undefined for these results.
+
+The connected Cloudflare account returned no matching Chromo Pages project.
+Hosted verification still needs the correct account or a preview URL and
+an isolated managed Neon target.

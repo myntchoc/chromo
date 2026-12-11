@@ -77,7 +77,7 @@ export const knowledgeProviderDefinitions = [
       mode: "disabled", policyReviewed: false, enabled: false, retention: "metadata-only",
       minimumIntervalMs: 1_000, requestTimeoutMs: 5_000, maxRetries: 0,
     },
-    statusNote: "Release identity adapter is not enabled pending applicable service terms, shared rate limiting and live verification.",
+    statusNote: "Automated release lookup is disabled. The operator barcode lookup requires an explicit access mode and maintainer contact.",
   },
   {
     id: "cover-art-archive", name: "Cover Art Archive",

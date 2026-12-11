@@ -17,8 +17,8 @@ model or add another database or job queue.
 
 | Phase | Existing behavior | Remaining work |
 | --- | --- | --- |
-| 7A Providers | Code-defined source registry, reviewed access policies, typed discovery outcomes, bounded calls, retry backoff and an injected rate-limit gate. Mock tests cover success, failures, timeout, review bypass, conflict and disabled access. | A permitted live metadata adapter, deployment configuration and live verification. No external adapter is enabled. |
-| 7B Identity | Operator imports link Spotify, Apple, YouTube, artwork hashes, and canonical MusicBrainz/Discogs release identifiers, validated UPC/EANs and local-audio hashes to a distinct edition key. Hash-bound local metadata accepts track title, ISRC, disc/track numbers and duration. The profile API can require several references to agree on the active edition. | Automated metadata disambiguation, persisted resolution evidence and conflict status. MusicBrainz release-group IDs are metadata only and cannot resolve an edition by themselves. |
+| 7A Providers | Code-defined source registry, reviewed access policies, typed discovery outcomes, bounded calls, retry backoff and an injected rate-limit gate. Mock tests cover success, failures, timeout, review bypass, conflict and disabled access. | Deployment configuration and live verification. The operator MusicBrainz adapter is opt-in. Automated adapters remain disabled. |
+| 7B Identity | Operator imports link Spotify, Apple, YouTube, artwork hashes, and canonical MusicBrainz/Discogs release identifiers, validated UPC/EANs and local-audio hashes to a distinct edition key. Hash-bound local metadata accepts track title, ISRC, disc/track numbers and duration. The profile API can require several references to agree on the active edition. | Persist candidate and conflict evidence. Extend matching beyond the operator barcode lookup. MusicBrainz release-group IDs are metadata only and cannot resolve an edition by themselves. |
 | 7C Acquisition | Reviewed imports require source type, retrieval date, evidence summary, lettering treatment, access and retention status, and a review mechanism/date. Provider results require equivalent provenance and stay proposed. | A separately moderated community submission path and a legitimately sourced evaluation cohort. |
 | 7D Evidence | Imports preserve immutable claim rows, increment revisions and link superseded claims. Official or documented identity stays verified even when the cover treatment is modified; rendering authorization remains separate. | Independent-source checks, family alias normalization, richer conflict resolution, role/edition scope enforcement, and withdrawal invalidation tests. |
 | 7E Substitutes | Edition manifests can record a reviewed substitute for the album title or artist name. The resolver requires a matching verified attribution, licensed catalog delivery, and glyph coverage. The inspector shows the original family and stored reason. Licensed variants of the same catalog family take precedence over reviewed cross-family substitutes. | Measure human fidelity on independent covers. |
@@ -341,3 +341,33 @@ The isolated database tests verify requests across independent batches,
 minimum intervals, cancellation, cache expiry, and concurrent admission.
 This covers the storage and control path with fixture adapters. Hosted
 configuration and live adapter verification remain open.
+
+## Operator MusicBrainz lookup
+
+The `lookup-musicbrainz` command searches releases for a stored edition with
+one reviewed barcode. It checks the returned barcode, album title, and
+credited artist. One candidate is a proposal. Multiple matching releases or
+an incomplete result set remain ambiguous. The command prints the provider,
+edition key, candidates, and check time. It leaves shared references and
+verified typography untouched.
+
+The operator sets `TYPOGRAPHY_MUSICBRAINZ_ACCESS` to `noncommercial` or
+`commercial-approved` only when authorized for that use, and supplies a
+maintainer contact URL in `TYPOGRAPHY_MUSICBRAINZ_CONTACT`. The command uses
+the shared database gate, an hourly cap, and a one-hour confirmed-miss cache.
+It sends a contact-bearing User-Agent and allows one attempt per command.
+The hourly cap defaults to 60. The worker and playback do not invoke this
+command.
+
+```sh
+npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db lookup-musicbrainz field-notes.first
+```
+
+Fixture tests cover policy denial, a warm miss, rate denial, a single
+proposal, duplicate barcodes, truncated results, and a service failure.
+The local CLI smoke check verified that missing access configuration blocks
+the request. No live request ran in this check.
+
+See the [MusicBrainz API](https://musicbrainz.org/doc/MusicBrainz_API),
+[release search fields](https://musicbrainz.org/doc/MusicBrainz_API/Search/ReleaseSearch),
+and [application rate limits](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting).

@@ -19,7 +19,7 @@ Runtime provider contracts and the safe discovery wrapper are in
 | Fonts In Use | Attribution discovery, provenance | `manual-only` | Off | Requires permission review before automation |
 | Font Meme | Attribution discovery, provenance | `manual-only` | Off | No automated permission verified |
 | Official designer, foundry, artist and label sources | Attribution, provenance, validation | `manual-only` | Off | Human-reviewed citations only |
-| MusicBrainz | Release lookup, provenance | `disabled` | Off | No adapter; terms, shared rate gate and live response unresolved |
+| MusicBrainz | Release lookup, provenance | `disabled` | Off | Opt-in operator lookup uses the shared gate. Hosted approval and live verification remain open. |
 | Cover Art Archive | Release lookup, provenance | `disabled` | Off | No adapter or artwork-analysis grant |
 | Discogs | Release lookup, provenance | `disabled` | Off | No credentials or policy review |
 | Google Fonts | Font catalog, import, validation | `licensed-dataset` | Off in this registry | Existing pinned font-catalog bootstrap remains separate |

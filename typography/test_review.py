@@ -38,6 +38,27 @@ class ReviewTest(unittest.TestCase):
         self.assertNotIn("<script>album</script>", document)
         self.assertIn("&lt;script&gt;album&lt;/script&gt;", document)
 
+    def test_review_distinguishes_documented_evidence_rendering_and_conflicts(self):
+        claim = {"fontId": "arial", "tier": "documented", "status": "reviewed",
+                 "source": "https://example.org/interview", "note": "Family only & modified."}
+        role = {"method": "neutral-fallback", "identification": {
+            "status": "verified", "fontId": "arial", "claims": [claim],
+        }}
+        profile = {"edition": {"edition": "Original UK", "key": "album.uk"},
+                   "direction": dict.fromkeys(("material", "width", "slant", "tracking",
+                                               "texture", "composition", "motion"), "normal"),
+                   "roles": {"album-title": role, "artist-name": {"method": "neutral-fallback",
+                             "identification": {"status": "conflicting", "claims": [
+                                 dict(claim, source="javascript:alert(1)"),
+                             ]}}}}
+        facets, markup = article("Album", "Licensed", [], profile, [], "")
+        self.assertEqual(facets["method"], ["neutral-fallback"])
+        self.assertEqual(facets["knowledge"], ["Conflicting evidence", "Documented original", "Verified attribution"])
+        self.assertIn("Original UK", markup)
+        self.assertIn('href="https://example.org/interview"', markup)
+        self.assertIn("Family only &amp; modified.", markup)
+        self.assertNotIn('href="javascript:', markup)
+
     def test_corpus_annotations_are_bound_to_the_reviewed_manifest(self):
         manifest = read_json(Path(__file__).with_name("corpus-independent.json"))
         report = {

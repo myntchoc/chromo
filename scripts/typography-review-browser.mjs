@@ -27,6 +27,13 @@ for (const browserType of [chromium, webkit]) {
       await page.keyboard.press("Space");
       assert.equal(await page.locator("details > summary:focus").evaluate((item) => item.parentElement.open), true);
 
+      const decisions = page.getByText("Resolved edition and role decisions", { exact: true });
+      if (await decisions.count()) {
+        await decisions.first().focus();
+        await page.keyboard.press("Space");
+        assert.equal(await decisions.first().evaluate((item) => item.parentElement.open), true);
+      }
+
       const specimens = page.getByText("Selected player font specimens", { exact: true });
       for (const summary of await specimens.all()) {
         await summary.evaluate((item) => {
@@ -52,16 +59,19 @@ for (const browserType of [chromium, webkit]) {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
 
       const filters = page.getByRole("combobox");
-      assert.equal(await filters.count(), 5);
+      assert.equal(await filters.count(), 6);
       const visible = () => articles.filter({ visible: true }).count();
       for (const filter of await filters.all()) {
         const name = await filter.getAttribute("name");
-        const value = await filter.locator("option").nth(1).getAttribute("value");
-        const expected = await articles.evaluateAll((cases, { name, value }) =>
-          cases.filter((item) => JSON.parse(item.dataset[name]).includes(value)).length, { name, value });
-        await filter.selectOption(value);
-        assert.equal(await visible(), expected, name);
-        assert.equal(await page.getByRole("status").textContent(), expected === 1 ? "1 case" : `${expected} cases`);
+        const values = await filter.locator("option").evaluateAll((options) =>
+          options.map((option) => option.value).filter(Boolean));
+        for (const value of values) {
+          const expected = await articles.evaluateAll((cases, { name, value }) =>
+            cases.filter((item) => JSON.parse(item.dataset[name]).includes(value)).length, { name, value });
+          await filter.selectOption(value);
+          assert.equal(await visible(), expected, `${name}: ${value}`);
+          assert.equal(await page.getByRole("status").textContent(), expected === 1 ? "1 case" : `${expected} cases`);
+        }
         await filter.selectOption("");
       }
       assert.equal(await visible(), count);

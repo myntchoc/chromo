@@ -845,3 +845,19 @@ sizes. Those playback tests use simulated profile responses.
 The generated review report passed separately on Chromium and WebKit at
 desktop and mobile sizes. Each run checked 48 cases, decoded 101 images, and
 verified the filters, keyboard controls, and layout width.
+
+## Attribution evidence in the review report
+
+The generated `typography-knowledge-review.html` adds an attribution
+filter and shows the edition, role decisions, claim status, source links, and
+available substitute or lettering details. It can show a saved profile
+without an artwork benchmark or player capture. The local BRAT profile
+shows the documented Arial family attribution and the neutral rendering
+decision for the exact reviewed edition.
+
+The report contains 49 cases and 101 images. The browser check exercises
+every displayed filter choice and keyboard disclosure on desktop and mobile.
+A regression covers conflicting evidence and rejects non-HTTPS citation
+links. Real conflicting and ambiguous edition examples, explicit original
+license status where authority is unavailable, and independent human
+fidelity ratings remain open.

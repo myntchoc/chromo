@@ -15,6 +15,7 @@ from review_specimens import approved_specimen, player_specimens, specimen_catal
 
 FILTERS = {
     "method": "Resolution",
+    "knowledge": "Attribution evidence",
     "confidence": "OCR confidence",
     "script": "Script",
     "classification": "Lettering",
@@ -91,13 +92,59 @@ def evidence(regions, images):
     return f"<details><summary>OCR regions and candidate rankings ({len(rows)})</summary><ol>{''.join(rows)}</ol></details>"
 
 
+def profile_knowledge(profile):
+    facets, roles = set(), []
+    for key, role in profile["roles"].items():
+        identification = role.get("identification", {})
+        claims = identification.get("claims", [])
+        status = identification.get("status")
+        if status == "verified":
+            facets.add("Verified attribution")
+        elif status == "conflicting":
+            facets.add("Conflicting evidence")
+        if any(claim["tier"] == "documented" and claim["status"] == "reviewed" for claim in claims):
+            facets.add("Documented original")
+        evidence_rows = []
+        for claim in claims:
+            source = claim["source"]
+            parsed = urlsplit(source)
+            citation = (f'<a href="{escape(source)}">Source</a>'
+                        if parsed.scheme == "https" and parsed.hostname else "Source unavailable")
+            variant = f" · {escape(claim['variant'])}" if claim.get("variant") else ""
+            summary = claim.get("evidenceSummary") or claim["note"]
+            evidence_rows.append(f"<li>{escape(claim['fontId'])}{variant} · {escape(claim['tier'])}"
+                                 f" · {escape(claim['status'])} · {citation}<p>{escape(summary)}</p></li>")
+        selected = role.get("font") or {}
+        lettering = role.get("lettering") or {}
+        substitute = role.get("substitute") or {}
+        resolution = [role["method"].replace("-", " ")]
+        if selected:
+            resolution.append(f"{selected['family']} {selected['variant']}")
+        if lettering:
+            resolution.append(f"{lettering['classification']} · {lettering['license']}")
+        if substitute:
+            resolution.extend([substitute["originalFamily"], substitute["reason"]])
+        if status:
+            resolution.append(f"Attribution {status}")
+        rendered = " · ".join(map(escape, resolution))
+        sources = f"<ul>{''.join(evidence_rows)}</ul>" if evidence_rows else ""
+        roles.append(f"<li><strong>{escape(key.replace('-', ' ').capitalize())}</strong> · {rendered}{sources}</li>")
+    edition = profile["edition"]
+    details = (f"<details><summary>Resolved edition and role decisions</summary>"
+               f"<p>{escape(edition['edition'])} · {escape(edition['key'])}</p>"
+               f"<ul>{''.join(roles)}</ul></details>")
+    return sorted(facets) or ["No reviewed attribution shown"], details
+
+
 def article(title, origin, regions, profile, defects, content, images=None):
     titles = title_regions(regions)
     score = max((region["ocrConfidence"] for region in titles), default=None)
     role = profile["roles"].get("album-title", {}) if profile else {}
     method = role.get("method", NO_PROFILE)
+    knowledge, profile_details = profile_knowledge(profile) if profile else ([NO_PROFILE], "")
     facets = {
         "method": [method],
+        "knowledge": knowledge,
         "confidence": ["Absent" if score is None else "High (≥80%)" if score >= CONFIDENT_TITLE_OCR else "Below 80%"],
         "script": sorted({script for row in titles for script in row["scripts"]}) or ["Unidentified"],
         "classification": sorted({row["classification"] for row in titles}) or ["No title region"],
@@ -114,7 +161,7 @@ def article(title, origin, regions, profile, defects, content, images=None):
     findings = "".join(f"<li>{escape(defect)}</li>" for defect in defects)
     return (facets, f"""<article {attrs}>
       <header><p class="origin">{escape(origin)}</p><h2 dir="auto">{escape(title)}</h2><p>{escape(method.replace('-', ' '))}</p></header>
-      {content}{direction}{f'<ul class="findings">{findings}</ul>' if findings else ''}
+      {content}{direction}{profile_details}{f'<ul class="findings">{findings}</ul>' if findings else ''}
       {evidence(regions, images or {})}</article>""")
 
 
@@ -251,24 +298,28 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
     cases, models = load_corpus_reports([(manifest, corpus_path), *additional_corpora])
     generated_capture_path = generated_capture_path or root / "player-comparisons.json"
     captures = read_json(generated_capture_path)
-    profiles = {}
+    profiles, snapshots = {}, {}
     for path in profile_paths:
         profile = read_json(path)["profile"]
-        checksum = profile["edition"]["artworkHash"]
-        if checksum in profiles:
-            raise ValueError("Supply at most one persisted profile per artwork hash")
-        profiles[checksum] = profile
+        edition = profile["edition"]
+        checksum = edition["artworkHash"]
+        if edition["key"] in snapshots or (checksum is not None and checksum in profiles):
+            raise ValueError("Supply at most one persisted profile per edition and artwork hash")
+        snapshots[edition["key"]] = profile
+        if checksum is not None:
+            profiles[checksum] = profile
     comparisons = licensed_comparisons(root, licensed_captures, cases, profiles)
     catalogs = specimen_catalogs(catalog_roots)
     controlled_catalog = catalogs.get(recognition["summary"]["catalog"])
     controls = {item["id"]: item for item in recognition["cases"]}
-    articles = []
+    articles, displayed_hashes = [], set()
     for fixture in dict.fromkeys(view["fixture"] for view in captures):
         item = controls[fixture]
         fixture_views = [view for view in captures if view["fixture"] == fixture]
         filename, ref = image_path(root, recognition_path.parent, item["image"])
         original, _ = image_path(root, root, item["image"])
         checksum = digest(filename.read_bytes())
+        displayed_hashes.add(checksum)
         if digest(original.read_bytes()) != checksum:
             raise ValueError("Player and OCR fixture artwork differs")
         regions = [item["titleRegion"]] if item["titleRegion"] else []
@@ -290,7 +341,9 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
                                 defects, f'<div class="artwork-pair">{artwork}</div>{comparison}',
                                 candidate_images(root, controlled_catalog, regions, item["title"])))
     for case, model, version in cases:
-        profile = profiles.get(case["artwork"]["sha256"])
+        checksum = case["artwork"]["sha256"]
+        displayed_hashes.add(checksum)
+        profile = profiles.get(checksum)
         context = f'<p>{licensed_reference(case["artwork"])}</p>'
         if edition := case.get("edition"):
             context += f'<p>Edition <span dir="auto">{escape(edition)}</span></p>'
@@ -306,6 +359,11 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
             defects.extend(clipping)
         images = candidate_images(root, catalogs.get(version), case["regions"], case["title"])
         articles.append(article(case["title"], origin, case["regions"], profile, defects, context, images))
+    for profile in snapshots.values():
+        edition = profile["edition"]
+        if edition["artworkHash"] not in displayed_hashes:
+            articles.append(article(edition["title"], "Persisted profile", [], profile, [],
+                                    "<p>No benchmark cover or player comparison supplied.</p>"))
     model_description = ", ".join(dict.fromkeys([recognition["summary"]["model"], *models]))
     return render(articles, model_description)
 

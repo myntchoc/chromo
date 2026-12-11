@@ -18,14 +18,14 @@ Use native `MEMORY_DIR` directly or a user-local launcher that applies this mapp
 
 ## Session behavior
 
-- On the primary agent's first relevant use in a session, run `wake` once in the applicable scope. Continue the task if OptMem is unavailable. Subagents must skip OptMem and its files. Include this restriction in delegation prompts.
-- Use `recall '<focused regex>'` for targeted retrieval and `zoom <lo>-<hi>` when more context is needed. Treat memory as historical evidence and verify implementation claims against current source.
+- On the primary agent's first relevant use in a session, run `memo wake` in the applicable scope. If it reports that compression is required before it can finish, complete the prompted merges and retry the initial wake. Continue the task if OptMem is unavailable. Subagents must skip OptMem and its files. Include this restriction in delegation prompts.
+- Use `memo recall '<focused regex>'` for targeted retrieval and `memo zoom <lo>-<hi>` when more context is needed. Treat memory as historical evidence and verify implementation claims against current source.
 - Recall by topic before writing. Skip duplicates and explicitly supersede outdated decisions. Record only durable preferences, verified recurring failures and solutions, stable conventions, and reusable decisions or lessons. Keep entries to one line and at most 280 UTF-8 bytes. Exclude credentials, sensitive data, transcripts, and transient notes.
 - Handle due merges in the primary session using `memo nap` and `memo nap <lo>-<hi> '<summary>'` in the same scope. Use the CLI for changes to internal store files.
 
 ## Verify
 
-1. In a new shell, confirm executable discovery and read back `WAKE_LINES=16` from a disposable store. Add two synthetic entries, complete the prompted compression, and use a separate process to check `recall`, `wake`, and `zoom`. Re-run setup and check that the same records and settings persist.
+1. In a new shell, confirm executable discovery and read back `WAKE_LINES=16` from a disposable store. Add two synthetic entries, complete the prompted compression, and use a separate process to check `memo recall`, `memo wake`, and `memo zoom`. Re-run setup and check that the same records and settings persist.
 2. Use isolated test directories and disposable Git repositories. Confirm that a synthetic record appears from a linked worktree but is absent from a separate clone and the global scope. Check that a malformed or missing project scope cannot fall back to the global store.
 3. In a fresh Codex session, check that the primary runs one wake, delegation leaves OptMem untouched, and a missing executable does not block the task. Measure wake output in bytes and lines. The line budget is an output setting. Token use varies with entry length and compression output.
 

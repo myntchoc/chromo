@@ -50,7 +50,7 @@ When the checkout supplies them, use relevant scripts from `npm run typecheck`, 
 
 ## Local installation
 
-Use the separately versioned MIT adaptation that declares the `sol-advisor-chromo` marketplace. The verified read-only handoff shipped in v0.7.2 at revision `d0c97d261d8ab935dcbd0a6ce8951d175ec67b3d`. Obtain that adaptation before proceeding. The upstream Sol Advisor checkout alone lacks the Chromo marketplace and companion configuration.
+Use the separately versioned MIT adaptation that declares the `sol-advisor-chromo` marketplace. The verified read-only handoff shipped in v0.7.2 at revision `d0c97d261d8ab935dcbd0a6ce8951d175ec67b3d`. The adaptation is distributed as a local checkout. Ask a Chromo maintainer for that checkout or a Git bundle containing the verified revision. If they provide a bundle, clone it locally, then use `git checkout --detach d0c97d261d8ab935dcbd0a6ce8951d175ec67b3d` in the adaptation checkout. Confirm that its marketplace declares `sol-advisor-chromo` before proceeding.
 
 1. Back up the existing Codex settings and repository-local exclusions. Set `SOL_ADVISOR_MARKETPLACE` in your shell to the adaptation checkout. Run `codex plugin marketplace add "$SOL_ADVISOR_MARKETPLACE"` and `codex plugin add sol-advisor@sol-advisor-chromo`.
 2. Locate the installed plugin with `codex plugin list --json`. From the Chromo root, run its `scripts/install-agents.sh` with `--target-dir .codex/agents`. Confirm that all three companion definitions pass the installer's checks. The legacy installer selector `luna` refers to the routine template. Its installed runtime role is `sol_advisor_terra_routine`, pinned to Terra Medium.

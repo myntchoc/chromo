@@ -304,8 +304,11 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
         } : undefined}
       /> : <main className="studio-page">
         <h1>Recording unavailable</h1>
-        <p>{youtubeRoute ? "Open your playlist in the tab where you imported it." : "Local audio stays in the tab where it was opened."}</p>
-        <StudioLink to={youtubeRoute ? "/library" : "/local-audio"} navigate={navigate} className="studio-button">{youtubeRoute ? "Open library" : "Choose local audio"}</StudioLink>
+        <p>{youtubeRoute ? "Open your playlist in the tab where you imported it, or import it again here." : "Local audio stays in the tab where it was opened."}</p>
+        {youtubeRoute ? <>
+          <StudioLink to="/import" navigate={navigate} className="studio-button">Import playlist again</StudioLink>
+          {library && <StudioLink to="/library" navigate={navigate} className="studio-button">Open library</StudioLink>}
+        </> : <StudioLink to="/local-audio" navigate={navigate} className="studio-button">Choose local audio</StudioLink>}
       </main> : pathname === "/library" ? <PlaylistLibrary key={parameters.get("list") === "demo" ? "demo" : library?.key}
           navigate={navigate} imported={parameters.get("list") === "demo" ? null : library} getToken={getToken} sessionId={sessionId}
           onRefresh={(result) => {

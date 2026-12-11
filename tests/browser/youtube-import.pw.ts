@@ -212,6 +212,10 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(page.locator('.demo-sleeve[data-artwork-palette] .demo-cover img')).toBeVisible();
   expect(coverRequests).toBe(1);
   expect(typographyLookups.filter((id) => id === secondVideo)).toHaveLength(1);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Recording unavailable" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open library" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Import playlist again" })).toHaveAttribute("href", "/import");
 });
 
 

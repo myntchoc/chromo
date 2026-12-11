@@ -5,6 +5,34 @@ import { defaultPreferences } from "../../shared/contracts";
 import { youtubeReadScope } from "../../shared/playlists";
 import { neutralDirection } from "../../shared/typography";
 
+for (const renewedSessionWorks of [true, false]) {
+  test(`playlist import refreshes a rejected session once when renewal ${renewedSessionWorks ? "works" : "fails"}`, async ({ page }) => {
+    const origin = "http://127.0.0.1:4188";
+    const id = "PL0123456789_abcdef";
+    const url = `https://www.youtube.com/playlist?list=${id}`;
+    const authorization: (string | null)[] = [];
+    await page.route("**/api/playlists/capabilities", (route) => route.fulfill({ json: {
+      spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false,
+    } }));
+    await page.route("**/api/playlists/import", async (route) => {
+      const token = await route.request().headerValue("authorization");
+      authorization.push(token);
+      expect(route.request().postDataJSON()).toEqual({ url });
+      return token === "Bearer fixture-renewed-session" && renewedSessionWorks
+        ? route.fulfill({ json: { completion: "complete", playlist: {
+          title: "Official recordings", origin: { provider: "youtube", id }, entries: [],
+        } } })
+        : route.fulfill({ status: 401, json: { error: { code: "authentication_required" } } });
+    });
+    await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+    await page.getByLabel("Playlist URL").fill(url);
+    await page.getByRole("button", { name: "Import playlist", exact: true }).click();
+    if (renewedSessionWorks) await expect(page.getByRole("heading", { name: "Import complete" })).toBeVisible();
+    else await expect(page.getByText("Your Chromo session expired. Sign in again to import.")).toBeVisible();
+    expect(authorization).toEqual(["Bearer fixture-clerk-session", "Bearer fixture-renewed-session"]);
+  });
+}
+
 test("only plays an eligible YouTube video in its visible native player", async ({ page, context }) => {
   const origin = "http://127.0.0.1:4188";
   const albumPlaylistId = "OLAK5uy_m5n8aTO9Pq_okaD4q_Ww5I2pvg2B3cTOA";

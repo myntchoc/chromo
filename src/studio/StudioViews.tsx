@@ -69,6 +69,11 @@ export type ImportedLibrary = Omit<PlaylistImportResult, "continuation" | "issue
   via: "service" | "file"; warning?: string; youtubeAuthorized?: true; reachedImportLimit?: true;
 };
 
+function importErrorCode(payload: unknown) {
+  if (payload && typeof payload === "object" && "error" in payload && payload.error &&
+    typeof payload.error === "object" && "code" in payload.error) return payload.error.code;
+}
+
 function importError(payload: unknown, link: PlaylistLink) {
   const provider = services[link.provider];
   const store = link.provider === "apple" ? ` in the ${link.storefront.toUpperCase()} storefront` : "";
@@ -90,16 +95,14 @@ function importError(payload: unknown, link: PlaylistLink) {
     forbidden: "Your Chromo account is not enabled for live playlist import.",
     authentication_required: "Your Chromo session expired. Sign in again to import.",
   };
-  if (payload && typeof payload === "object" && "error" in payload && payload.error &&
-    typeof payload.error === "object" && "code" in payload.error) {
-    for (const [code, message] of Object.entries(messages)) {
-      if (code === payload.error.code) return message;
-    }
+  const error = importErrorCode(payload);
+  for (const [code, message] of Object.entries(messages)) {
+    if (code === error) return message;
   }
   return "Playlist import is temporarily unavailable.";
 }
 
-type ReadToken = () => Promise<string | null>;
+type ReadToken = (options?: { skipCache: boolean }) => Promise<string | null>;
 
 async function readPlaylistCapabilities(getToken: ReadToken, signal: AbortSignal): Promise<PlaylistCapabilities | undefined> {
   const token = await readSessionToken(getToken, signal);
@@ -133,8 +136,8 @@ async function playlistPost(
 ) {
   const deadline = AbortSignal.timeout(playlistRequestBudgetMs);
   const requestSignal = AbortSignal.any([signal, deadline]);
-  try {
-    const token = await readSessionToken(getToken, requestSignal);
+  async function send(skipCache = false) {
+    const token = await readSessionToken(() => getToken(skipCache ? { skipCache: true } : undefined), requestSignal);
     requestSignal.throwIfAborted();
     if (!token) throw new Error("Sign in to Chromo to import this playlist.");
     const response = await fetch(path, {
@@ -153,6 +156,14 @@ async function playlistPost(
     });
     const payload: unknown = await response.json().catch(() => undefined);
     requestSignal.throwIfAborted();
+    return { response, payload };
+  }
+  try {
+    let { response, payload } = await send();
+    // The server returns this before reading the import or consuming a provider grant.
+    if (response.status === 401 && importErrorCode(payload) === "authentication_required") {
+      ({ response, payload } = await send(true));
+    }
     if (!response.ok) throw new Error(importError(payload, link));
     return { payload, reachedImportLimit: response.headers.get(playlistLimitHeader) === "reached" };
   } catch (error) {

@@ -69,9 +69,17 @@ disabled. The [MusicBrainz API documentation](https://musicbrainz.org/doc/MusicB
 and [API rate-limiting rules](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting)
 are the source of these requirements.
 
-The recorded first live BRAT lookup returned HTTP 503 and was not retried. The
-service has not been live-verified. Do not interpret that response as a
-successful integration or as proof of a persistent outage.
+The recorded live BRAT lookup returned HTTP 503. Live attribution through the
+API remains unverified.
+
+The [MusicBrainz database download](https://musicbrainz.org/doc/MusicBrainz_Database/Download)
+offers a CC0 core archive. An offline importer could project release MBIDs,
+release-group MBIDs, barcodes and release relationships into the existing
+edition resolver without serving a MusicBrainz database. The separate
+[release JSON exports](https://data.metabrainz.org/pub/musicbrainz/data/json-dumps/20261209-001001/)
+are larger and include supplementary fields. Limit any extraction to fields
+whose licensing and edition scope can be traced to the core dataset. Bulk
+ingestion was evaluated from the download manifest and remains unconfigured.
 
 [Cover Art Archive](https://coverartarchive.org/) indexes peer-reviewed cover
 images by MusicBrainz release MBID. Record the exact release MBID and source

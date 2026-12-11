@@ -190,9 +190,9 @@ build installs the [pinned Tesseract pack set](../../typography/ocr-models.json)
 and verifies each download against the lock file. The worker checks the requested
 packs at job time and fails the job if it cannot load one. Run
 `process` with the same arguments as the CLI, a read-only artwork volume,
-resource limits and an isolated development database first. The Docker daemon
-was unavailable during local verification, so the native commands are the
-verified path.
+resource limits and an isolated development database first. The image build
+also runs the CLI as the container user against a temporary PGlite database
+with networking disabled, so missing worker dependencies fail the build.
 
 `process` requires `TYPOGRAPHY_TESSDATA_DIR` so local and hosted jobs use the
 same pinned data. Standalone recognition with system packs emits a separate

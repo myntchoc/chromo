@@ -18,9 +18,12 @@ COPY typography/*.py typography/google-fonts.json typography/cldr-subsets.json t
 RUN /opt/typography/bin/python typography/ocr_models.py /opt/chromo-tessdata \
     && chmod -R a+rX /opt/chromo-tessdata
 COPY scripts/typography.ts ./scripts/
-COPY server/env.ts ./server/
-COPY server/db/schema.ts server/db/typography.ts server/db/typography-job.ts ./server/db/
+COPY server/env.ts server/read-json.ts server/typography-musicbrainz.ts server/typography-knowledge-providers.ts ./server/
+COPY server/db/schema.ts server/db/typography.ts server/db/typography-job.ts server/db/typography-provider-state.ts ./server/db/
 COPY shared ./shared/
 COPY drizzle ./drizzle/
 USER node
+RUN --network=none probe=$(mktemp -d) \
+    && node node_modules/tsx/dist/cli.mjs scripts/typography.ts "local:$probe" inspect apple 0 \
+    && rm -rf -- "$probe"
 ENTRYPOINT ["node", "node_modules/tsx/dist/cli.mjs", "scripts/typography.ts"]

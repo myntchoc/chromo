@@ -4,7 +4,10 @@ import argparse
 import json
 import re
 from functools import lru_cache
+from http.client import IncompleteRead
 from pathlib import Path
+from time import sleep
+from urllib.error import HTTPError, URLError
 from urllib.request import build_opener
 
 from bootstrap import NoRedirect
@@ -12,6 +15,7 @@ from catalog import digest, read_local, write_atomic
 
 LOCK = Path(__file__).with_name("ocr-models.json")
 PACK_SIZE_LIMIT = 12 * 1024 * 1024
+RETRYABLE_STATUS = {408, 500, 502, 503, 504}
 
 
 def language_names(languages):
@@ -61,8 +65,17 @@ def install(directory, lock_path=LOCK):
             if len(local) == expected["bytes"] and digest(local) == expected["sha256"]:
                 continue
         url = f"https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/{revision}/{file}"
-        with opener.open(url, timeout=30) as response:
-            data = response.read(expected["bytes"] + 1)
+        for attempt in range(3):
+            try:
+                with opener.open(url, timeout=30) as response:
+                    data = response.read(expected["bytes"] + 1)
+                break
+            except (URLError, TimeoutError, IncompleteRead) as error:
+                if isinstance(error, HTTPError) and error.code not in RETRYABLE_STATUS:
+                    raise
+                if attempt == 2:
+                    raise RuntimeError(f"Could not download pinned OCR file: {file}") from error
+                sleep(2 ** attempt)
         verify_file(data, file, expected)
         write_atomic(directory / file, data)
 

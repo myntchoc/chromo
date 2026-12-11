@@ -177,7 +177,10 @@ def article(title, origin, regions, profile, defects, content, images=None, edit
     if edition_lookup:
         human_status = ""
     elif human_review:
-        human_status = (f"<p>Human review · {human_review['pairedScores']} complete score pairs"
+        baseline = escape(human_review["baselineBuild"])
+        candidate = escape(human_review["candidateBuild"])
+        human_status = (f"<p>Human review for builds <code>{baseline}</code> and <code>{candidate}</code>"
+                        f" · {human_review['pairedScores']} complete score pairs"
                         f" · {human_review['pairedJudgments']} compatibility pairs</p>")
     else:
         human_status = "<p>Human review pending</p>"
@@ -332,15 +335,30 @@ def player_comparison(root, captures, licensed=False):
 
 
 def fidelity_reviews(path):
+    if path is None:
+        return {}
+    summary = read_json(path)
+    builds = {key: summary[key] for key in ("baselineBuild", "candidateBuild")}
+    if any(not isinstance(build, str) or not build.strip() for build in builds.values()) or len(set(builds.values())) != 2:
+        raise ValueError("Human review summary must identify two distinct builds")
     reviews = {}
-    for case in read_json(path)["editions"] if path else ():
+    for case in summary["editions"]:
         edition = case["edition"]
         counts = [case["pairedScores"], case["pairedJudgments"]]
         if edition in reviews or any(type(count) is not int or count < 0 for count in counts):
             raise ValueError("Invalid human review summary")
-        if any(counts):
-            reviews[edition] = case
+        reviews[edition] = {**case, **builds} if any(counts) else None
     return reviews
+
+
+def review_for_capture(reviews, edition, views):
+    review = reviews.get(edition)
+    if review is None:
+        return None
+    builds = {"before": review["baselineBuild"], "after": review["candidateBuild"]}
+    if views and all(view.get("build") == builds[view["version"]] for view in views):
+        return review
+    return None
 
 
 def generate(root, recognition_path, corpus_path, profile_paths, additional_corpora=(), licensed_captures=(), catalog_roots=(),
@@ -395,7 +413,7 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
         articles.append(article(fixture_views[0]["album"], "Generated player fixture", regions, profile,
                                 defects, f'<div class="artwork-pair">{artwork}</div>{comparison}',
                                 candidate_images(root, controlled_catalog, regions, item["title"]),
-                                human_review=human_reviews.get(edition_key)))
+                                human_review=review_for_capture(human_reviews, edition_key, fixture_views)))
     for case, model, version in cases:
         checksum = case["artwork"]["sha256"]
         displayed_hashes.add(checksum)
@@ -416,13 +434,13 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
         images = candidate_images(root, catalogs.get(version), case["regions"], case["title"])
         edition_key = profile["edition"]["key"] if profile else case["id"]
         articles.append(article(case["title"], origin, case["regions"], profile, defects, context, images,
-                                human_review=human_reviews.get(edition_key)))
+                                human_review=review_for_capture(human_reviews, edition_key,
+                                                               [view for view, _ in comparisons.get(case["id"], [])])))
     for profile in snapshots.values():
         edition = profile["edition"]
         if edition["artworkHash"] not in displayed_hashes:
             articles.append(article(edition["title"], "Persisted profile", [], profile, [],
-                                    "<p>No benchmark cover or player comparison supplied.</p>",
-                                    human_review=human_reviews.get(edition["key"])))
+                                    "<p>No benchmark cover or player comparison supplied.</p>"))
     articles.extend(unresolved_edition_article(read_json(path)) for path in edition_inspections)
     model_description = ", ".join(dict.fromkeys([recognition["summary"]["model"], *models]))
     return render(articles, model_description)

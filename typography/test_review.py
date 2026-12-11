@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from catalog import canonical, digest
-from review import article, corpus_findings, image_path, licensed_cases, licensed_comparisons, licensed_reference, load_corpus_reports, read_json, render, unresolved_edition_article
+from review import article, corpus_findings, image_path, licensed_cases, licensed_comparisons, licensed_reference, load_corpus_reports, read_json, render, review_for_capture, unresolved_edition_article
 
 
 class ReviewTest(unittest.TestCase):
@@ -75,8 +75,13 @@ class ReviewTest(unittest.TestCase):
 
     def test_human_review_status_is_independent_of_automated_findings(self):
         facets, pending = article("Album", "Licensed", [], None, [], "")
+        summary = {"pairedScores": 0, "pairedJudgments": 2, "baselineBuild": "old", "candidateBuild": "new"}
+        reviews = {"album": summary}
+        captures = [{"build": "old", "version": "before"}, {"build": "new", "version": "after"}]
+        self.assertIsNone(review_for_capture(reviews, "album", []))
+        self.assertIsNone(review_for_capture(reviews, "album", [*captures, {"build": "other", "version": "after"}]))
         _, reviewed = article("Album", "Licensed", [], None, ["Missed title"], "",
-                              human_review={"pairedScores": 0, "pairedJudgments": 2})
+                              human_review=review_for_capture(reviews, "album", captures))
         self.assertEqual(facets["outcome"], ["No automated finding"])
         self.assertIn("Human review pending", pending)
         self.assertIn("0 complete score pairs · 2 compatibility pairs", reviewed)

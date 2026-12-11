@@ -1036,3 +1036,9 @@ review counts by edition. Use the saved profile's edition key when
 available or the corpus case ID for an unprofiled cover. The current report
 shows 51 pending cases and two edition-lookup diagnostics. Chromium and
 WebKit passed desktop and mobile checks for all 53 cases.
+
+Human review counts attach to a player comparison only when the baseline
+and candidate build IDs match all displayed captures for that edition.
+Older captures without build IDs stay pending. A regression covers matching
+and stale ratings, and the regenerated 53-case report passed Chromium and
+WebKit on desktop and mobile.

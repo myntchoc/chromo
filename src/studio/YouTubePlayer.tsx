@@ -11,7 +11,7 @@ import type { AlbumTypographyProfile, ReleaseReference } from "../../shared/typo
 import { readSessionToken } from "../session-token";
 import { Cover } from "../visualizer/Artwork";
 import { albumFonts } from "../visualizer/album-fonts";
-import { usePublishedArtwork } from "../visualizer/local-artwork";
+import type { usePublishedArtwork } from "../visualizer/local-artwork";
 import { listeningColors, sleeveColors } from "../visualizer/palette";
 import { LyricStage } from "../visualizer/LyricStage";
 import { LyricTranscript } from "../visualizer/LyricTranscript";
@@ -20,7 +20,7 @@ import { useLyricAccess } from "../visualizer/remote-lyrics";
 import { tierLabels } from "../visualizer/SourcePanel";
 import { TypographyInspector } from "../visualizer/TypographyInspector";
 import { TypographyTitle } from "../visualizer/TypographyTitle";
-import { typographyPresentation, useLyricRoleFonts, useReadingFonts, useSelectedFont, useTypographyFont, useTypographyPreference, useTypographyProfile } from "../visualizer/typography";
+import { typographyPresentation, useLyricRoleFonts, useReadingFonts, useSelectedFont, useTypographyFont, useTypographyPreference } from "../visualizer/typography";
 import { atLyricBoundary } from "../visualizer/sources";
 import { maxTimingOffsetMs } from "../visualizer/source-options";
 
@@ -122,18 +122,14 @@ function systemAccessibility() {
   };
 }
 
-export function YouTubePlayer({ playback, albumProfile, albumArtwork, getToken, preferences, sourceSettingsReady, previous, next, onEnded, lyricsEnabled, enableQueueLyrics, positionKey, positions }: {
-  playback: YouTubePlayback; albumProfile?: AlbumTypographyProfile | null;
-  albumArtwork?: ReturnType<typeof usePublishedArtwork>; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
+export function YouTubePlayer({ playback, profile, artwork, getToken, preferences, sourceSettingsReady, previous, next, onEnded, lyricsEnabled, enableQueueLyrics, positionKey, positions }: {
+  playback: YouTubePlayback; profile?: AlbumTypographyProfile | null;
+  artwork?: ReturnType<typeof usePublishedArtwork>; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
   previous?: () => void; next?: () => void; onEnded?: () => void;
   lyricsEnabled: boolean; enableQueueLyrics: () => void;
   positionKey: string; positions: Map<string, number>;
 }) {
-  const { id, title, recording, sourceUrl, typographyReference, live } = playback;
-  const trackProfile = useTypographyProfile(!playback.albumReference || albumProfile === null ? typographyReference : undefined);
-  const profile = albumProfile ?? trackProfile;
-  const trackArtwork = usePublishedArtwork(trackProfile?.cover?.hash);
-  const artwork = albumArtwork ?? trackArtwork;
+  const { id, title, recording, sourceUrl, live } = playback;
   const appearance = artwork?.profile;
   const recipe = appearance?.recipe ?? "blue-hour";
   const lighting = appearance?.accentLight ?? appearance?.dominant ?? "#455474";

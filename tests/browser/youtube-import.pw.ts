@@ -7,7 +7,9 @@ import { neutralDirection } from "../../shared/typography";
 
 test("only plays an eligible YouTube video in its visible native player", async ({ page, context }) => {
   const origin = "http://127.0.0.1:4188";
-  const playlistId = "OLAK5uy_m5n8aTO9Pq_okaD4q_Ww5I2pvg2B3cTOA";
+  const albumPlaylistId = "OLAK5uy_m5n8aTO9Pq_okaD4q_Ww5I2pvg2B3cTOA";
+  const secondVideo = "A1b2C3d4E5m";
+  let playlistId = albumPlaylistId;
   const eligible = { source: "youtube", id: "A1b2C3d4E5f", title: "Embeddable recording", channel: "Fixture artist - Topic",
     durationMs: 225_000, availability: "listed", youtubeVideo: { embedAllowed: true } };
   const embed = `https://www.youtube-nocookie.com/embed/${eligible.id}`;
@@ -64,11 +66,11 @@ test("only plays an eligible YouTube video in its visible native player", async 
     if (url.pathname === "/api/typography/profile") {
       const lookup = url.searchParams.get("id") ?? "";
       typographyLookups.push(lookup);
-      return route.fulfill({ json: { profile: lookup === playlistId ? {
+      return route.fulfill({ json: { profile: lookup === albumPlaylistId || lookup === secondVideo ? {
         id: "fixture-profile", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
         resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: null, modelVersion: null,
-        edition: { key: "fixture.youtube-release", title: "Reviewed edition", artist: "Fixture artist",
-          edition: "Original", artworkHash: null, references: [{ provider: "youtube", id: playlistId }], evidence: "Browser fixture." },
+        edition: { key: "fixture.youtube-release", title: lookup === secondVideo ? "Reviewed next album" : "Reviewed edition",
+          artist: "Fixture artist", edition: "Original", artworkHash: null, references: [{ provider: "youtube", id: lookup }], evidence: "Browser fixture." },
         direction: neutralDirection, recognition: null, roles: {},
         cover: { hash: coverHash, source: "https://example.com/approved", rightsHolder: "Fixture creator", license: "Fixture license" },
       } : null } });
@@ -83,7 +85,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
     if (url.pathname === "/api/playlists/import") return route.fulfill({ json: { completion: "complete", playlist: {
       title: "Album - Video test playlist", origin: { provider: "youtube", id: playlistId }, entries: [
         eligible,
-        { ...eligible, id: "A1b2C3d4E5m", title: "Second recording", channel: "Official channel" },
+        { ...eligible, id: secondVideo, title: "Second recording", channel: "Official channel" },
         { ...eligible, id: "A1b2C3d4E5g", title: "Blocked recording", youtubeVideo: { embedAllowed: false } },
         { ...eligible, id: "A1b2C3d4E5h", title: "Unknown recording", youtubeVideo: {} },
         { ...eligible, id: "A1b2C3d4E5i", title: "Future broadcast", youtubeVideo: { embedAllowed: true, broadcast: "upcoming" } },
@@ -145,6 +147,25 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(open).toBeVisible();
   await page.getByRole("link", { name: "Play Second recording, entry 2" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-fixture-resumed", "1");
+  await expect(page.locator('.demo-sleeve[data-artwork-palette] .demo-cover img')).toBeVisible();
+
+  coverRequests = 0;
+  playlistId = "PL-fixture-mixed-albums";
+  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.getByLabel("Playlist URL").fill(`https://www.youtube.com/playlist?list=${playlistId}`);
+  await page.getByRole("button", { name: "Import playlist", exact: true }).click();
+  await page.getByRole("link", { name: "Open library" }).click();
+  await open.click();
+  await expect.poll(() => coverRequests).toBe(1);
+  await expect(page.locator("html")).toHaveAttribute("data-fixture-clock", "Embeddable recording");
+  await expect(albumCover).toHaveCount(0);
+  await expect(page.getByText("Reviewed next album", { exact: true })).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-ended")));
+  await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
+  await expect(page.getByText("Reviewed next album", { exact: true })).toBeVisible();
+  await expect(page.locator('.demo-sleeve[data-artwork-palette] .demo-cover img')).toBeVisible();
+  expect(coverRequests).toBe(1);
+  expect(typographyLookups.filter((id) => id === secondVideo)).toHaveLength(1);
 });
 
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ReleaseReference } from "../../shared/typography";
 import { albumTitle } from "../visualizer/cover-composition";
 import { albumFonts, albumFontSample, preloadReadingFaces, recipeFonts } from "../visualizer/album-fonts";
 import { Mascot, PlayerNavIcon, preloadDemoCover } from "../visualizer/Artwork";
@@ -42,6 +43,12 @@ function localRecordingChoice({ id, title, artist, album, file }: LocalTrack, lo
   return { id, title, detail: [location, artist, album, file.name].filter(Boolean).join(" · ") };
 }
 
+function useYouTubePresentation(reference: ReleaseReference | undefined) {
+  const profile = useTypographyProfile(reference);
+  const artwork = usePublishedArtwork(profile?.cover?.hash);
+  return { profile, artwork };
+}
+
 export function StudioShell({ getToken, signInAvailable, sessionId, accountId }: {
   getToken?: () => Promise<string | null>; signInAvailable?: boolean; sessionId?: string; accountId?: string;
 }) {
@@ -74,9 +81,16 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const youtubePath = (index: number) => `/player?youtube=${index}&list=${library?.key}`;
   const youtubePlayback = pathname === "/player" && youtubeRoute && library && parameters.get("list") === library.key
     ? youtubePlaybackFor(library, youtubeRow) : undefined;
-  const youtubeAlbumProfile = useTypographyProfile(youtubePlayback?.albumReference);
-  const youtubeAlbumArtwork = usePublishedArtwork(youtubeAlbumProfile?.cover?.hash);
   const nextYoutube = youtubePlayback ? youtubePlaybackFor(library, youtubeRow + 1) : undefined;
+  const albumPresentation = useYouTubePresentation(youtubePlayback?.albumReference);
+  const needsVideoProfile = !youtubePlayback?.albumReference || albumPresentation.profile === null;
+  const currentVideoReference = needsVideoProfile ? youtubePlayback?.typographyReference : undefined;
+  const nextVideoReference = needsVideoProfile ? nextYoutube?.typographyReference : undefined;
+  // Keep the next recording's lookup in the same hook when the queue advances.
+  const evenRow = youtubeRow % 2 === 0;
+  const evenPresentation = useYouTubePresentation(evenRow ? currentVideoReference : nextVideoReference);
+  const oddPresentation = useYouTubePresentation(evenRow ? nextVideoReference : currentVideoReference);
+  const videoPresentation = evenRow ? evenPresentation : oddPresentation;
   const demo = youtubeRoute ? undefined : trackId ? demoTracks.find((sample) => sample.id === trackId) : demoTracks[0];
   const paired = useMemo(() => Object.values(library?.files ?? {}), [library?.files]);
   const pairedTrack = paired.find((file) => file.id === trackId);
@@ -252,8 +266,9 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
     </header>
     <div ref={page} id="studio-content" tabIndex={-1}>
       {pathname === "/player" ? youtubePlayback ? <YouTubePlayer
-        key={`${library?.key}:${youtubeRow}`} playback={youtubePlayback} albumProfile={youtubeAlbumProfile}
-        albumArtwork={youtubeAlbumArtwork} getToken={getToken}
+        key={`${library?.key}:${youtubeRow}`} playback={youtubePlayback}
+        profile={albumPresentation.profile ?? videoPresentation.profile}
+        artwork={albumPresentation.artwork ?? videoPresentation.artwork} getToken={getToken}
         preferences={preferences} sourceSettingsReady={settings.ready}
         positionKey={`${library?.key}:${youtubeRow}:${youtubePlayback.id}`} positions={youtubePositions}
         lyricsEnabled={youtubeLyricsLibrary === library?.key}

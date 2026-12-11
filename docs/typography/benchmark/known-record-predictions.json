@@ -2,58 +2,39 @@
   {
     "id": "brat-standard",
     "profile": {
-      "id": "1d9b3ceac906aea45f6124a066d1242f687f3946254feb3aa5b6eb3a86a25157",
-      "edition": {
-        "key": "charli-xcx.brat.2024.standard",
-        "title": "BRAT",
-        "artist": "Charli xcx",
-        "edition": "2024 standard album (15 tracks, original green cover)",
-        "artworkHash": null,
-        "references": [
-          {
-            "provider": "apple",
-            "id": "1739079976"
-          }
-        ],
-        "evidence": "Apple Music lists the standard 15-track album at https://music.apple.com/us/album/brat/1739079974 and identifies 360 as a track from this edition at https://music.apple.com/us/song/1739079976."
-      },
-      "resolverVersion": "typography-1",
-      "modelVersion": null,
-      "catalogVersion": null,
-      "schemaVersion": 1,
-      "resolvedAt": "2026-12-11T07:28:04.292Z",
-      "status": "provisional",
+      "id": "540d5377606dda635b88377ed5c9f9cfd374d1833c4891774b3c52cc37883cf8",
       "roles": {
         "album-title": {
           "method": "neutral-fallback",
-          "originalDelivery": "catalog-unavailable",
+          "alternatives": [],
           "identification": {
-            "status": "verified",
-            "fontId": "arial.family",
             "claims": [
               {
+                "note": "Dinamo credits the green front-cover title to Arial and identifies ROM as secondary typography. Designer Brent David Freaney describes intentionally rendering the cover at low resolution before resizing it. The exact Arial variant is unconfirmed. The attribution includes no font or artwork rights.",
                 "role": "album-title",
-                "fontId": "arial.family",
-                "designer": "Brent David Freaney",
-                "source": "https://abcdinamo.com/newsletter/the-dinamo-update-our-font-for-charli-xcxs-brat",
-                "sourceType": "specialist-publication",
-                "citedOn": "2026-12-11",
-                "retrievedOn": "2026-12-11",
                 "tier": "documented",
+                "fontId": "arial.family",
+                "source": "https://abcdinamo.com/newsletter/the-dinamo-update-our-font-for-charli-xcxs-brat",
                 "status": "reviewed",
-                "customModification": true,
-                "letteringTreatment": "modified-typeface",
+                "citedOn": "2026-12-11",
+                "designer": "Brent David Freaney",
+                "reviewedOn": "2026-12-11",
+                "sourceType": "specialist-publication",
+                "retrievedOn": "2026-12-11",
+                "claimVersion": 1,
                 "evidenceSummary": "Dinamo identifies the green cover title as Arial. Designer Brent David Freaney says the artwork was designed at 150px/72dpi and resized for campaign formats; the exact Arial variant is not identified.",
-                "permissionStatus": "reference-only",
                 "retentionPolicy": "claim-metadata-only",
                 "reviewMechanism": "human-source-review",
-                "reviewedOn": "2026-12-11",
-                "claimVersion": 1,
-                "note": "Dinamo credits the green front-cover title to Arial and identifies ROM as secondary typography. Designer Brent David Freaney describes intentionally rendering the cover at low resolution before resizing it. The exact Arial variant is unconfirmed. The attribution includes no font or artwork rights."
+                "permissionStatus": "reference-only",
+                "customModification": true,
+                "letteringTreatment": "modified-typeface"
               }
-            ]
+            ],
+            "fontId": "arial.family",
+            "status": "verified",
+            "letteringTreatment": "modified-typeface"
           },
-          "alternatives": []
+          "originalDelivery": "catalog-unavailable"
         },
         "artist-name": {
           "method": "neutral-fallback",
@@ -80,16 +61,36 @@
           "alternatives": []
         }
       },
-      "direction": {
-        "material": "flat",
-        "texture": 0,
-        "tracking": 0,
-        "width": 1,
-        "slant": 0,
-        "composition": "start",
-        "motion": "restrained"
+      "status": "provisional",
+      "edition": {
+        "key": "charli-xcx.brat.2024.standard",
+        "title": "BRAT",
+        "artist": "Charli xcx",
+        "edition": "2024 standard album (15 tracks, original green cover)",
+        "evidence": "https://musicbrainz.org/release/ab55ac76-eee5-4f89-ac14-7bb9aa837bc8 identifies the original 15-track green-cover edition. Later cover variants reuse the streaming links and barcode, so the attribution is scoped to the exact release ID.",
+        "references": [
+          {
+            "id": "ab55ac76-eee5-4f89-ac14-7bb9aa837bc8",
+            "provider": "musicbrainz-release"
+          }
+        ],
+        "artworkHash": null
       },
-      "recognition": null
+      "direction": {
+        "slant": 0,
+        "width": 1,
+        "motion": "restrained",
+        "texture": 0,
+        "material": "flat",
+        "tracking": 0,
+        "composition": "start"
+      },
+      "resolvedAt": "2026-12-11T14:16:19.899Z",
+      "recognition": null,
+      "modelVersion": null,
+      "schemaVersion": 1,
+      "catalogVersion": null,
+      "resolverVersion": "typography-1"
     }
   },
   {
@@ -97,61 +98,45 @@
     "profile": null
   },
   {
+    "id": "brat-shared-spotify-reference",
+    "profile": null
+  },
+  {
     "id": "showgirl-apple-us",
     "profile": {
-      "id": "9645f968414002b62fb4e91f6460dcbcfc3f9d22c7c72ae8c6340ca7c15790c2",
-      "edition": {
-        "key": "taylor-swift.the-life-of-a-showgirl.2025.apple-us",
-        "title": "The Life of a Showgirl",
-        "artist": "Taylor Swift",
-        "edition": "2025 US Apple Music release 1833328839",
-        "artworkHash": null,
-        "references": [
-          {
-            "provider": "apple",
-            "id": "1833328840"
-          }
-        ],
-        "evidence": "Apple Music links The Fate of Ophelia (1833328840) to release 1833328839 at https://music.apple.com/us/album/the-fate-of-ophelia/1833328839?i=1833328840. The listing shows the cover with the orange title around the underwater portrait described by Wallpaper."
-      },
-      "resolverVersion": "typography-1",
-      "modelVersion": null,
-      "catalogVersion": null,
-      "schemaVersion": 1,
-      "resolvedAt": "2026-12-11T07:28:04.318Z",
-      "status": "provisional",
+      "id": "fa58aa7920d95997ae642f30283c5e18e69394aefbc156b8ca979acfb320a3b0",
       "roles": {
         "album-title": {
           "method": "neutral-fallback",
-          "originalDelivery": "catalog-unavailable",
+          "alternatives": [],
           "identification": {
-            "status": "verified",
-            "fontId": "gazzetta.family",
             "claims": [
               {
+                "note": "Wallpaper independently identifies the cover title family and describes the orange treatment at https://www.wallpaper.com/art/music/taylor-swift-life-of-a-showgirl-font-gazzetta. The claim is limited to the family and the album-title role.",
                 "role": "album-title",
+                "tier": "documented",
                 "fontId": "gazzetta.family",
+                "source": "https://www.fastcompany.com/91392024/taylor-swifts-life-of-a-showgirl-album-typeface",
+                "status": "reviewed",
+                "citedOn": "2026-12-11",
                 "foundry": "TipoType",
                 "designer": "Edwin Moreira",
-                "source": "https://www.fastcompany.com/91392024/taylor-swifts-life-of-a-showgirl-album-typeface",
+                "reviewedOn": "2026-12-11",
                 "sourceType": "designer-interview",
-                "citedOn": "2026-12-11",
                 "retrievedOn": "2026-12-11",
-                "tier": "documented",
-                "status": "reviewed",
-                "customModification": false,
-                "letteringTreatment": "typeface",
+                "claimVersion": 1,
                 "evidenceSummary": "Fast Company identifies Gazzetta as the family used on the cover title and reports confirmation from its designer, Edwin Moreira.",
-                "permissionStatus": "reference-only",
                 "retentionPolicy": "claim-metadata-only",
                 "reviewMechanism": "source-cross-check",
-                "reviewedOn": "2026-12-11",
-                "claimVersion": 1,
-                "note": "Wallpaper independently identifies the cover title family and describes the orange treatment at https://www.wallpaper.com/art/music/taylor-swift-life-of-a-showgirl-font-gazzetta. The claim is limited to the family and the album-title role."
+                "permissionStatus": "reference-only",
+                "customModification": false,
+                "letteringTreatment": "typeface"
               }
-            ]
+            ],
+            "fontId": "gazzetta.family",
+            "status": "verified"
           },
-          "alternatives": []
+          "originalDelivery": "catalog-unavailable"
         },
         "artist-name": {
           "method": "neutral-fallback",
@@ -178,16 +163,40 @@
           "alternatives": []
         }
       },
-      "direction": {
-        "material": "flat",
-        "texture": 0,
-        "tracking": 0,
-        "width": 1,
-        "slant": 0,
-        "composition": "start",
-        "motion": "restrained"
+      "status": "provisional",
+      "edition": {
+        "key": "taylor-swift.the-life-of-a-showgirl.2025.apple-us",
+        "title": "The Life of a Showgirl",
+        "artist": "Taylor Swift",
+        "edition": "2025 US Apple Music release 1833328839",
+        "evidence": "Apple Music links The Fate of Ophelia (1833328840) to release 1833328839 at https://music.apple.com/us/album/the-fate-of-ophelia/1833328839?i=1833328840. The listing shows the cover with the orange title around the underwater portrait described by Wallpaper.",
+        "references": [
+          {
+            "id": "1833328839",
+            "provider": "apple"
+          },
+          {
+            "id": "1833328840",
+            "provider": "apple"
+          }
+        ],
+        "artworkHash": null
       },
-      "recognition": null
+      "direction": {
+        "slant": 0,
+        "width": 1,
+        "motion": "restrained",
+        "texture": 0,
+        "material": "flat",
+        "tracking": 0,
+        "composition": "start"
+      },
+      "resolvedAt": "2026-12-11T14:16:19.973Z",
+      "recognition": null,
+      "modelVersion": null,
+      "schemaVersion": 1,
+      "catalogVersion": null,
+      "resolverVersion": "typography-1"
     }
   }
 ]

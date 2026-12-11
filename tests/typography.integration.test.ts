@@ -235,28 +235,40 @@ it("resolves corroborating references only when all agree on the active edition"
   expect(await request("profile?provider=spotify&id=s123&provider=barcode&id=4006381333932")).toHaveProperty("status", 400);
 });
 
-it("keeps the standard BRAT attribution scoped to its documented Apple Music edition", async () => {
+it("scopes the original BRAT lettering to its cover edition and retires shared Apple aliases", async () => {
   const standardKey = "charli-xcx.brat.2024.standard";
   const expandedKey = "charli-xcx.brat.2024.expanded";
+  const standardManifest = "typography/knowledge/charli-xcx-brat-2024.json";
+  const originalCover = "ab55ac76-eee5-4f89-ac14-7bb9aa837bc8";
+  const folder = await mkdtemp(join(tmpdir(), "chromo-legacy-brat-"));
   try {
-    await importRelease(db, "typography/knowledge/charli-xcx-brat-2024.json");
+    const previous = JSON.parse(await readFile(standardManifest, "utf8"));
+    previous.release.references = [{ provider: "apple", id: "1739079974" }, { provider: "apple", id: "1739079976" }];
+    const previousManifest = join(folder, "brat.json");
+    await writeFile(previousManifest, JSON.stringify(previous));
+    await importRelease(db, previousManifest);
+    expect(profileBody.parse(await (await request("profile?provider=apple&id=1739079974")).json()).profile.edition.key).toBe(standardKey);
+
+    await importRelease(db, standardManifest);
     await importRelease(db, "typography/knowledge/charli-xcx-brat-2024-expanded.json");
-    const standard = profileBody.parse(await (await request("profile?provider=apple&id=1739079976")).json()).profile;
+    const standard = profileBody.parse(await (await request(`profile?provider=musicbrainz-release&id=${originalCover}`)).json()).profile;
     expect(standard.edition.key).toBe(standardKey);
     expect(standard.roles["album-title"]?.identification).toMatchObject({ status: "verified", fontId: "arial.family" });
-    const standardAlbum = await request("profile?provider=apple&id=1739079974");
-    expect(profileBody.parse(await standardAlbum.json()).profile).toEqual(standard);
+    for (const reference of ["provider=apple&id=1739079974", "provider=apple&id=1739079976",
+      "provider=spotify&id=2lIZef4lzdvZkiiCzvPKj7", "provider=barcode&id=075679666130",
+      "provider=musicbrainz-release&id=9551f126-abe9-4cbb-a12e-7e5980015af4"]) {
+      expect(await (await request(`profile?${reference}`)).json()).toEqual({ profile: null });
+    }
 
     const expanded = profileBody.parse(await (await request("profile?provider=apple&id=1750468119")).json()).profile;
     expect(expanded.edition.key).toBe(expandedKey);
     expect(expanded.roles["album-title"]).toMatchObject({ method: "neutral-fallback" });
     expect(expanded.roles["album-title"]?.identification).toBeUndefined();
 
-    const conflicting = await request("profile?provider=apple&id=1739079976&provider=apple&id=1750468119");
+    const conflicting = await request(`profile?provider=musicbrainz-release&id=${originalCover}&provider=apple&id=1750468119`);
     expect(await conflicting.json()).toEqual({ profile: null });
-    const conflictingAlbums = await request("profile?provider=apple&id=1739079974&provider=apple&id=1750468113");
-    expect(await conflictingAlbums.json()).toEqual({ profile: null });
   } finally {
+    await rm(folder, { recursive: true, force: true });
     await db.delete(typographyEditions).where(inArray(typographyEditions.key, [standardKey, expandedKey]));
   }
 });

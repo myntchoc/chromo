@@ -227,12 +227,14 @@ test("timed lyrics glide upward without overshoot and settle immediately on seek
 
   const samples = await strip.evaluate((element) => new Promise<number[]>((resolve) => {
     const values: number[] = [];
-    const started = performance.now();
-    function frame() {
+    const deadline = performance.now() + 6_000;
+    let cueStarted: number | undefined;
+    function frame(now: number) {
       if (element.querySelector(".lyric-active")?.textContent?.includes("Blue drifts")) {
+        cueStarted ??= now;
         values.push(element.getBoundingClientRect().top);
       }
-      if (performance.now() - started < 1800) requestAnimationFrame(frame);
+      if (now < deadline && (cueStarted === undefined || now - cueStarted < 900)) requestAnimationFrame(frame);
       else resolve(values);
     }
     requestAnimationFrame(frame);

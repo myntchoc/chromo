@@ -770,3 +770,9 @@ Rejected edition inspections now read active reference mappings directly
 when explaining the outcome. That diagnostic read does not resolve
 individual profiles or enqueue recognition. The local BRAT conflict and
 unmapped-reference inspections still returned their expected results.
+
+A fresh isolated edition-inspection rehearsal combined the OCR-eligible
+*Frame* cover with the BRAT track reference. The CLI reported both mapped
+editions and returned no combined profile. Direct database counts showed
+zero jobs and zero snapshots. The single-reference *Frame* control then
+returned pending recognition and created one job and one snapshot.

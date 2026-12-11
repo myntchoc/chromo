@@ -255,14 +255,23 @@ def run(manifest, artwork_root, registry_root, output, stage=False, include=(), 
             if not matches_lock(read_local(artwork_root, artwork["file"], MAX_ARTWORK_BYTES), artwork):
                 raise ValueError(f"Local corpus artwork differs from its lock: {artwork['file']}")
     reports = []
+    model = None
     for case in cases:
         start = time.monotonic()
         result = analyze(case["artwork"], artwork_root, registry_root, case["title"], case["artist"], case["languages"], roles)
+        if result["catalogVersion"] != registry["version"]:
+            raise ValueError(f"Catalog version changed during evaluation: {case['id']}")
+        if model is None:
+            model = result["model"]
+        elif result["model"] != model:
+            raise ValueError(f"Recognition model changed during evaluation: {case['id']}")
+        if result["artworkHash"] != case["artwork"]["sha256"]:
+            raise ValueError(f"Recognition returned a different artwork hash: {case['id']}")
         if any(region["role"] not in roles for region in result["regions"]):
             raise ValueError(f"Recognition returned a role outside the requested scope: {case['id']}")
         reports.append(dict(case, regions=result["regions"], durationMs=round((time.monotonic() - start) * 1000)))
         print(case["id"], len(result["regions"]), flush=True)
-    report = {"model": result["model"], "catalogVersion": result["catalogVersion"], "manifestSha256": digest(canonical(document)),
+    report = {"model": model, "catalogVersion": registry["version"], "manifestSha256": digest(canonical(document)),
               "roles": roles,
               "splits": {split: summarize_scope([case for case in reports if case["split"] == split], roles) for split in SPLITS},
               "pooledDescriptive": summarize_scope(reports, roles), "cases": reports}

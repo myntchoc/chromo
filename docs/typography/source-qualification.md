@@ -2,8 +2,9 @@
 
 The December 11, 2026 audit expanded the locked real-cover corpus from 45
 to 100 distinct images in two development batches. The additions include
-53 Sain covers and two Allison Crowe covers. The corpus meets the revised
-100-cover target, reduced from the original 500. The additions supply one independently documented
+53 Sain covers and two Allison Crowe covers. This is the locked regression
+set. The planned 500-cover benchmark remains contingent on independently
+labeled, rights-qualified artwork. The additions supply one independently documented
 outside-index album-title face and zero exact indexed visual labels.
 The 16 legacy held-out covers still have zero independent typeface labels.
 
@@ -136,6 +137,24 @@ release family. These six records remain outside the admitted cohort.
 The [held-out documentary labels](benchmark/held-out-documentary-labels.json)
 record the exact edition references and provenance for these lookup cases.
 They do not contribute images to the real-cover cohort.
+
+### Additional typography evidence reviewed
+
+| Release or source | Evidence and limit |
+| --- | --- |
+| YMO, *Technodelic*, 1981 Japanese ALFA LP ALR-28030 | Primary Foundry publishes an OFL digital face based on Yukimasa Okumura's existing cover lettering. The historical sleeve predates the digital face. The exact MusicBrainz release had no archive art entries when checked. A digital font license supplies no permission to analyze the historical cover and the face cannot serve as the original attribution. |
+| Frànçois & The Atlas Mountains, *Solide Mirage*, 2017 standard release | Jérémy Landes documents the commissioned type family. The physical sleeve photographed in Tatiana Defraine's art-school portfolio shows abstract artwork. Published sources describe type use in the album leaflet. The evidence does not establish the exact face or variant of a front-cover title for the digital release. |
+| Various Artists, *After Russia*, 2023, Apple Music 1661771305 | The foundry describes Loos modified by Tuman alongside Nib and Nieuk in the cover and website. That collective credit leaves the front-cover roles and variants unresolved. No artwork processing grant was located. |
+| Behind the Covers Album Cover Design Index | The publisher counts 504 cover stories as of December 10, 2026 and offers a machine-readable aggregate of designer, photographer and decade counts. The aggregate has no role-specific source-font labels or image grants. The site describes its image use as editorial. |
+
+[Primary Foundry](https://primary-foundry.com/typefaces/technodelic/) ·
+[Original ALFA LP](https://musicbrainz.org/release/4be34c39-f561-45b8-9110-25a8a1788944) ·
+[Landes interview](https://www.maison-tangible.fr/archives/2017/4/13/interview-timbree-13-jeremy-landes-nones) ·
+[Defraine portfolio](https://www.ebabx.fr/sites/default/files/fichiers/page/2019-01/Plaquette_EBABX_18_19_FR_web.pdf#page=9) ·
+[Solide Mirage leaflet typography](https://www.itsnicethat.com/articles/velvetyne-type-foundry-graphic-design-060317) ·
+[After Russia foundry credit](https://type.today/en/journal/afterrussia) ·
+[After Russia edition](https://music.apple.com/us/album/after-russia/1661771305) ·
+[Album Cover Design Index](https://www.behindthecovers.com/research/album-cover-design-index)
 
 This run used existing source records. The 100-cover aggregate is a
 convenience cohort with substantial Sain concentration. The remaining

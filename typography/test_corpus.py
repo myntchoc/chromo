@@ -197,11 +197,11 @@ class CorpusTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, patch.dict("os.environ", {"TYPOGRAPHY_TESSDATA_DIR": "/pinned"}):
             root = Path(temporary)
             (root / "one.png").write_bytes(b"good")
-            (root / "registry.json").write_text('{"fonts": {}}')
+            (root / "registry.json").write_text('{"version": "catalog", "fonts": {}}')
             manifest, output = root / "corpus.json", root / "result.json"
             manifest.write_text(json.dumps({"version": 1, "cases": [case]}))
             with patch("evaluate_corpus.analyze") as analyze:
-                analyze.return_value = {"model": "fixture", "catalogVersion": "catalog", "regions": [
+                analyze.return_value = {"model": "fixture", "catalogVersion": "catalog", "artworkHash": digest(b"good"), "regions": [
                     region("Fixture Artist", role="artist-name", candidates=[{"fontId": "archivo.regular"}]),
                 ]}
                 report = run(manifest, root, root, output, roles=("artist-name",))
@@ -213,6 +213,26 @@ class CorpusTest(unittest.TestCase):
                 analyze.return_value["regions"].append(region("Leaked title"))
                 with self.assertRaisesRegex(ValueError, "outside the requested scope"):
                     run(manifest, root, root, output, roles=("artist-name",))
+
+    def test_evaluation_cannot_publish_mixed_recognition_results(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict("os.environ", {"TYPOGRAPHY_TESSDATA_DIR": "/pinned"}):
+            root = Path(temporary)
+            cases, results = [], []
+            for name in ("one", "two"):
+                payload = name.encode()
+                case = cover(name)
+                case["artwork"].update(bytes=len(payload), sha256=digest(payload))
+                (root / case["artwork"]["file"]).write_bytes(payload)
+                cases.append(case)
+                results.append({"model": "fixed", "catalogVersion": "catalog", "artworkHash": digest(payload), "regions": []})
+            manifest, output = root / "corpus.json", root / "result.json"
+            manifest.write_text(json.dumps({"version": 1, "cases": cases}))
+            (root / "registry.json").write_text('{"version": "catalog", "fonts": {}}')
+            for field, error in (("model", "Recognition model"), ("catalogVersion", "Catalog version"), ("artworkHash", "artwork hash")):
+                with self.subTest(field=field), patch("evaluate_corpus.analyze", side_effect=[results[0], {**results[1], field: "other"}]):
+                    with self.assertRaisesRegex(ValueError, f"{error}.*two"):
+                        run(manifest, root, root, output)
+                    self.assertFalse(output.exists())
 
     def test_local_evaluation_checks_the_declared_byte_count_before_ocr(self):
         case = cover("one")

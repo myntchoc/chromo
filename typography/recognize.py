@@ -718,8 +718,11 @@ def index_catalog(root, registry):
     rasterizer = specimen_rasterizer()
     identity = [1, DESCRIPTOR_VERSION, registry["version"], rasterizer]
     artifact = root / "private" / (digest(canonical(identity)) + ".index.json")
-    if artifact.is_file():
+    try:
         compiled = json.loads(artifact.read_bytes())
+    except FileNotFoundError:
+        pass
+    else:
         if compiled["identity"] != identity:
             raise ValueError("Compiled catalog index does not match the recognition model")
         return compiled["fonts"]
@@ -731,16 +734,18 @@ def index_catalog(root, registry):
             continue
         key = digest(canonical([DESCRIPTOR_VERSION, rasterizer, font["sourceHash"], analysis["specimen"], analysis["text"]]))
         cache = root / "private" / (key + ".features.json")
-        if not cache.exists():
+        try:
+            vector = json.loads(cache.read_bytes())
+        except FileNotFoundError:
             with Image.open(root / "private" / analysis["specimen"]) as sample:
-                vector = {"general": stats(sample)}
+                vector = {"general": list(stats(sample))}
             text = analysis["text"].upper()
             if covers(font, text):
                 data = read_local(root / "private", analysis["file"], 20 * 1024 * 1024)
                 if digest(data) != font["sourceHash"]:
                     raise ValueError("Indexed source no longer matches the approved font")
                 try:
-                    vector["uppercase"] = stats(specimen_mask(data, text))
+                    vector["uppercase"] = list(stats(specimen_mask(data, text)))
                     if covers(font, "ABCDEFGHIJKLMNOPQRSTUVWXYZ "):
                         height = specimen_mask(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZ").height
                         face = specimen_face(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZ ")
@@ -749,7 +754,7 @@ def index_catalog(root, registry):
                     # A usable general specimen can still be indexed.
                     pass
             write_atomic(cache, canonical(vector))
-        indexed[identifier] = json.loads(cache.read_bytes())
+        indexed[identifier] = vector
     write_atomic(artifact, canonical({"identity": identity, "fonts": indexed}))
     return indexed
 

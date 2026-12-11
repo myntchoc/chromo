@@ -9,10 +9,32 @@ from PIL import Image, ImageDraw
 
 from catalog import digest
 from lettering import normalize
-from recognize import DetectedLine, approved_artwork, compatible_fonts, detect_lines, ocr_line, parse_ocr_lines, role_of, select_match, shortlist_candidates, specimen_text, split_shared_credit, title_fragments
+from recognize import DetectedLine, approved_artwork, compatible_fonts, detect_lines, index_catalog, ocr_line, parse_ocr_lines, role_of, select_match, shortlist_candidates, specimen_text, split_shared_credit, title_fragments
 
 
 class RecognitionTest(unittest.TestCase):
+    def test_cold_index_uses_new_descriptors_before_cache_is_visible(self):
+        font = {"analysis": {"specimen": "sample.png", "text": "ABC"}, "license": {"analysis": True},
+                "sourceHash": "a" * 64, "coverage": []}
+        registry = {"version": "catalog", "fonts": {"example": font}}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            private = root / "private"
+            private.mkdir()
+            Image.new("L", (24, 24), 255).save(private / "sample.png")
+            read_bytes = Path.read_bytes
+
+            def cache_still_missing(path):
+                if path.name.endswith(".features.json"):
+                    raise FileNotFoundError(path)
+                return read_bytes(path)
+
+            with patch.object(Path, "read_bytes", cache_still_missing):
+                cold = index_catalog(root, registry)
+            self.assertEqual(index_catalog(root, registry), cold)
+            self.assertEqual(len(list(private.glob("*.features.json"))), 1)
+            self.assertIn("general", cold["example"])
+
     def test_ranking_disables_non_ascii_specimens_without_raqm(self):
         font = {"scripts": ["Latn"], "coverage": [[65, 255]]}
         vector = {"general": [0.2]}

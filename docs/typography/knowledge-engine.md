@@ -648,3 +648,17 @@ with `--edition-inspection`.
 ```sh
 npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db inspect apple 1739079976 apple 1750468119 > /tmp/brat-edition-conflict.json
 ```
+
+## Native PostgreSQL withdrawal rehearsal
+
+An isolated PostgreSQL 17.12 instance applied the checked-in migrations.
+Two independent connections exercised the current repository and edition
+import against a synthetic granted cover. A third connection verified the
+blocked statements with `pg_blocking_pids`.
+
+When withdrawal locked the edition first, the profile save waited and then
+rejected its stale OCR result. When the profile save locked it first, the
+edition import waited and then deleted the derived snapshot and cleared the
+OCR job result. Both sequences ended with zero derived snapshots. This
+rehearsal used a local Unix socket. Managed Neon and edge behavior still
+need hosted verification.

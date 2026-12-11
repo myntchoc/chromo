@@ -87,20 +87,20 @@ function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Cat
   const asset = lettering.find((item) => item.role === role && (
     (role === "album-title" && item.text === release.title) || (role === "artist-name" && item.text === release.artist)
   ));
+  const text = (role === "album-title" ? release.title : role === "artist-name" ? release.artist : undefined)?.normalize("NFC");
   const regions = recognition?.regions.filter((region) => region.role === role) ?? [];
   const candidateIds = [...new Set(regions.flatMap(({ candidates }) => candidates.map(({ fontId }) => fontId)))];
   const alternatives = candidateIds.flatMap((id) => {
     const font = authorizedFont(catalog, id);
-    return font ? [catalogFont.parse(font)] : [];
+    return font && (!text || fontCovers(font, text)) ? [catalogFont.parse(font)] : [];
   }).slice(0, 12);
-  const text = role === "album-title" ? release.title : role === "artist-name" ? release.artist : undefined;
   let originalDelivery: RoleProfile["originalDelivery"];
   if (original) {
     if (!catalogVersion) originalDelivery = "catalog-unavailable";
     else if (!originalEntry) originalDelivery = "not-in-catalog";
     else if (!originalEntry.renderHash || !originalEntry.noticeHash) originalDelivery = "no-delivery-asset";
     else if (!verified) originalDelivery = "invalid-asset-metadata";
-    else if (text && !fontCovers(verified, text.normalize("NFC"))) originalDelivery = "missing-glyphs";
+    else if (text && !fontCovers(verified, text)) originalDelivery = "missing-glyphs";
     else originalDelivery = "available";
   }
   const evidence = { identification, alternatives, originalDelivery };
@@ -110,21 +110,21 @@ function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Cat
   if (asset) return { method: "authorized-lettering", lettering: asset, ...evidence };
   const reviewedOriginal = identification?.status === "verified" && hasReviewedOriginalTypeface(claims, role)
     ? identification.fontId : undefined;
-  const sibling = reviewedOriginal && text && sameFamilyVariant(catalog, reviewedOriginal, text.normalize("NFC"));
+  const sibling = reviewedOriginal && text && sameFamilyVariant(catalog, reviewedOriginal, text);
   if (sibling) return { method: "same-family-variant", ...sibling, ...evidence };
   const substitute = reviewedOriginal
     ? release.reviewedSubstitutes?.find((record) =>
       record.role === role && record.originalFontId === reviewedOriginal)
     : undefined;
   const substituteFont = substitute && authorizedFont(catalog, substitute.substituteFontId);
-  if (substituteFont && text && fontCovers(substituteFont, text.normalize("NFC"))) {
+  if (substituteFont && text && fontCovers(substituteFont, text)) {
     return { method: "knowledge-based-substitute", font: substituteFont, substitute, ...evidence };
   }
   const matches = new Set(regions.flatMap((region) => region.match ? [region.match] : []));
   const match = matches.size === 1 ? regions.find((region) => region.match)?.match : undefined;
   const font = match ? authorizedFont(catalog, match) : undefined;
   const axes = match ? regions.flatMap((region) => region.candidates).find((candidate) => candidate.fontId === match)?.axes : undefined;
-  if (font) return { method: "visual-match", font, axes, ...evidence };
+  if (font && (!text || fontCovers(font, text))) return { method: "visual-match", font, axes, ...evidence };
   const procedural = release.direction && ["album-title", "artist-name", "track-title"].includes(role);
   return { method: procedural ? "procedural" : "neutral-fallback",
     font: procedural && role !== "artist-name" ? inspired : undefined, ...evidence };

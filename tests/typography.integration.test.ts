@@ -1080,6 +1080,16 @@ it("merges scoped results and supersedes a cached inference without losing its e
       .map(({ roleScope }) => roleScope)).toEqual([["album-title"], ["artist-name"]]);
     const [licensed] = await db.select().from(typographyCatalog).where(eq(typographyCatalog.key, "open.regular"));
     if (!licensed) throw new Error("The fixture catalog must include an authorized face");
+    await db.update(typographyCatalog).set({ entry: { ...licensed.entry, coverage: [[65, 90]] } })
+      .where(eq(typographyCatalog.key, licensed.key));
+    try {
+      const uncovered = profileBody.parse(await (await request(profilePath)).json()).profile;
+      expect(uncovered.roles["album-title"]).toMatchObject({ method: "neutral-fallback" });
+      expect(uncovered.roles["album-title"]?.font).toBeUndefined();
+      expect(uncovered.roles["album-title"]?.alternatives).toEqual([]);
+    } finally {
+      await db.update(typographyCatalog).set({ entry: licensed.entry }).where(eq(typographyCatalog.key, licensed.key));
+    }
     const reviewedFontId = "fixture-reviewed-title.regular";
     await db.insert(typographyCatalog).values({ ...licensed, key: reviewedFontId,
       entry: { ...licensed.entry, family: "Reviewed Fixture" } });

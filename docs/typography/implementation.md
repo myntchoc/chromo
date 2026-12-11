@@ -1073,3 +1073,8 @@ later label branding cannot establish the evaluated cover title's typeface.
 The [open font delivery audit](knowledge-engine.md#open-font-delivery-candidate)
 records why the album campaign's Solide Mirage typeface does not yet
 qualify for the exact front-cover rendering rehearsal.
+
+The resolver now tests an inferred font and its alternatives against the
+normalized album or artist text before offering them for rendering. The
+integration regression verifies that a match whose available face lacks
+required glyphs falls back while the saved OCR result remains available.

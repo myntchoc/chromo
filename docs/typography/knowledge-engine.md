@@ -839,3 +839,8 @@ the role, edition, and font files can be verified together.
 
 - [Designer interview](https://www.maison-tangible.fr/archives/2017/4/13/interview-timbree-13-jeremy-landes-nones)
 - [Label release announcement](https://grants.dominomusic.com/news/us/solide-mirage-the-new-album-out-march-3rd)
+
+The resolver now tests an inferred font and its alternatives against the
+normalized album or artist text before offering them for rendering. The
+integration regression verifies that a match whose available face lacks
+required glyphs falls back while the saved OCR result remains available.

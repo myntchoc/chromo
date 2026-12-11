@@ -145,6 +145,7 @@ They do not contribute images to the real-cover cohort.
 | YMO, *Technodelic*, 1981 Japanese ALFA LP ALR-28030 | Primary Foundry publishes an OFL digital face based on Yukimasa Okumura's existing cover lettering. The historical sleeve predates the digital face. The exact MusicBrainz release had no archive art entries when checked. A digital font license supplies no permission to analyze the historical cover and the face cannot serve as the original attribution. |
 | Frànçois & The Atlas Mountains, *Solide Mirage*, 2017 standard release | Jérémy Landes documents the commissioned type family. The physical sleeve photographed in Tatiana Defraine's art-school portfolio shows abstract artwork. Published sources describe type use in the album leaflet. The evidence does not establish the exact face or variant of a front-cover title for the digital release. |
 | Various Artists, *After Russia*, 2023, Apple Music 1661771305 | The foundry describes Loos modified by Tuman alongside Nib and Nieuk in the cover and website. That collective credit leaves the front-cover roles and variants unresolved. No artwork processing grant was located. |
+| YACHT, *New Release*, 2024, Apple Music 1757663183 | The band describes a hand-drawn red album title over yellow lettering set in ITC Machine. Tile Spacer Mono is credited to the song titles. The front therefore has two distinct title treatments. The artist's release page identifies the artwork as all rights reserved. The case stays outside the visual corpus. |
 | Behind the Covers Album Cover Design Index | The publisher counts 504 cover stories as of December 10, 2026 and offers a machine-readable aggregate of designer, photographer and decade counts. The aggregate has no role-specific source-font labels or image grants. The site describes its image use as editorial. |
 
 [Primary Foundry](https://primary-foundry.com/typefaces/technodelic/) ·
@@ -154,6 +155,9 @@ They do not contribute images to the real-cover cohort.
 [Solide Mirage leaflet typography](https://www.itsnicethat.com/articles/velvetyne-type-foundry-graphic-design-060317) ·
 [After Russia foundry credit](https://type.today/en/journal/afterrussia) ·
 [After Russia edition](https://music.apple.com/us/album/after-russia/1661771305) ·
+[YACHT's artwork and type credits](https://yacht.substack.com/p/announcing-new-release) ·
+[YACHT's release rights](https://yacht.bandcamp.com/album/new-release) ·
+[YACHT's digital edition](https://music.apple.com/us/album/new-release/1757663183) ·
 [Album Cover Design Index](https://www.behindthecovers.com/research/album-cover-design-index)
 
 ### Typeface evidence embedded in original production files

@@ -901,7 +901,7 @@ it("reactivates stale role work when reviewed knowledge is withdrawn", async () 
   }
 });
 
-it("passes the queued role scope through the isolated recognition worker", async () => {
+it("passes the queued role scope and discards OCR after an in-flight grant withdrawal", async () => {
   const key = "role-scope.worker-artist";
   const root = await mkdtemp(join(tmpdir(), "chromo-role-worker-"));
   const artworkRoot = join(root, "artwork");
@@ -910,6 +910,9 @@ it("passes the queued role scope through the isolated recognition worker", async
   const artworkHash = createHash("sha256").update(bytes).digest("hex");
   const worker = join(root, "fake-python");
   const previousPython = process.env.TYPOGRAPHY_PYTHON;
+  const started = join(root, "worker-started");
+  const releaseWorker = join(root, "release-worker");
+  let consuming: Promise<void> | undefined;
   try {
     await mkdir(artworkRoot);
     await mkdir(catalogRoot);
@@ -946,7 +949,32 @@ process.stdout.write(JSON.stringify({ model: "${typographyModelVersion}", catalo
     expect(job).toMatchObject({ status: "completed", roleScope: ["artist-name"], attempts: 1,
       result: { model: typographyModelVersion, catalogVersion: catalog, artworkHash, regions: [] },
     });
+
+    await writeFile(worker, `#!/usr/bin/env node
+const { existsSync, writeFileSync } = require("node:fs");
+writeFileSync(${JSON.stringify(started)}, "");
+const latch = setInterval(() => {
+  if (!existsSync(${JSON.stringify(releaseWorker)})) return;
+  clearInterval(latch);
+  process.stdout.write(${JSON.stringify(JSON.stringify({
+    model: typographyModelVersion, catalogVersion: catalog, artworkHash, regions: [],
+  }))});
+}, 15);
+`, { mode: 0o755 });
+    await db.update(typographyJobs).set({ status: "pending", availableAt: new Date(0), result: null })
+      .where(eq(typographyJobs.editionKey, key));
+    consuming = consumeTypography(db, catalogRoot, catalog, artworkRoot, 1);
+    await vi.waitFor(() => readFile(started), { timeout: 3_000 });
+    await db.update(typographyEditions).set({ artworkGrant: null }).where(eq(typographyEditions.key, key));
+    await writeFile(releaseWorker, "");
+    await consuming;
+    const [revoked] = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
+    expect(revoked).toMatchObject({ status: "restricted", result: null, lease: null });
   } finally {
+    if (consuming) {
+      await writeFile(releaseWorker, "");
+      await consuming;
+    }
     if (previousPython === undefined) delete process.env.TYPOGRAPHY_PYTHON;
     else process.env.TYPOGRAPHY_PYTHON = previousPython;
     await db.delete(typographyEditions).where(eq(typographyEditions.key, key));

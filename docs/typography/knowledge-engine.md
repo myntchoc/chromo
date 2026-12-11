@@ -507,7 +507,7 @@ accuracy. The Python suite passed 52 tests and 33 subtests.
 | E. Conflicting claims | Profile integration verifies abstention for conflicting variants and preserves the evidence. | Inspect a real conflicting case in the player. |
 | F. Custom lettering | The resolver checks edition, role, and intended text. Chromium and WebKit render a fixture wordmark for its album while the track title and timed lyrics stay text. | Rehearse with a real rights-cleared wordmark and hosted asset delivery. |
 | G. Provider outage | Chromium and WebKit retain typography through a fixture 503 and keep timed local playback running. | Exercise palette and mascot alongside a live provider outage or hosted fault injection. |
-| H. License withdrawal | Integration verifies profile invalidation and asset denial. Cached assets require revalidation, and a conditional fetch returns 404 when the catalog grant is withdrawn. | Verify hosted cache behavior. |
+| H. License withdrawal | Integration verifies profile invalidation and asset denial. Cached assets require revalidation, and a conditional fetch returns 404 when the catalog grant is withdrawn. The worker also discards results if the artwork grant is lost during OCR. | Verify hosted cache behavior. |
 | I. Community correction | API and database tests cover personal overrides, pending reports, acceptance, rejection, withdrawal and restoration. | Rehearse the hosted operator workflow. |
 | J. Cached inferred match | Profile integration verifies a reviewed title replaces a cached inference while the original snapshot and completed OCR job remain stored. | Verify the full journey on a real, rights-cleared edition. |
 
@@ -552,3 +552,9 @@ font match threshold, so both roles retained their fallback rendering. Running
 the worker again completed no jobs, and the profile response stayed identical.
 This rehearses the real local import, job, OCR, and profile path. It does
 not exercise hosted delivery or a live discovery outage.
+
+The worker rechecks the artwork grant in the same statement that would save
+a completed result. If the grant or edition is gone, the lease closes as
+restricted and the result stays empty. A regression pauses the recognizer,
+withdraws the grant, and releases the recognizer. The old worker saved the
+result. The corrected worker leaves no derived data after the withdrawal.

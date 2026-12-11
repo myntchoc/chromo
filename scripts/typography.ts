@@ -412,9 +412,20 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
       if (result.artworkHash !== job.artworkHash || result.catalogVersion !== job.catalogVersion || result.model !== modelVersion) {
         throw new Error("Analysis returned a different input version");
       }
-      const completed = await db.update(typographyJobs).set({ status: "completed", result, lease: null, updatedAt: new Date() })
-        .where(lease).returning({ id: typographyJobs.id });
-      if (completed.length) log({ event: "typography_analysis_completed", job: job.id,
+      const canRetain = sql`exists (
+        select 1 from typography_editions e
+        where e.key = ${job.editionKey} and e.active and e.release->>'artworkHash' = ${job.artworkHash}
+          and e.artwork_grant->>'sha256' = ${job.artworkHash}
+          and e.artwork_grant->>'source' in ('owned', 'licensed')
+          and e.artwork_grant->'analyze' = 'true'::jsonb
+          and e.artwork_grant->'retainDerived' = 'true'::jsonb
+      )`;
+      const [updated] = await db.update(typographyJobs).set({
+        status: sql`case when ${canRetain} then 'completed' else 'restricted' end`,
+        result: sql`case when ${canRetain} then ${JSON.stringify(result)}::jsonb else null end`,
+        lease: null, updatedAt: new Date(),
+      }).where(lease).returning({ status: typographyJobs.status });
+      if (updated?.status === "completed") log({ event: "typography_analysis_completed", job: job.id,
         regions: result.regions.length, rejected: result.regions.filter((region) => !region.match).length,
         durationMs: Math.round(performance.now() - start) });
     } catch {

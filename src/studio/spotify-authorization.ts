@@ -4,14 +4,15 @@ import { type PlaylistImportResult, type SpotifyGrant, playlistImportRequest, pl
 const storageKey = "chromo-spotify-import";
 const transactionSchema = z.strictObject({
   playlistId: z.string().regex(/^[A-Za-z0-9]{22}$/),
+  resource: spotifyAuthorizationRequest.shape.resource,
   sessionId: z.string().min(1).max(180),
   state: spotifyAuthorizationRequest.shape.state,
   verifier: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   issuedAt: z.number().int().nonnegative(),
   refresh: playlistImportResult.optional(),
-}).refine(({ playlistId, refresh }) => {
+}).refine(({ playlistId, resource, refresh }) => {
   const origin = refresh?.playlist.origin;
-  return !refresh || (origin?.provider === "spotify" && origin.id === playlistId);
+  return !refresh || (origin?.provider === "spotify" && origin.id === playlistId && origin.resource === resource);
 });
 type Transaction = z.infer<typeof transactionSchema>;
 const transactionAgeMs = 10 * 60 * 1000;
@@ -19,11 +20,11 @@ const transactionAgeMs = 10 * 60 * 1000;
 const base64Url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
 const randomToken = () => base64Url(crypto.getRandomValues(new Uint8Array(32)));
 
-export async function prepareSpotifyImport(playlistId: string, sessionId: string, refresh?: PlaylistImportResult) {
+export async function prepareSpotifyImport(playlistId: string, sessionId: string, refresh?: PlaylistImportResult, resource?: "album") {
   const verifier = randomToken();
   const state = randomToken();
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-  return { transaction: { playlistId, sessionId, state, verifier, issuedAt: Date.now(), refresh }, challenge: base64Url(new Uint8Array(digest)) };
+  return { transaction: { playlistId, resource, sessionId, state, verifier, issuedAt: Date.now(), refresh }, challenge: base64Url(new Uint8Array(digest)) };
 }
 
 export function rememberSpotifyImport(transaction: Transaction, storage: Pick<Storage, "setItem">) {
@@ -78,7 +79,7 @@ export function consumeSpotifyImport(
   const transaction = matchingTransaction(raw, callback, sessionId, now);
   if (callback.has("error")) throw new Error("Spotify authorization was declined or interrupted.");
   const payload = playlistImportRequest.safeParse({
-    url: playlistOriginUrl({ provider: "spotify", id: transaction.playlistId }),
+    url: playlistOriginUrl({ provider: "spotify", id: transaction.playlistId, resource: transaction.resource }),
     spotifyGrant: { code: callback.get("code"), verifier: transaction.verifier },
   });
   if (!payload.success || !payload.data.spotifyGrant || callback.getAll("code").length !== 1) {

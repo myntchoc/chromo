@@ -930,6 +930,30 @@ describe("opt-in Spotify authorization on the playlist API", () => {
     expect(destination.searchParams.get("redirect_uri")).toBe(`${spotifyOrigin}/import/spotify`);
   });
 
+  it("routes an authorized Spotify album import to its catalog edition", async () => {
+    const albumId = "2lIZef4lzdvZkiiCzvPKj7";
+    const albumUrl = `https://open.spotify.com/album/${albumId}`;
+    const playlistFetch = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ access_token: accessToken, token_type: "Bearer" }))
+      .mockResolvedValueOnce(Response.json({
+        id: albumId, name: "BRAT",
+        tracks: { offset: 0, next: null, items: [{ type: "track", id: "recording", name: "360" }] },
+      }));
+    const dependencies = { ...services, playlistFetch };
+    const continuation = { provider: "spotify", cursor: "a".repeat(43) };
+    const rejected = await handleApi(spotifyRequest(importPath, { url: albumUrl, continuation }), configured, dependencies);
+    expect(rejected.status).toBe(400);
+    expect(playlistFetch).not.toHaveBeenCalled();
+
+    const response = await handleApi(spotifyRequest(importPath, { url: albumUrl, spotifyGrant }), configured, dependencies);
+    expect(response.status).toBe(200);
+    expect(String(playlistFetch.mock.calls[1]?.[0])).toBe(`https://api.spotify.com/v1/albums/${albumId}`);
+    expect(playlistImportResult.parse(await response.json())).toMatchObject({ completion: "complete", playlist: {
+      origin: { provider: "spotify", id: albumId, resource: "album" },
+      entries: [{ id: "recording", albumReference: { provider: "spotify", id: albumId } }],
+    } });
+  });
+
   it("marks an intentional Spotify limit without changing the playlist response body", async () => {
     const offset = maxLivePlaylistEntries - 1;
     const snapshotId = "final-batch";

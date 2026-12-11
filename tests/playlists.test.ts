@@ -361,6 +361,19 @@ describe("Spotify authorization transaction", () => {
     expect(() => consumeSpotifyImport(callback, "sess_fixture", browser)).toThrow(/no longer active/);
   });
 
+  it("keeps a public album link through Spotify authorization without private playlist scopes", async () => {
+    const albumUrl = "https://open.spotify.com/album/2lIZef4lzdvZkiiCzvPKj7";
+    const album = parsePlaylistLink(`${albumUrl}?si=reference`);
+    expect(album).toEqual({ provider: "spotify", id: "2lIZef4lzdvZkiiCzvPKj7", resource: "album" });
+    const { transaction, challenge } = await prepareSpotifyImport(album.id, "sess_fixture", undefined, "album");
+    const url = spotifyAuthorization(client, `${origin}/import/spotify`, transaction.state, challenge, "album");
+    expect(trustedSpotifyAuthorization({ url }, transaction.state, challenge).searchParams.has("scope")).toBe(false);
+    const browser = tabStorage();
+    rememberSpotifyImport(transaction, browser);
+    const callback = new URLSearchParams({ state: transaction.state, code: "fixture-code" });
+    expect(consumeSpotifyImport(callback, "sess_fixture", browser).url).toBe(albumUrl);
+  });
+
   it("binds authorization to the started session, state, and expiry and rejects an unexpected destination", async () => {
     const { transaction, challenge } = await prepareSpotifyImport(id, "sess_fixture");
     const browser = tabStorage();
@@ -434,6 +447,34 @@ describe("Spotify playlist metadata adapter", () => {
     expect(String(transport.mock.calls[3]?.[0])).toContain("offset=4");
     expect(transport.mock.calls[3]?.[1]).toMatchObject({ headers: { authorization: "Bearer fixture-access-token" }, redirect: "error" });
     expect(JSON.stringify(result)).not.toContain("fixture-access-token");
+  });
+
+  it("imports album tracks in order and keeps the exact source edition for typography", async () => {
+    const albumId = "2lIZef4lzdvZkiiCzvPKj7";
+    const path = `https://api.spotify.com/v1/albums/${albumId}`;
+    const transport = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(token))
+      .mockResolvedValueOnce(Response.json({ id: albumId, name: "BRAT", tracks: {
+        offset: 0, next: `${path}/tracks?offset=2`, items: [entry.item, null],
+      } }))
+      .mockResolvedValueOnce(Response.json({ offset: 2, next: null,
+        items: [{ ...entry.item, id: "second-track", name: "Second track" }],
+      }));
+    const result = await importSpotifyPlaylist(albumId, client, redirect, grant, transport, undefined, undefined, "album");
+    expect(result).toMatchObject({ kind: "imported", completion: "complete", playlist: {
+      origin: { provider: "spotify", id: albumId, resource: "album" },
+      entries: [
+        { id: "track-1", album: "BRAT", albumReference: { provider: "spotify", id: albumId } },
+        { id: `${albumId}:1`, availability: "unavailable", albumReference: undefined },
+        { id: "second-track", albumReference: { provider: "spotify", id: albumId } },
+      ],
+    } });
+    expect(String(transport.mock.calls[1]?.[0])).toBe(path);
+    expect(String(transport.mock.calls[2]?.[0])).toBe(`${path}/tracks?limit=50&offset=2`);
+    if (result.kind !== "imported") throw new Error("Expected album import");
+    for (const recording of result.playlist.entries.filter((track) => track.availability === "listed")) {
+      expect(playlistTypographyReference(recording)).toEqual({ provider: "spotify", id: albumId });
+    }
   });
 
   it("returns distinct expired authorization and inaccessible playlist results", async () => {

@@ -722,7 +722,7 @@ test("a playlist export preserves duplicate positions and matches lyrics to the 
   await expect(page.getByRole("heading", { name: "Check the playlist link" })).toBeVisible();
   await expect(link).toBeFocused();
   await expect(link).toHaveAttribute("aria-invalid", "true");
-  await expect(link).toHaveAccessibleDescription("Use a Spotify playlist link.");
+  await expect(link).toHaveAccessibleDescription("Use a Spotify playlist or album link.");
 
   await link.fill("https://open.spotify.com/playlist/1234567890123456789012");
   await expect(link).toHaveAttribute("aria-invalid", "false");

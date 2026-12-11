@@ -58,7 +58,9 @@ export function StudioHome({ navigate }: { navigate: Navigate }) {
 }
 
 function providerAccess(link: PlaylistLink) {
-  if (link.provider === "spotify") return "Spotify import needs an authorized account that owns or collaborates on this playlist.";
+  if (link.provider === "spotify") return link.resource === "album"
+    ? "Spotify album import needs a configured Spotify connection."
+    : "Spotify import needs an authorized account that owns or collaborates on this playlist.";
   if (link.provider === "apple" && link.collection === "library") return "Personal Apple Music import requires a configured MusicKit connection and Apple Music authorization.";
   if (link.provider === "apple") return `Apple Music import needs a configured developer token. This playlist uses the ${link.storefront.toUpperCase()} storefront.`;
   return "Public YouTube imports need a configured API key. Private imports need an enabled Google connection and authorization from an account that can access the playlist.";
@@ -71,12 +73,13 @@ export type ImportedLibrary = Omit<PlaylistImportResult, "continuation" | "issue
 function importError(payload: unknown, link: PlaylistLink) {
   const provider = services[link.provider];
   const store = link.provider === "apple" ? ` in the ${link.storefront.toUpperCase()} storefront` : "";
+  const resource = link.provider === "spotify" ? link.resource ?? "playlist" : "playlist";
   const messages = {
     provider_not_configured: providerAccess(link),
-    playlist_not_found: `${provider} could not find an accessible playlist${store}. Check the original link and availability.`,
-    playlist_forbidden: link.provider === "spotify"
+    playlist_not_found: `${provider} could not find an accessible ${resource}${store}. Check the original link and availability.`,
+    playlist_forbidden: link.provider === "spotify" && resource === "playlist"
       ? "Spotify only allows import of playlists your authorized account owns or collaborates on."
-      : `${provider} did not grant access to this playlist${store}.`,
+      : `${provider} did not grant access to this ${resource}${store}.`,
     playlist_changed: `${provider} changed the playlist during import. Start again to read the latest order.`,
     spotify_reauthorize: "Spotify authorization expired or was already used. Start the import again.",
     youtube_reauthorize: "YouTube authorization expired or lacked read-only access. Authorize the import again.",
@@ -218,17 +221,17 @@ async function importPlaylistUrl(
   return previous;
 }
 
-async function authorizeSpotify(link: PlaylistLink, sessionId: string, getToken: ReadToken, signal: AbortSignal, refresh?: PlaylistImportResult) {
-  const { transaction, challenge } = await prepareSpotifyImport(link.id, sessionId, refresh);
+async function authorizeSpotify(link: Extract<PlaylistLink, { provider: "spotify" }>, sessionId: string, getToken: ReadToken, signal: AbortSignal, refresh?: PlaylistImportResult) {
+  const { transaction, challenge } = await prepareSpotifyImport(link.id, sessionId, refresh, link.resource);
   const { payload } = await playlistPost("/api/playlists/spotify/authorize",
-    { state: transaction.state, challenge }, getToken, signal, link);
+    { state: transaction.state, challenge, resource: transaction.resource }, getToken, signal, link);
   signal.throwIfAborted();
   const authorization = trustedSpotifyAuthorization(payload, transaction.state, challenge);
   try {
     rememberSpotifyImport(transaction, window.sessionStorage);
   } catch (error) {
     if (!(error instanceof DOMException)) throw error;
-    throw new Error("Spotify needs temporary browser storage to authorize this playlist. Check that site storage is allowed and has space.");
+    throw new Error("Spotify needs temporary browser storage to authorize this import. Check that site storage is allowed and has space.");
   }
   window.location.assign(authorization.href);
 }
@@ -452,7 +455,7 @@ export function ImportPlaylist({ navigate, onImport, getToken, signInAvailable, 
       <div>
         <div className="studio-card">
           <form onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void checkLink(); }}>
-            <label htmlFor="playlist-link">Playlist URL</label>
+            <label htmlFor="playlist-link">Playlist URL or Spotify album link</label>
             <div className="studio-import-field">
               {linkIcon && <img src={linkIcon} height={20} width={20} alt="" />}
               <input ref={linkInput} type="url" id="playlist-link" value={link} autoComplete="off" placeholder="https://…"
@@ -666,7 +669,7 @@ export function SpotifyReturn({ navigate, sessionId, getToken, onImport, onResto
 export function SpotifyPrivacy({ navigate }: { navigate: Navigate }) {
   return <main className="studio-page">
     <h1>Spotify data and privacy</h1>
-    <p>Chromo requests read-only access to the Spotify playlist you select. The import reads the playlist name and track metadata, including artist, album, duration, and availability where supplied.</p>
+    <p>Chromo reads the name and track details of the Spotify playlist or public album you select. Playlist imports request read-only playlist permissions. Public album imports use Spotify’s public catalog without requesting private playlist access.</p>
     <p>Spotify returns authorization to the same Chromo tab. Chromo exchanges the authorization code on its server. For a long playlist, the server can reuse the encrypted access token for up to 10 minutes while reading the remaining tracks. Chromo clears it when the import finishes. An unused authorization expires and its encrypted record is cleared when Chromo next stores a continuation.</p>
     <p>The playlist normally stays in memory until you clear the import or close or reload the tab. During a refresh, Chromo holds the previous metadata in the same tab’s temporary storage so you can recover it if authorization fails.</p>
     <p>Clear an imported playlist from Library. To revoke permission for future imports, remove Chromo from <a className="studio-account-link" href="https://www.spotify.com/account/apps/">your Spotify Apps page</a>.</p>

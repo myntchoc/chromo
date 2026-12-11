@@ -27,7 +27,31 @@ The mock test covers requests and idempotency. For a live test, obtain approval 
 
 For an approved provider test on a Direct Upload preview, put non-secret switches in the operator's preview Wrangler config under `env.preview.vars`. Keep test-account allowlists and credentials in encrypted preview bindings. A Direct Upload using Wrangler can replace preview variables set only in the dashboard. Verify each integration from the running preview after deployment, then restore temporary settings and redeploy when the test is complete. [Pages configuration](https://developers.cloudflare.com/pages/functions/wrangler-configuration/)
 
-## GitHub Actions production deploy
+## GitHub Actions deployments
+
+### Automated dev preview
+
+The **Deploy dev preview** job runs after verification and the security
+scan on pushes to the trusted `dev` branch. Before publishing that branch,
+create a GitHub Actions `preview` environment restricted to `dev`.
+Set `CLOUDFLARE_ACCOUNT_ID` and the preview Clerk
+`VITE_CLERK_PUBLISHABLE_KEY` as environment variables. Store a dedicated
+Pages deployment token as `CLOUDFLARE_API_TOKEN`. The smoke check uses
+the `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` for a Cloudflare
+Access service token scoped to the preview app, plus
+`PREVIEW_BASIC_AUTH` for the existing preview gate. Store the full
+Basic authorization value as a GitHub environment secret.
+
+Keep provider and database credentials in encrypted Pages Preview
+bindings. To apply updated bindings, push a new verified commit to
+`dev` or rerun verification for its current tip. The deploy job checks
+the destination, commit SHA, matching runtime bindings, protected
+alias, and exact bytes of the frontend entry asset. A provider import
+still requires a separate authenticated test. If the smoke check
+fails after upload, inspect the recorded deployment before correcting
+and redeploying.
+
+### Production
 
 The **Deploy chromo.live** job runs on pushes to `main` after `verify` and `repo-security` pass. It builds the checked commit, uploads to the existing `chromo` Pages project, compares the active deployment’s bindings with the previous production configuration, and runs the public smoke test. A failed binding check or smoke test rolls back an active release from that run to the previous deployment and fails the job.
 

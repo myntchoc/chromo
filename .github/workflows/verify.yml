@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, album-presentations]
   push:
-    branches: [main]
+    branches: [main, dev]
 
 permissions:
   contents: read
@@ -120,6 +120,41 @@ jobs:
           package-manager-cache: false
       - name: Audit locked dependencies
         run: npm audit --audit-level=high
+
+  deploy-preview:
+    name: Deploy dev preview
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    needs: [verify, repo-security]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: preview
+      url: https://dev.chromo-dev.pages.dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: Build preview assets
+        run: npm run build
+        env:
+          CF_PAGES: "1"
+          CHROMO_BUILD_ENV: preview
+          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
+      - name: Deploy and verify the exact preview build
+        run: node scripts/deploy-preview.mjs
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PREVIEW_BASIC_AUTH: ${{ secrets.PREVIEW_BASIC_AUTH }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
+          GH_TOKEN: ${{ github.token }}
 
   deploy-production:
     name: Deploy chromo.live

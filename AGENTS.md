@@ -33,3 +33,10 @@ Set up RTK globally for Codex with `rtk init -g --codex`. Run shell commands nor
 With Node.js 22.13 or newer, run `npx ctx7@latest setup --codex --mcp --oauth --yes`. This registers the Context7 MCP server globally and installs its documentation rule and skill. Restart Codex, open **Settings → Plugins → MCPs → context7**, and select **Authenticate**. In Codex CLI, run `codex mcp login context7` to sign in. See the [Context7 setup guide](https://context7.com/get-started.md).
 
 Use Context7 for current library and platform documentation. Call `resolve-library-id` first unless you already have the exact library ID, then call `query-docs` with the ID and a focused question. To verify the setup, resolve Next.js to `/vercel/next.js` and fetch its App Router documentation.
+
+### Chromo task routing
+
+pstack owns delivery. When Sol Advisor is available, use
+`$sol-advisor:orchestration` for risk-based routing and independent verification
+within the pstack workflow. Default to solo. See the
+[Chromo routing and verification guide](docs/agents/sol-advisor.md).

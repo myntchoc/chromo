@@ -1275,3 +1275,26 @@ at the next lyric cue, and revalidation when revisiting albums with
 OCR-derived or reviewed profiles. The browser checks use profile
 fixtures. The live protected preview also passed the separate health,
 access, reviewed-profile, and unknown-reference probes.
+
+## Stacked squash rehearsal
+
+PR #10 targets main and PR #11 targets the PR #10 branch. Main requires
+squash commits and restricts branch updates to the configured
+pull-request maintainer. Both PRs remain drafts.
+
+A local rehearsal against main `29196520`, PR #10 `5ad37532`, and
+PR #11 `5a7ebf0e` found ten conflicts when retargeting PR #11 directly
+after the base squash. The base squash has the same tree as PR #10,
+but it has a different commit history. The direct retarget compares
+overlapping edits against an older shared ancestor.
+
+The successful rehearsal first synced the PR #10 branch into the PR #11
+branch. It then resolved the reconciliation merge with the original PR
+#10 head as the three-way base. The final local squash produced the exact
+PR #11 tree with two commits above main. This preserved the intended
+application content and retained both PRs as separate squash commits.
+
+Re-run the tree check at landing time with the exact merged PR #10 head
+and its squash commit on main. Include any intervening main changes in
+the three-way merge and verify the reconciled tree before retargeting
+PR #11. Run the required checks on the resulting head.

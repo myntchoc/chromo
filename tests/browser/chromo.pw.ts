@@ -923,6 +923,31 @@ test("local file tags fill recording fields while preserving listener edits offl
   await expect(page.locator(".demo-now-playing").getByText("Listener artist", { exact: true })).toBeVisible();
 });
 
+test("local audio advances naturally through the library after one Play click", async ({ page }) => {
+  const original = Buffer.from(await demoAudio(50).arrayBuffer());
+  const sampleBytes = original.readUInt32LE(28) * 2;
+  const shortRecording = original.subarray(0, 44 + sampleBytes);
+  shortRecording.writeUInt32LE(shortRecording.length - 8, 4);
+  shortRecording.writeUInt32LE(sampleBytes, 40);
+  const audio = { name: "original-demo.wav", mimeType: "audio/wav", buffer: shortRecording };
+
+  await page.goto("/local-audio");
+  for (const title of ["Second local track", "First local track"]) {
+    await page.getByLabel("Audio file", { exact: true }).setInputFiles(audio);
+    await page.getByLabel("Recording title", { exact: true }).fill(title);
+    await page.getByRole("button", { name: "Open player" }).click();
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    if (title === "Second local track") {
+      await page.getByRole("link", { name: "Library", exact: true }).click();
+      await page.getByRole("link", { name: "Add local audio" }).click();
+    }
+  }
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Second local track" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await expect.poll(() => page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0.1);
+});
+
 test("Library reopens local recordings with their own lyrics and timing offset", async ({ page }) => {
   const first = "First local recording";
   const second = "Second local recording";

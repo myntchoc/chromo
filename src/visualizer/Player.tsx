@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "@fontsource-variable/dm-sans/wght.css";
 import "@fontsource/instrument-serif/400.css";
@@ -91,12 +91,13 @@ export function NowPlayingHeader({ title, artist, cover, mascot }: {
   </header>;
 }
 
-export function Player({ track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady = true, cache, themeView, openSettings, recordingChoices, embeddedMediaReader, artworks }: {
+export function Player({ track, options, changeOptions, preferences, stepTrack, nextLocal, getToken, lyricAccess, sourceSettingsReady = true, cache, themeView, openSettings, recordingChoices, embeddedMediaReader, artworks }: {
   track: PlaybackTrack;
   options: SongOptions;
   changeOptions: ChangeSourceOptions;
   preferences: Preferences;
   stepTrack?: (amount: number) => void;
+  nextLocal?: { id: string; open: () => void };
   getToken?: () => Promise<string | null>;
   lyricAccess: LyricAccess;
   sourceSettingsReady?: boolean;
@@ -109,16 +110,38 @@ export function Player({ track, options, changeOptions, preferences, stepTrack, 
 }) {
   const [inspecting, setInspecting] = useState(false);
   const open = themeView?.open ?? inspecting;
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const meter = useRef<ReturnType<typeof audioMeter>>(null);
+  const continueAt = useRef<string | undefined>(undefined);
+  const autoplay = continueAt.current === track.id;
+  useLayoutEffect(() => {
+    if (!hasPlaybackMascot) return;
+    const current = audioMeter();
+    meter.current = current;
+    return () => {
+      meter.current = null;
+      current.close();
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (continueAt.current === track.id) continueAt.current = undefined;
+  }, [track.id]);
   return <ListeningPage inspecting={open}>
+    {/* biome-ignore lint/a11y/useMediaCaption: The visualizer provides the selected lyric transcript below. */}
+    <audio preload="metadata" ref={audioRef} />
     <TrackPlayer key={track.id} track={track} options={options} changeOptions={changeOptions}
       preferences={preferences} stepTrack={stepTrack} getToken={getToken} lyricAccess={lyricAccess} sourceSettingsReady={sourceSettingsReady}
       embeddedMediaReader={embeddedMediaReader} artworks={artworks}
       cache={cache} inspecting={open} setInspecting={themeView?.navigate ?? setInspecting} openSettings={openSettings}
-      recordingChoices={recordingChoices} />
+      recordingChoices={recordingChoices} audioRef={audioRef} meter={meter} autoplay={autoplay}
+      onEnded={nextLocal ? () => {
+        continueAt.current = nextLocal.id;
+        nextLocal.open();
+      } : undefined} />
   </ListeningPage>;
 }
 
-function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady, cache, inspecting, setInspecting, openSettings, recordingChoices, embeddedMediaReader, artworks }: {
+function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady, cache, inspecting, setInspecting, openSettings, recordingChoices, embeddedMediaReader, artworks, audioRef, meter, autoplay, onEnded }: {
   track: PlaybackTrack;
   options: SongOptions;
   changeOptions: ChangeSourceOptions;
@@ -134,7 +157,12 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   recordingChoices: RecordingChoices;
   embeddedMediaReader: EmbeddedMediaReader;
   artworks: ArtworkCache;
+  audioRef: RefObject<HTMLAudioElement | null>;
+  meter: RefObject<ReturnType<typeof audioMeter> | null>;
+  autoplay: boolean;
+  onEnded?: () => void;
 }) {
+  const [autoStart] = useState(autoplay);
   const playerRef = useRef<HTMLElement>(null);
   const fullscreen = usePlayerFullscreen(playerRef);
   const [fullscreenReduced, setFullscreenReduced] = useState(false);
@@ -142,8 +170,8 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   const [systemContrast, setSystemContrast] = useState(() => window.matchMedia("(prefers-contrast: more)").matches);
   const configuredReduction = systemReduced || preferences.reducedMotion;
   const reducedMotion = configuredReduction || (fullscreen.active && fullscreenReduced);
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const meter = useRef<ReturnType<typeof audioMeter>>(null);
+  const endAction = useRef(onEnded);
+  useLayoutEffect(() => { endAction.current = onEnded; }, [onEnded]);
   const mascotMotion = useRef(false);
   const [bands, setBands] = useState(restingBands);
   const sourceDialog = useRef<HTMLDialogElement>(null);
@@ -346,8 +374,7 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
     const applyDeviceMotion = () => setSystemReduced(deviceMotion.matches);
     applyDeviceMotion();
     deviceMotion.addEventListener("change", applyDeviceMotion);
-    const analyser = hasPlaybackMascot ? audioMeter() : null;
-    meter.current = analyser;
+    const analyser = meter.current;
     let frame: number | undefined;
     function sync(media: HTMLAudioElement) {
       setPosition(media.currentTime);
@@ -373,6 +400,10 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
       stopClock();
       setPlaybackState("paused");
       sync(audio);
+    };
+    const ended = () => {
+      stop();
+      if (audio.ended) endAction.current?.();
     };
     const starting = () => {
       if (!audio.paused && !audio.ended) setPlaybackState("starting");
@@ -409,7 +440,7 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
     audio.addEventListener("play", starting);
     audio.addEventListener("playing", start);
     audio.addEventListener("pause", stop);
-    audio.addEventListener("ended", stop);
+    audio.addEventListener("ended", ended);
     audio.addEventListener("waiting", waiting);
     audio.addEventListener("timeupdate", update);
     audio.addEventListener("seeking", seeking);
@@ -417,14 +448,20 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
     audio.addEventListener("loadedmetadata", loaded);
     audio.addEventListener("error", fail);
     document.addEventListener("visibilitychange", restoreClock);
+    audio.playbackRate = 1;
     audio.src = source;
+    let active = true;
+    if (autoStart) void audio.play().catch(() => {
+      if (active) setPlaybackState("paused");
+    });
     return () => {
+      active = false;
       stopClock();
       deviceMotion.removeEventListener("change", applyDeviceMotion);
       audio.removeEventListener("play", starting);
       audio.removeEventListener("playing", start);
       audio.removeEventListener("pause", stop);
-      audio.removeEventListener("ended", stop);
+      audio.removeEventListener("ended", ended);
       audio.removeEventListener("waiting", waiting);
       audio.removeEventListener("timeupdate", update);
       audio.removeEventListener("seeking", seeking);
@@ -432,14 +469,12 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
       audio.removeEventListener("loadedmetadata", loaded);
       audio.removeEventListener("error", fail);
       document.removeEventListener("visibilitychange", restoreClock);
-      meter.current = null;
-      analyser?.close();
       audio.pause();
       audio.removeAttribute("src");
       audio.load();
       URL.revokeObjectURL(source);
     };
-  }, [track]);
+  }, [audioRef, autoStart, meter, track]);
 
   useEffect(() => {
     if (!hasPlaybackMascot) return;
@@ -453,7 +488,7 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
     update();
     desktop.addEventListener("change", update);
     return () => desktop.removeEventListener("change", update);
-  }, [reducedMotion, fullscreen.active, inspecting]);
+  }, [audioRef, meter, reducedMotion, fullscreen.active, inspecting]);
 
   async function togglePlayback() {
     const audio = audioRef.current;
@@ -519,8 +554,6 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
       style={{ ...readingStyle, ...activeLayout.roleFonts }} aria-labelledby="track-title" hidden={inspecting}
       data-fullscreen={fullscreen.active ? fullscreen.mode : undefined} data-reduce-motion={reducedMotion}
       data-high-contrast={contrast || undefined}>
-      {/* biome-ignore lint/a11y/useMediaCaption: The visualizer provides the selected lyric transcript below. */}
-      <audio preload="metadata" ref={audioRef} />
       <div className="demo-sleeve" data-theme={recipe} data-artwork-palette={palette ? true : undefined}
         data-local-album={localTrack ? true : undefined} data-cover-layout={treatment?.alignment} style={stageStyle}
         data-typography-motion={display?.track.direction.motion}>

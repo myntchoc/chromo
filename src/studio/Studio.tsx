@@ -46,6 +46,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
 }) {
   const [route, setRoute] = useState(currentPath);
   const [library, setLibrary] = useState<ActiveLibrary | null>(null);
+  const [youtubeLyricsLibrary, setYoutubeLyricsLibrary] = useState<string>();
   const restorePlaylist = useCallback((imported: ImportedLibrary) => {
     setLibrary({ ...imported, key: crypto.randomUUID(), files: {} });
   }, []);
@@ -72,7 +73,11 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const demo = youtubeRoute ? undefined : trackId ? demoTracks.find((sample) => sample.id === trackId) : demoTracks[0];
   const paired = useMemo(() => Object.values(library?.files ?? {}), [library?.files]);
   const pairedTrack = paired.find((file) => file.id === trackId);
-  const track = localRecordings.find(({ id }) => id === trackId) ?? pairedTrack ?? demo;
+  const localTrack = localRecordings.find(({ id }) => id === trackId);
+  const pairedEntry = Object.entries(library?.files ?? {}).find(([, file]) => file.id === pairedTrack?.id);
+  const nextLocalTrack = pairedEntry ? library?.files[Number(pairedEntry[0]) + 1]
+    : localTrack ? localRecordings[localRecordings.indexOf(localTrack) + 1] : undefined;
+  const track = localTrack ?? pairedTrack ?? demo;
   const playerPage = pathname === "/player" && Boolean(track || youtubePlayback);
   const lyricAccess = useLyricAccess(pathname === "/settings" || (playerPage && track?.kind === "local") ? getToken : undefined);
   const compactNavigation = playerPage || pathname === "/import" || pathname === "/import/summary" || pathname === "/settings";
@@ -121,7 +126,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
 
   function stepTrack(from: PlaybackTrack, amount: number) {
     const previousId = new URLSearchParams(window.location.search).get("track") ?? from.id;
-    const ordered = from.kind === "demo" ? demoTracks : paired;
+    const ordered = from.kind === "demo" ? demoTracks : paired.includes(from) ? paired : localRecordings;
     const index = ordered.findIndex(({ id }) => id === previousId);
     const next = ordered[(index + amount + ordered.length) % ordered.length];
     if (next) commitRoute(playerRoute(next.id), true, "track");
@@ -241,6 +246,8 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
       {pathname === "/player" ? youtubePlayback ? <YouTubePlayer
         key={`${library?.key}:${youtubeRow}`} playback={youtubePlayback} getToken={getToken}
         preferences={preferences} sourceSettingsReady={settings.ready}
+        lyricsEnabled={youtubeLyricsLibrary === library?.key}
+        enableQueueLyrics={() => setYoutubeLyricsLibrary(library?.key)}
         previous={youtubePlaybackFor(library, youtubeRow - 1) ? () => navigate(youtubePath(youtubeRow - 1)) : undefined}
         next={youtubePlaybackFor(library, youtubeRow + 1) ? () => navigate(youtubePath(youtubeRow + 1)) : undefined}
         onEnded={youtubePlaybackFor(library, youtubeRow + 1) ? () => commitRoute(youtubePath(youtubeRow + 1), true, "track") : undefined}
@@ -261,7 +268,12 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
           openLibrary: () => navigate("/library"),
         }}
         themeView={{ open: inspecting, navigate: (open) => navigateTheme(track.id, open) }}
-        stepTrack={track.kind === "demo" || (pairedTrack && paired.length > 1) ? (amount) => stepTrack(track, amount) : undefined}
+        stepTrack={track.kind === "demo" || (pairedTrack ? paired.length > 1 : localRecordings.length > 1)
+          ? (amount) => stepTrack(track, amount) : undefined}
+        nextLocal={nextLocalTrack ? {
+          id: nextLocalTrack.id,
+          open: () => commitRoute(playerRoute(nextLocalTrack.id), true, "track"),
+        } : undefined}
       /> : <main className="studio-page">
         <h1>Recording unavailable</h1>
         <p>{youtubeRoute ? "Open your playlist in the tab where you imported it." : "Local audio stays in the tab where it was opened."}</p>

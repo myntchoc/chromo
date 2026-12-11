@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Preferences } from "../../shared/contracts";
 import { lyricLookupRequest, lrclibLookupResponse, type LyricLookupRequest } from "../../shared/lyric-lookup";
 import { type Lyrics, lyricsTier, lyricsWithDisplayEnds } from "../../shared/lyric-timeline";
@@ -114,9 +114,10 @@ function systemAccessibility() {
   };
 }
 
-export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsReady, previous, next, onEnded }: {
+export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsReady, previous, next, onEnded, lyricsEnabled, enableQueueLyrics }: {
   playback: YouTubePlayback; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
   previous?: () => void; next?: () => void; onEnded?: () => void;
+  lyricsEnabled: boolean; enableQueueLyrics: () => void;
 }) {
   const { id, title, recording, sourceUrl, typographyReference } = playback;
   const profile = useTypographyProfile(typographyReference);
@@ -140,6 +141,7 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
   const [canRetryTiming, setCanRetryTiming] = useState(false);
   const retryTiming = useRef<() => void>(undefined);
   const request = useRef<AbortController | null>(null);
+  const attemptedLyrics = useRef(false);
   const [playbackFeedback, setPlaybackFeedback] = useState("");
   const endAction = useRef(onEnded);
   useLayoutEffect(() => { endAction.current = onEnded; }, [onEnded]);
@@ -331,8 +333,9 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
     };
   }, []);
 
-  async function findLyrics() {
+  const findLyrics = useCallback(async () => {
     if (!canLookUp || !recording || !getToken || request.current) return;
+    attemptedLyrics.current = true;
     const controller = new AbortController();
     request.current = controller;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(9000)]);
@@ -369,7 +372,11 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
     } finally {
       if (request.current === controller) request.current = null;
     }
-  }
+  }, [canLookUp, getToken, recording]);
+
+  useEffect(() => {
+    if (lyricsEnabled && !attemptedLyrics.current) void findLyrics();
+  }, [lyricsEnabled, findLyrics]);
 
   const synced = timedStage && position !== undefined;
   const heading = profile ? <TypographyTitle text={title} direction={shown.track.direction}
@@ -396,8 +403,8 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
             empty={{ artist: recording?.artist }} />
           <footer>
             {canLookUp && !lyrics && <div className="studio-actions">
-              <button type="button" onClick={() => { void findLyrics(); }} disabled={feedback === "Looking up lyrics…"}>Look up synced lyrics</button>
-              <small>Shares the track title, artist, album, and duration with LRCLIB.</small>
+              <button type="button" onClick={() => { void findLyrics(); enableQueueLyrics(); }} disabled={feedback === "Looking up lyrics…"}>Look up synced lyrics</button>
+              <small>Shares the title, artist, album, and duration of eligible tracks in this playlist with LRCLIB.</small>
             </div>}
             {feedback && <p role="status">{feedback}</p>}
             {lyrics && <a href="https://lrclib.net/">Lyrics from LRCLIB</a>}

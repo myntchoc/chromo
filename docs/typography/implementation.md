@@ -995,3 +995,16 @@ With the fixed fixture, the full browser suite passed 616 tests across
 Chromium and WebKit at all four viewport sizes. The 16 private mascot
 checks were skipped because the assets were unavailable. This was a local
 browser run.
+
+## Merge and hosted verification status
+
+The local CHROMO-03 branch at `f151871c` includes the current CHROMO-02
+head `0165812f`. Git computed a clean merge tree against remote main
+`29196520`. GitHub still reports CHROMO-02 PR #10 as a blocked draft.
+The CHROMO-03 branch has no remote head or open PR, so local results do
+not establish hosted checks for CHROMO-03.
+
+The hosted acceptance run needs an isolated preview with a managed Neon
+target. Independent labels and human ratings are still needed for the
+attribution precision and fidelity gates. The 45-cover recognition run
+also leaves the 500-cover objective open.

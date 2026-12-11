@@ -111,7 +111,7 @@ export async function importApplePlaylist(
         artist: track.attributes?.artistName, album: track.attributes?.albumName,
         durationMs: track.attributes?.durationInMillis, isrc: track.attributes?.isrc,
         appleMusicUrl,
-        albumReference: song ? applePlaylistAlbumReference(appleMusicUrl, link.storefront) : undefined,
+        albumReference: song ? applePlaylistAlbumReference(appleMusicUrl, track.id, link.storefront) : undefined,
         appleArtwork: listed && song ? applePlaylistArtwork.safeParse(track.attributes?.artwork).data : undefined,
         availability: !supported ? "unsupported" : listed ? "listed" : "unavailable",
       });

@@ -117,11 +117,11 @@ export function appleMusicTrackUrl(value: unknown, id: string, storefront: strin
   if (path[3] === id) return `${url.origin}${url.pathname}`;
 }
 
-export function applePlaylistAlbumReference(trackUrl: string | undefined, storefront: string) {
+export function applePlaylistAlbumReference(trackUrl: string | undefined, trackId: string, storefront?: string) {
   const link = trackUrl ? URL.parse(trackUrl) : null;
-  const id = link?.origin === "https://music.apple.com" && link.pathname.startsWith(`/${storefront}/`) &&
-    link.searchParams.has("i") && /^\/[a-z]{2}\/album\/(?:[^/]+\/)?(\d+)\/?$/.exec(link.pathname)?.[1];
-  return id ? playlistAlbumReference.safeParse({ provider: "apple", id, storefront }).data : undefined;
+  const album = link && /^\/([a-z]{2})\/album\/(?:[^/]+\/)?(\d+)\/?$/.exec(link.pathname);
+  if (!album?.[1] || !appleMusicTrackUrl(trackUrl, trackId, storefront ?? album[1])) return;
+  return playlistAlbumReference.safeParse({ provider: "apple", id: album[2], storefront: album[1] }).data;
 }
 
 export function playlistEntryUrl(entry: PlaylistEntry, origin: ExportedPlaylist["origin"]): string | undefined {

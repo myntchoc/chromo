@@ -4,12 +4,21 @@ import { importApplePlaylist } from "../server/apple-playlists";
 import { importSpotifyPlaylist, spotifyAuthorization, spotifyRedirect } from "../server/spotify-playlists";
 import { importYoutubePlaylist } from "../server/youtube-playlists";
 import { consumeSpotifyImport, prepareSpotifyImport, rememberSpotifyImport, spotifyRefreshSnapshot, trustedSpotifyAuthorization } from "../src/studio/spotify-authorization";
-import { playlistImportResult, type PlaylistImportResult, parsePlaylistExport, parsePlaylistLink, playlistEntryUrl, playlistOriginUrl } from "../shared/playlists";
+import { applePlaylistAlbumReference, playlistImportResult, type PlaylistImportResult, parsePlaylistExport, parsePlaylistLink, playlistEntryUrl, playlistOriginUrl } from "../shared/playlists";
 import { readSessionToken } from "../src/session-token";
 import { matchesExportDuration } from "../src/studio/local-audio-duration";
 
 const id = "PL0123456789_abcdef";
 const youtube = `https://music.youtube.com/playlist?list=${id}`;
+
+it("recovers the exact Apple album from a legacy track link without accepting a mismatched track", () => {
+  const track = "https://music.apple.com/us/album/brat/1739079974?i=1739079976";
+  expect(applePlaylistAlbumReference(track, "1739079976")).toEqual({ provider: "apple", id: "1739079974", storefront: "us" });
+  expect(applePlaylistAlbumReference(track, "1739079976", "jp")).toBeUndefined();
+  expect(applePlaylistAlbumReference(track, "1750468119")).toBeUndefined();
+  expect(applePlaylistAlbumReference(`${track}&i=1739079976`, "1739079976")).toBeUndefined();
+  expect(applePlaylistAlbumReference("https://music.apple.com/us/song/360/1739079976", "1739079976")).toBeUndefined();
+});
 
 describe("playlist URLs and exports", () => {
   it("recognizes Spotify, YouTube and both Apple collection types", () => {

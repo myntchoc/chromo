@@ -1,10 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { extractBands, restingBands, stripeHeight, stripeLimits } from "../src/visualizer/audio-bands";
-import { artworkProfile, ratio, type Rgb } from "../src/visualizer/palette";
+import { artworkProfile, listeningColors, ratio, type Rgb, type ThemeRecipe } from "../src/visualizer/palette";
 
 function rgb(color: string): Rgb {
   const byte = (start: number) => Number.parseInt(color.slice(start, start + 2), 16);
   return [byte(1), byte(3), byte(5)];
+}
+
+function assertListeningContrast(colors: ReturnType<typeof listeningColors>) {
+  for (const surface of [colors.page, colors.header, colors.transport, colors.menu]) {
+    expect(ratio(rgb(colors.ink), rgb(surface))).toBeGreaterThanOrEqual(7);
+    expect(ratio(rgb(colors.muted), rgb(surface))).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(rgb(colors.border), rgb(surface))).toBeGreaterThanOrEqual(3);
+    expect(ratio(rgb(colors.accent), rgb(surface))).toBeGreaterThanOrEqual(3);
+  }
+  expect(ratio(rgb(colors["accent-ink"]), rgb(colors.accent))).toBeGreaterThanOrEqual(4.5);
 }
 
 describe("artwork themes", () => {
@@ -25,6 +35,26 @@ describe("artwork themes", () => {
     expect(ratio(rgb(mascot.body), rgb(surface))).toBeGreaterThanOrEqual(3);
     expect(ratio(rgb(mascot.eye), rgb(mascot.face))).toBeGreaterThanOrEqual(3);
     expect(ratio(rgb(mascot.outline), rgb(mascot.eye))).toBeGreaterThanOrEqual(4.5);
+    assertListeningContrast(listeningColors(result.recipe, result.palette, "rgb(118 145 87)"));
+  });
+
+  it.each<ThemeRecipe>(["blue-hour", "paper-sun", "afterimage"])("keeps authored %s controls readable", (recipe) => {
+    assertListeningContrast(listeningColors(recipe, undefined, "#978570"));
+  });
+
+  it("keeps a black cover neutral and retains a small chromatic accent", () => {
+    const pixels = new Uint8ClampedArray(2000 * 4);
+    for (let pixel = 0; pixel < pixels.length; pixel += 4) pixels[pixel + 3] = 255;
+    pixels.set([255, 50, 0, 255, 255, 50, 0, 255], 0);
+    const result = artworkProfile(pixels);
+    expect(result?.dominant).toBe("#000000");
+    expect(result?.accentLight).toBe("#ff3200");
+    expect(result?.palette.accent).toMatch(/^#([a-f0-9]{2})\1\1$/);
+    if (!result?.accentLight) throw new Error("Expected a cover accent");
+    const colors = listeningColors(result.recipe, result.palette, result.accentLight, result.dominant);
+    expect(colors.page).toMatch(/^#([a-f0-9]{2})\1\1$/);
+    expect(colors.accent).not.toMatch(/^#([a-f0-9]{2})\1\1$/);
+    assertListeningContrast(colors);
   });
 
   it("falls back when the artwork is fully transparent", () => {

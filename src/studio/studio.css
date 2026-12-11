@@ -23,7 +23,7 @@
   font-weight: 650;
 }
 .studio-header nav [aria-current="page"] { background: var(--raised); color: var(--green); }
-.studio-player-nav-icon { display: none; }
+.studio-header .studio-player-nav-icon { display: none; }
 
 .studio-page {
   width: min(100% - clamp(2.5rem, 9vw, 8rem), 112rem);
@@ -325,8 +325,8 @@
     background: var(--raised);
     position: relative;
   }
-  .studio-player-nav-icon { display: block; }
-  .studio-header[data-compact-nav] nav a:has(.studio-player-nav-icon) span {
+  .studio-header .studio-player-nav-icon { display: block; }
+  .studio-header[data-compact-nav] nav a:has(.studio-player-nav-icon) span:not(.studio-player-nav-icon) {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;

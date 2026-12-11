@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
-import { albumFonts, recipeFonts } from "../visualizer/album-fonts";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { albumTitle } from "../visualizer/cover-composition";
+import { albumFonts, albumFontSample, preloadReadingFaces, recipeFonts } from "../visualizer/album-fonts";
 import { Mascot, PlayerNavIcon, preloadDemoCover } from "../visualizer/Artwork";
-import { albumLabels, type DemoTrack, demoTracks } from "../visualizer/demo";
+import { albumLabels, demoTracks } from "../visualizer/demo";
 import { createEmbeddedMediaReader } from "../visualizer/embedded-media";
-import { preloadLocalArtwork, preparedLocalArtwork } from "../visualizer/local-artwork";
+import { createArtworkCache, preloadLocalArtwork } from "../visualizer/local-artwork";
+import { needsReadingFont } from "../visualizer/lyric-layout";
+import { resolvePlaybackSources } from "../visualizer/playback-sources";
 import type { LocalTrack, PlaybackTrack } from "../visualizer/playback";
 import { Player } from "../visualizer/Player";
 import { useLyricAccess } from "../visualizer/remote-lyrics";
@@ -17,11 +19,10 @@ import { Settings } from "./Settings";
 import { useSongOptions } from "./song-options";
 import { type ImportedLibrary, ImportPlaylist, ImportSummary, PlaylistLibrary, SpotifyPrivacy, SpotifyReturn, StudioHome } from "./StudioViews";
 import "./studio.css";
+import "../visualizer/listening-theme.css";
 
 const initialOptions: SongOptions = {};
 const currentPath = () => window.location.pathname + window.location.search;
-const instantTheme = "(prefers-reduced-motion: reduce), (prefers-contrast: more), (forced-colors: active)";
-const albumPreparationBudgetMs = 240;
 const playerRoute = (assetId: string) => `/player?track=${encodeURIComponent(assetId)}`;
 const pageTitles: Record<string, string> = {
   "/import": "Import playlist",
@@ -33,28 +34,6 @@ const pageTitles: Record<string, string> = {
   "/spotify-privacy": "Spotify data and privacy",
 };
 type ActiveLibrary = ImportedLibrary & { key: string; files: Record<number, LocalTrack> };
-type AlbumTransition = { target: PlaybackTrack; transition?: ViewTransition };
-
-function adjacentDemo(track: DemoTrack, amount: number) {
-  return demoTracks[(demoTracks.indexOf(track) + amount + demoTracks.length) % demoTracks.length] ?? track;
-}
-
-function playerTheme(track: PlaybackTrack, options?: SongOptions) {
-  const artwork = !options?.theme && track.kind === "local" ? preparedLocalArtwork(track) : undefined;
-  const recipe = options?.theme ?? artwork?.profile.recipe ?? track.theme;
-  const { surface, accent } = artwork?.profile.palette ?? {};
-  return [recipe, artwork?.typeface?.font ?? recipeFonts[recipe], surface, accent].join(":");
-}
-
-async function preloadAlbum(track: PlaybackTrack, options: SongOptions | undefined, readingFont: boolean) {
-  if (track.kind === "demo") preloadDemoCover(track.theme);
-  const displayFont = albumFonts[recipeFonts[options?.theme ?? track.theme]].face;
-  const [ready] = await Promise.all([
-    track.kind === "local" ? preloadLocalArtwork(track, options?.theme) : document.fonts.load(displayFont, track.title).catch(() => {}),
-    readingFont ? document.fonts.load('400 60px "Noto Sans"', track.title).catch(() => {}) : undefined,
-  ]);
-  return ready !== false;
-}
 
 function localRecordingChoice({ id, title, artist, album, file }: LocalTrack, location: string) {
   return { id, title, detail: [location, artist, album, file.name].filter(Boolean).join(" · ") };
@@ -76,7 +55,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const songs = useSongOptions(accountId, getToken);
   const page = useRef<HTMLDivElement>(null);
   const routeFocus = useRef<"page" | "track" | null>(null);
-  const albumTransition = useRef<AlbumTransition | null>(null);
+  const [artworks] = useState(createArtworkCache);
   const [pathname = "/", query] = route.split("?", 2);
   const parameters = new URLSearchParams(query);
   const trackId = parameters.get("track");
@@ -114,13 +93,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
     setRoute(path);
   }
 
-  const cancelAlbumTransition = useCallback(() => {
-    albumTransition.current?.transition?.skipTransition();
-    albumTransition.current = null;
-  }, []);
-
   function navigate(path: string, replace = false, fromLyrics?: string) {
-    cancelAlbumTransition();
     commitRoute(path, replace, "page", fromLyrics);
   }
 
@@ -136,61 +109,22 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
     }
   }
 
-  async function switchRecording(from: PlaybackTrack, next: PlaybackTrack, replace: boolean) {
-    cancelAlbumTransition();
-    const path = playerRoute(next.id);
-    const focus = replace ? "track" : "page";
-    const instant = () => preferences.reducedMotion || preferences.highContrast || window.matchMedia(instantTheme).matches;
-    if (instant() || !document.startViewTransition || from.id === next.id) {
-      commitRoute(path, replace, focus);
-      return;
-    }
-    const pending: AlbumTransition = { target: next };
-    albumTransition.current = pending;
-    const nextOptions = songs.options[next.id];
-    let timer: number | undefined;
-    const deadline = new Promise<false>((resolve) => { timer = window.setTimeout(() => resolve(false), albumPreparationBudgetMs); });
-    const ready = await Promise.race([preloadAlbum(next, nextOptions, preferences.preferReadingFont).catch(() => false), deadline]);
-    window.clearTimeout(timer);
-    if (albumTransition.current !== pending) return;
-    if (!ready || instant() || playerTheme(from, songs.options[from.id]) === playerTheme(next, nextOptions)) {
-      albumTransition.current = null;
-      commitRoute(path, replace, focus);
-      return;
-    }
-    try {
-      const transition = document.startViewTransition(() => {
-        if (albumTransition.current === pending) flushSync(() => commitRoute(path, replace, focus));
-      });
-      pending.transition = transition;
-      void transition.ready.catch(() => {});
-      const clear = () => { if (albumTransition.current === pending) albumTransition.current = null; };
-      void transition.finished.then(clear, clear);
-    } catch {
-      albumTransition.current = null;
-      commitRoute(path, replace, focus);
-    }
-  }
-
   function stepTrack(from: PlaybackTrack, amount: number) {
-    const previousId = albumTransition.current?.target.id ?? new URLSearchParams(window.location.search).get("track") ?? from.id;
-    const next = from.kind === "demo" ? adjacentDemo(demoTracks.find(({ id }) => id === previousId) ?? from, amount)
-      : paired[(paired.findIndex(({ id }) => id === previousId) + amount + paired.length) % paired.length];
-    if (next) void switchRecording(from, next, true);
+    const previousId = new URLSearchParams(window.location.search).get("track") ?? from.id;
+    const ordered = from.kind === "demo" ? demoTracks : paired;
+    const index = ordered.findIndex(({ id }) => id === previousId);
+    const next = ordered[(index + amount + ordered.length) % ordered.length];
+    if (next) commitRoute(playerRoute(next.id), true, "track");
   }
 
   useEffect(() => {
     const update = () => {
-      cancelAlbumTransition();
       routeFocus.current = "page";
       setRoute(currentPath());
     };
     window.addEventListener("popstate", update);
-    return () => {
-      window.removeEventListener("popstate", update);
-      cancelAlbumTransition();
-    };
-  }, [cancelAlbumTransition]);
+    return () => window.removeEventListener("popstate", update);
+  }, []);
 
   useEffect(() => {
     const focus = routeFocus.current;
@@ -204,18 +138,60 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
     if (focus === "page") window.scrollTo(0, 0);
   }, [route]);
 
+  useLayoutEffect(() => {
+    artworks.activate(playerPage && track?.kind === "local" ? track : undefined);
+  }, [artworks, playerPage, track]);
+
   useEffect(() => {
     if (!playerPage || !track) return;
-    const index = paired.findIndex(({ id }) => id === track.id);
-    const neighbors = track.kind === "demo" ? [adjacentDemo(track, -1), adjacentDemo(track, 1)]
-      : pairedTrack && paired.length > 1 ? [paired[(index + paired.length - 1) % paired.length], paired[(index + 1) % paired.length]] : [];
-    for (const next of neighbors) {
-      if (next) void preloadAlbum(next, songs.options[next.id], preferences.preferReadingFont).catch(() => {});
+    const ordered = track.kind === "demo" ? demoTracks : pairedTrack ? paired : [];
+    const index = ordered.findIndex(({ id }) => id === track.id);
+    const following = [...ordered.slice(index + 1), ...ordered.slice(0, index)];
+    const theme = songs.options[track.id]?.theme;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function prepareUpcoming(current: PlaybackTrack) {
+      const title = current.kind === "local" ? albumTitle(current.album) : "";
+      for (const next of following) {
+        if (current.kind === "demo" && next.kind === "demo" &&
+          songs.options[next.id]?.theme === theme && next.theme === current.theme) continue;
+        if (current.kind === "local" && next.kind === "local" && title && title === albumTitle(next.album) &&
+          songs.options[next.id]?.theme === theme) {
+          const activeCover = artworks.get(current);
+          const nextFile = next.artwork ?? next.embeddedMedia?.cover ?? artworks.get(next)?.file;
+          if (activeCover && nextFile) {
+            await Promise.all([activeCover.coverReady, artworks.prepare(next, nextFile).coverReady]);
+            signal.throwIfAborted();
+            if (artworks.equivalent(current, next)) continue;
+          }
+        }
+
+        const options = songs.options[next.id] ?? initialOptions;
+        const { automatic, pinned } = resolvePlaybackSources(next, options, preferences);
+        const lyrics = (pinned ?? automatic)?.lyrics ?? { kind: "none" };
+        const reading = preferences.preferReadingFont || needsReadingFont(lyrics, next.title);
+        const sample = albumFontSample(next.title, reading ? { kind: "none" } : lyrics);
+        if (reading) void preloadReadingFaces(next.title, lyrics).catch(() => {});
+        if (next.kind === "demo") {
+          void preloadDemoCover(next.theme);
+          await document.fonts.load(albumFonts[recipeFonts[options.theme ?? next.theme]].face, sample);
+        } else {
+          await preloadLocalArtwork(artworks, next, options.theme, sample, signal);
+        }
+        return;
+      }
     }
-  }, [track, playerPage, pairedTrack, paired, songs.options, preferences.preferReadingFont]);
+    void prepareUpcoming(track).catch(() => {});
+    return () => controller.abort();
+  }, [artworks, track, playerPage, pairedTrack, paired, songs.options, preferences]);
+
+  function discardRecording(recording: LocalTrack) {
+    artworks.discard(recording);
+    songs.discard(recording.id);
+  }
 
   function storePlaylist(imported: ImportedLibrary, destination = "/import/summary", replace = false) {
-    for (const recording of paired) songs.discard(recording.id);
+    for (const recording of paired) discardRecording(recording);
     restorePlaylist(imported);
     navigate(destination, replace);
   }
@@ -223,7 +199,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   function openLocalRecording(recording: LocalTrack) {
     if (selectedEntry && fileLibrary) {
       const previous = fileLibrary.files[row];
-      if (previous) songs.discard(previous.id);
+      if (previous) discardRecording(previous);
       setLibrary({ ...fileLibrary, files: { ...fileLibrary.files, [row]: recording } });
     } else {
       setLocalRecordings((current) => [recording, ...current]);
@@ -231,7 +207,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
     navigate(playerRoute(recording.id));
   }
 
-  return <div className="chromo-demo" data-motion={preferences.reducedMotion ? "reduced" : "system"} data-intensity={preferences.themeIntensity}>
+  return <div className="chromo-demo" data-listening={playerPage || undefined} data-motion={preferences.reducedMotion ? "reduced" : "system"} data-intensity={preferences.themeIntensity}>
     <header className="demo-header studio-header" data-compact-nav={compactNavigation || undefined}>
       {/* biome-ignore lint/a11y/useValidAnchor: This skip link moves to its fragment without adding a history entry to the Studio router. */}
       <a className="studio-skip-link" href="#studio-content" onClick={(event) => {
@@ -255,7 +231,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
       {pathname === "/player" ? track ? <Player track={track} options={songs.options[track.id] ?? initialOptions}
         changeOptions={(update) => songs.change(track.id, update)}
         preferences={preferences} getToken={getToken} lyricAccess={lyricAccess} sourceSettingsReady={settings.ready} cache={lyricCache}
-        embeddedMediaReader={embeddedMediaReader}
+        embeddedMediaReader={embeddedMediaReader} artworks={artworks}
         openSettings={() => navigate("/settings")}
         recordingChoices={{
           recordings: track.kind === "demo" ? demoTracks.map(({ id, title, theme }) => ({ id, title, detail: albumLabels[theme] })) : [
@@ -264,7 +240,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
           ],
           select: (id) => {
             const next = (track.kind === "demo" ? demoTracks : [...paired, ...localRecordings]).find((option) => option.id === id);
-            if (next) void switchRecording(track, next, false);
+            if (next) commitRoute(playerRoute(next.id), false, "page");
           },
           openLibrary: () => navigate("/library"),
         }}
@@ -283,12 +259,13 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
           localPlayback={parameters.get("list") === "demo" ? undefined : fileLibrary?.files}
           localRecordings={localRecordings}
           removeLocalRecording={(id) => {
-            setLocalRecordings((current) => current.filter((recording) => recording.id !== id));
-            songs.discard(id);
+            const recording = localRecordings.find((entry) => entry.id === id);
+            if (recording) discardRecording(recording);
+            setLocalRecordings((current) => current.filter((entry) => entry.id !== id));
           }}
           preferences={preferences} sourceSettingsReady={settings.ready} songOptions={songs.options}
           clearImport={() => {
-            for (const recording of paired) songs.discard(recording.id);
+            for (const recording of paired) discardRecording(recording);
             setLibrary(null);
           }} />
         : pathname === "/import" ? <ImportPlaylist navigate={navigate} onImport={storePlaylist}

@@ -287,7 +287,7 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
             <span className="demo-badge">{synced ? tierLabels[lyricsTier(timedStage)] : "Lyrics"}</span>
           </header>
           <LyricStage lyrics={synced ? timedStage : noLyrics} positionMs={(position ?? 0) + offsetMs}
-            title={title} recordingId={id} recipe="blue-hour" font="serif-italic" fullscreen={false}
+            title={title} recordingId={id} fullscreen={false}
             reducedMotion={preferences.reducedMotion || system.reducedMotion} readingFont={readingFont}
             empty={{ artist: recording?.artist }} />
           <footer>

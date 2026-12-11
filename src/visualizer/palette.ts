@@ -22,9 +22,9 @@ type Palette = {
   mascot: MascotPalette;
 };
 
-export type ArtworkProfile = { recipe: ThemeRecipe; palette: Palette };
-const dark: Rgb = [16, 20, 30];
-const light: Rgb = [252, 247, 238];
+export type ArtworkProfile = { recipe: ThemeRecipe; palette: Palette; dominant: string; accentLight?: string };
+const dark: Rgb = [16, 16, 16];
+const light: Rgb = [248, 248, 248];
 
 function mix(base: Rgb, tint: Rgb, amount: number): Rgb {
   return [
@@ -34,12 +34,27 @@ function mix(base: Rgb, tint: Rgb, amount: number): Rgb {
   ];
 }
 
-function luminance(rgb: Rgb) {
-  const linear = (byte: number) => {
-    const component = byte / 255;
-    return component <= 0.04045 ? component / 12.92 : ((component + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2]);
+function linear(byte: number) {
+  const component = byte / 255;
+  return component <= 0.04045 ? component / 12.92 : ((component + 0.055) / 1.055) ** 2.4;
+}
+
+function luminance([r, g, b]: Rgb) {
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+}
+
+function oklab([red, green, blue]: Rgb): Rgb {
+  const r = linear(red);
+  const g = linear(green);
+  const b = linear(blue);
+  const l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b);
+  const m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b);
+  const s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
+  return [
+    .2104542553 * l + .7936177850 * m - .0040720468 * s,
+    1.9779984951 * l - 2.4285922050 * m + .4505937099 * s,
+    .0259040371 * l + .7827717662 * m - .8086757660 * s,
+  ];
 }
 
 export function ratio(a: Rgb, b: Rgb): number {
@@ -87,23 +102,32 @@ export function artworkProfile(pixels: Uint8ClampedArray): ArtworkProfile | unde
   const swatches = [...bins.values()].map(({ count, red, green, blue }) => ({
     count, color: [Math.round(red / count), Math.round(green / count), Math.round(blue / count)] satisfies Rgb,
   }));
-  swatches.sort((a, b) => b.count * (1 + chroma(b.color) / 125) - a.count * (1 + chroma(a.color) / 125));
+  swatches.sort((a, b) => b.count - a.count);
   const base = swatches[0]?.color ?? dark;
-  const accent = swatches.find(({ color, count }) => count >= Math.max(1, area / 40) &&
-    Math.hypot(color[0] - base[0], color[1] - base[1], color[2] - base[2]) > 62)?.color ?? base;
+  const [baseL, baseA, baseB] = oklab(base);
+  const candidates = swatches.flatMap(({ color, count }) => {
+    if (count < Math.max(1, area * .0008)) return [];
+    const [l, a, b] = oklab(color);
+    const distance = Math.hypot(l - baseL, a - baseA, b - baseB);
+    const chroma = Math.hypot(a, b);
+    if (distance < .13 || chroma < .075) return [];
+    return [{ color, score: Math.sqrt(count) * chroma * distance }];
+  });
+  const distinct = candidates.sort((a, b) => b.score - a.score)[0]?.color;
+  const accent = distinct ?? base;
   const bright = lightness / area > 0.39;
   const recipe = chroma(base) > 142 ? "afterimage" : bright ? "paper-sun" : "blue-hour";
-  const surface = mix(bright ? light : dark, base, bright ? 0.14 : 0.2);
+  const surface = mix(bright ? light : dark, base, bright ? 0.22 : 0.3);
   const ink = readable(bright ? dark : light, surface, 7);
   const inkMuted = readable(mix(ink, base, 0.4), surface);
-  const lyric = readable(mix(accent, ink, 0.25), surface);
+  const lyric = readable(mix(base, ink, 0.65), surface);
   const badge = mix(accent, bright ? light : dark, 0.22);
   const body = readable(mix(base, accent, 0.28), surface, 3);
   const face = readable(mix(base, bright ? dark : light, 0.4), surface, 3);
   const eye = readable(bright ? light : dark, face, 3);
   const outline = readable(bright ? dark : light, eye, 4.5);
 
-  return { recipe, palette: {
+  return { recipe, dominant: hex(base), accentLight: distinct && hex(distinct), palette: {
     surface: hex(surface), primary: hex(ink), muted: hex(inkMuted), accent: hex(lyric),
     badge: hex(badge), badgeInk: hex(readable(ink, badge)), border: hex(readable(base, surface, 3)),
     mascot: {
@@ -111,4 +135,51 @@ export function artworkProfile(pixels: Uint8ClampedArray): ArtworkProfile | unde
       eye: hex(eye), outline: hex(outline),
     },
   } };
+}
+
+type SleeveColors = Omit<Palette, "mascot" | "badge" | "badgeInk">;
+const sleevePresets: Record<ThemeRecipe, SleeveColors> = {
+  "blue-hour": { surface: "#12182b", primary: "#f4f0ff", muted: "#b3bfe4", accent: "#b7c8f9", border: "#455474" },
+  "paper-sun": { surface: "#f4e6d1", primary: "#2c2219", muted: "#6f5142", accent: "#652d22", border: "#ac7862" },
+  afterimage: { surface: "#30142d", primary: "#f9f0ff", muted: "#ddb9da", accent: "#ffe48f", border: "#9a6290" },
+};
+
+function colorChannels(color: string): Rgb {
+  if (color.startsWith("#")) {
+    return [
+      Number.parseInt(color.slice(1, 3), 16),
+      Number.parseInt(color.slice(3, 5), 16),
+      Number.parseInt(color.slice(5, 7), 16),
+    ];
+  }
+  const [red, green, blue] = color.match(/\d+/g) ?? [];
+  return [Number(red), Number(green), Number(blue)];
+}
+
+export function listeningColors(recipe: ThemeRecipe, generated: Palette | undefined, lighting: string, dominant?: string) {
+  const sleeve = generated ?? sleevePresets[recipe];
+  const surface = colorChannels(sleeve.surface);
+  const primary = colorChannels(sleeve.primary);
+  const accent = colorChannels(sleeve.accent);
+  const tint = colorChannels(lighting);
+  const lightScheme = luminance(surface) > .45;
+  const ambient = dominant ? colorChannels(dominant) : tint;
+  const vivid = chroma(ambient) > 60;
+  const page = mix(surface, ambient, lightScheme ? (vivid ? .11 : .08) : .17);
+  const header = mix(page, ambient, lightScheme ? (vivid ? .14 : .09) : .13);
+  const transport = mix(page, ambient, lightScheme && !vivid ? .13 : .24);
+  const menu = mix(page, primary, .065);
+  const limitingSurface = [header, transport, menu].reduce((limit, next) => {
+    const order = luminance(next) - luminance(limit);
+    return (lightScheme ? order < 0 : order > 0) ? next : limit;
+  }, page);
+  const control = readable(mix(accent, tint, .64), limitingSurface, 6);
+  return {
+    scheme: lightScheme ? "light" : "dark",
+    page: hex(page), header: hex(header), transport: hex(transport), menu: hex(menu),
+    ink: hex(readable(primary, limitingSurface, 7)),
+    muted: hex(readable(colorChannels(sleeve.muted), limitingSurface, 4.8)),
+    accent: hex(control), "accent-ink": hex(readable(primary, control, 7)),
+    border: hex(readable(colorChannels(sleeve.border), limitingSurface, 3.4)),
+  };
 }

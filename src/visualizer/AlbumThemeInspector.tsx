@@ -9,11 +9,6 @@ import "./album-inspector.css";
 
 const themes = Object.keys(albumLabels).filter(isThemeRecipe);
 const closeIcon = localAsset("chromo-inspector-close.svg");
-const direction = {
-  "blue-hour": ["Lyrics sit to the left of the crescent.", "Phrases rise slowly, then hold.", "Midnight blue and moon blue"],
-  "paper-sun": ["Lyrics sit beside the sun.", "Phrases hold, then cut to the next line.", "Warm paper and burnt orange"],
-  afterimage: ["The active word sits in a pink block.", "Quick cuts between chorus cues.", "Deep plum and rose pink"],
-};
 const colorRoles = [
   ["Background", "--inspect-surface"], ["Panel", "--inspect-panel"], ["Text", "--inspect-ink"],
   ["Accent", "--inspect-accent"], ["Active lyric", "--inspect-lyric"], ["Chromo", "--inspect-mascot"],
@@ -49,11 +44,11 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
     : demo ? coverTheme === "afterimage" && original ? "The cover’s angles suggest a bold sans."
       : original ? coverTheme === "blue-hour" ? "The cover uses this italic typeface." : "The cover uses this serif typeface."
       : "Display type and palette are assigned to this demo album."
-    : typeface?.kind === "match" ? `${font.name} is a visual match for the cover lettering.`
+    : typeface?.kind === "match" ? `${font.name} is a close visual approximation of the cover lettering.`
     : typeface?.kind === "style" ? `The cover lettering suggests a ${typeface.style} style. Using ${font.name}.`
-    : scan?.kind === "found" ? `No close font match. Using ${font.name} based on the artwork.`
+    : scan?.kind === "found" ? `No close font match. Using ${font.name} as a neutral title face.`
     : artwork ? artwork.embedded ? "The palette comes from the cover embedded in this audio file."
-      : "The palette comes from your artwork. The display typeface follows its color style."
+      : "The palette comes from your artwork. The title uses a neutral typeface when cover lettering is unclear."
     : unavailable ? "The artwork could not be read. This recording uses the default palette."
     : reading ? "Checking the recording for album artwork…" : "This local recording uses the default palette.";
 
@@ -89,7 +84,7 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
       </header>
       <div className="album-inspector-art">
         {showCover && <figure>
-          <Cover theme={coverTheme} preview={artwork?.preview} />
+          <Cover theme={coverTheme} preview={artwork?.preview} aspectRatio={artwork?.aspectRatio} />
           <figcaption className="album-inspector-wide">{original ? "Original demo art" : demo ? "Demo art placeholder"
             : artwork?.embedded ? "Embedded cover art" : "Local artwork"}</figcaption>
         </figure>}
@@ -105,7 +100,7 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
         <p>{preferReadingFont ? "Lyrics use your reading font preference."
           : readingFont ? "Lyrics use reading fonts for the scripts in this recording." : "Reading fonts for other scripts"}</p>
         {demo && <div className="album-inspector-direction">
-          {direction[theme].map((line, index) => <p className={index === 2 ? "album-inspector-wide" : undefined} key={line}>{line}</p>)}
+          <p>Timed lines glide upward during playback when motion is enabled. Words fill as they are sung when word timing is available.</p>
         </div>}
         {canReadLettering && !override && <div className="album-inspector-ocr">
           <button type="button" onClick={readLettering} aria-disabled={scan?.kind === "reading"}>Read cover lettering</button>

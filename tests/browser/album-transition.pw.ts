@@ -1,115 +1,364 @@
 import { expect, type Page, test } from "@playwright/test";
 import { demoAudio } from "../../src/visualizer/demo";
+import { ratio, type Rgb, type ThemeRecipe } from "../../src/visualizer/palette";
 
 const recordings = [
-  { title: "Night Recording", color: "#142d60", recipe: "blue-hour" },
-  { title: "Morning Recording", color: "#ffedce", recipe: "paper-sun" },
-];
+  { title: "Night Recording", album: "Night", color: "#142d60", recipe: "blue-hour" },
+  { title: "Morning Recording", album: "Morning", color: "#ffedce", recipe: "paper-sun" },
+  { title: "Signal Recording", album: "Signal", color: "#e21981", recipe: "afterimage" },
+  { title: "Night Reprise", album: "Night", color: "#152e61", recipe: "blue-hour" },
+] as const;
 
-async function pairRecordings(page: Page) {
+async function holdArtwork(page: Page, fileName: string) {
+  await page.addInitScript((name) => {
+    const decode = window.createImageBitmap.bind(window);
+    const released = new Promise<void>((resolve) => document.addEventListener("release-test-cover", () => resolve(), { once: true }));
+    window.createImageBitmap = async (source) => {
+      if (!(source instanceof File) || source.name !== name) return decode(source);
+      document.documentElement.dataset.fixtureArtwork = "pending";
+      await released;
+      const bitmap = await decode(source);
+      document.documentElement.dataset.fixtureArtwork = "decoded";
+      return bitmap;
+    };
+  }, fileName);
+}
+
+async function pairRecordings(
+  page: Page,
+  selected: readonly { title: string; album: string; color: string; recipe: ThemeRecipe; accent?: string }[] = recordings.slice(0, 2),
+  pendingRecipe?: string,
+) {
   await page.goto("/import");
   await page.getByRole("button", { name: "Use export file" }).click();
-  const entries = recordings.map(({ title }, index) => ({ source: "spotify", id: `fixture-${index}`, title, availability: "listed" }));
+  const entries = selected.map(({ title, album }, index) => ({ source: "spotify", id: `fixture-${index}`, title, album, availability: "listed" }));
   await page.getByLabel("Chromo JSON playlist export").setInputFiles({
     name: "album-playlist.json", mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify({ title: "Album playlist", entries })),
   });
   await page.getByRole("link", { name: "Open library" }).click();
   const audio = { name: "original.wav", mimeType: "audio/wav", buffer: Buffer.from(await demoAudio(50).arrayBuffer()) };
-  for (const [index, { title, color, recipe }] of recordings.entries()) {
+  for (const [index, { title, color, recipe, accent }] of selected.entries()) {
     await page.getByRole("link", { name: `Use local audio for ${title}, entry ${index + 1}` }).click();
     await page.getByLabel("Audio file", { exact: true }).setInputFiles(audio);
-    const dataUrl = await page.evaluate((fill) => {
+    const dataUrl = await page.evaluate(({ fill, accent }) => {
       const canvas = document.createElement("canvas");
-      canvas.width = 32;
-      canvas.height = 32;
+      canvas.width = canvas.height = accent ? 512 : 32;
       const context = canvas.getContext("2d");
       if (!context) throw new Error("Canvas is unavailable");
       context.fillStyle = fill;
-      context.fillRect(0, 0, 32, 32);
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      if (accent) {
+        context.fillStyle = accent;
+        context.fillRect(230, 230, 48, 48);
+      }
       return canvas.toDataURL();
-    }, color);
+    }, { fill: color, accent });
     await page.getByLabel("Album artwork (optional)").setInputFiles({
       name: `${recipe}.png`, mimeType: "image/png", buffer: Buffer.from(dataUrl.split(",")[1] ?? "", "base64"),
     });
     await page.getByRole("checkbox", { name: /same recording/ }).check();
     await page.getByRole("button", { name: "Open player" }).click();
-    await expect(page.locator(".demo-sleeve")).toHaveAttribute("data-artwork-palette", "true");
-    await expect(page.locator(".demo-sleeve")).toHaveAttribute("data-theme", recipe);
-    if (index === 0) await page.getByRole("link", { name: "Library", exact: true }).click();
+    if (recipe !== pendingRecipe) {
+      await expect(page.locator(".demo-sleeve")).toHaveAttribute("data-artwork-palette", "true");
+      await expect(page.locator(".demo-sleeve")).toHaveAttribute("data-theme", recipe);
+    }
+    if (index < selected.length - 1) await page.getByRole("link", { name: "Library", exact: true }).click();
   }
 }
 
 test.use({ reducedMotion: "no-preference" });
 
-test("paired playlist and recording picker blend to the prepared album while preserving history", async ({ page }) => {
-  await page.addInitScript(() => {
-    if (!document.startViewTransition) return;
-    const start = document.startViewTransition.bind(document);
-    document.startViewTransition = (callback) => {
-      document.documentElement.dataset.transitionDialog = document.querySelector("dialog[open]") ? "open" : "closed";
-      return start(typeof callback === "function" ? async () => {
-        await callback();
-        const sleeve = document.querySelector<HTMLElement>(".demo-sleeve");
-        const font = sleeve?.style.getPropertyValue("--display-style");
-        const coverWidth = sleeve?.querySelector<HTMLImageElement>(".demo-cover img")?.naturalWidth;
-        document.documentElement.dataset.transitionTarget = `${sleeve?.dataset.theme}:${sleeve?.dataset.artworkPalette}:${font}:${coverWidth}`;
-      } : callback);
-    };
-  });
+const sleeve = (page: Page) => page.locator(".demo-sleeve");
+const back = (page: Page) => page.getByRole("button", { name: "Previous playlist track" });
+const next = (page: Page) => page.getByRole("button", { name: "Next playlist track" });
+
+test("a prepared recording updates its cover and type while only the backdrop blends", async ({ page }) => {
   await pairRecordings(page);
-  const canBlend = await page.evaluate(() => typeof document.startViewTransition === "function");
   const atMorning = page.url();
   const historyLength = await page.evaluate(() => history.length);
-  await page.getByRole("button", { name: "Previous playlist track" }).click();
-  await expect(page.getByRole("heading", { name: "Night Recording" })).toBeVisible();
-  if (canBlend) await expect(page.locator("html")).toHaveAttribute("data-transition-target", "blue-hour:true:italic:256");
+  await back(page).click();
+  await expect(page.getByRole("heading", { name: "Night Recording" })).toBeFocused();
+  await expect(sleeve(page)).toHaveAttribute("data-theme", "blue-hour");
+  await expect(sleeve(page).locator(".demo-now-playing img")).toHaveJSProperty("complete", true);
+  await expect.poll(() => sleeve(page).evaluate((element) => getComputedStyle(element).getPropertyValue("--display-style"))).toBe("normal");
   expect(await page.evaluate(() => history.length)).toBe(historyLength);
 
   await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
   await page.getByRole("button", { name: "Choose another recording" }).click();
   await page.getByRole("button", { name: /Morning Recording.*Playlist entry 2/ }).click();
   await expect(page).toHaveURL(atMorning);
-  if (canBlend) {
-    await expect(page.locator("html")).toHaveAttribute("data-transition-target", "paper-sun:true:normal:256");
-    await expect(page.locator("html")).toHaveAttribute("data-transition-dialog", "closed");
-  }
+  await expect(sleeve(page)).toHaveAttribute("data-theme", "paper-sun");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
   expect(await page.evaluate(() => history.length)).toBe(historyLength + 1);
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Night Recording" })).toBeFocused();
-  await expect(page.locator(".demo-sleeve")).toHaveAttribute("data-theme", "blue-hour");
 });
 
-test("slow fonts and reduced motion do not hold up a local recording switch", async ({ page }) => {
+test("the same album colors reach navigation, transport, slider, and the open source sheet", async ({ page, browserName }) => {
+  await pairRecordings(page);
+  const chrome = page.locator(".chromo-demo[data-listening]");
+  const play = page.getByRole("button", { name: "Play", exact: true });
+  const slider = page.getByRole("slider", { name: "Playback position" });
+  const playColor = await play.evaluate((button) => getComputedStyle(button).backgroundColor);
+  const before = await chrome.evaluate((element) => {
+    const css = getComputedStyle(element);
+    const head = element.querySelector(".studio-header");
+    const controls = element.querySelector(".demo-controls");
+    return {
+      page: css.backgroundColor,
+      header: head ? getComputedStyle(head).backgroundColor : "",
+      transport: controls ? getComputedStyle(controls).backgroundColor : "",
+    };
+  });
+  await expect(chrome).toHaveCSS("color-scheme", "light");
+  const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
+  for (let step = 0; step < 14 && !(await slider.evaluate((input) => document.activeElement === input)); step++) {
+    await page.keyboard.press(tab);
+  }
+  await expect(slider).toBeFocused();
+  await expect(slider).toHaveCSS("outline-style", "solid");
+  await slider.press("ArrowRight");
+  await expect.poll(() => slider.evaluate((input) => input.style.getPropertyValue("--played"))).not.toBe("0%");
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Lyrics source" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveCSS("color-scheme", "light");
+  await expect(dialog).toHaveCSS("background-color", await chrome.evaluate((element) => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--raised)";
+    element.appendChild(probe);
+    const result = getComputedStyle(probe).color;
+    probe.remove();
+    return result;
+  }));
+  await page.keyboard.press("Escape");
+
+  await back(page).click();
+  await expect(page.getByRole("heading", { name: "Night Recording" })).toBeFocused();
+  await expect(chrome).toHaveCSS("color-scheme", "dark");
+  await expect(chrome).not.toHaveCSS("background-color", before.page);
+  await expect(chrome.locator(".studio-header")).not.toHaveCSS("background-color", before.header);
+  await expect(chrome.locator(".demo-controls")).not.toHaveCSS("background-color", before.transport);
+  await expect(play).not.toHaveCSS("background-color", playColor);
+  await expect(slider).toHaveCSS("accent-color", await play.evaluate((button) => getComputedStyle(button).backgroundColor));
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await expect(page.locator(".chromo-demo")).not.toHaveAttribute("data-listening", /./);
+});
+
+test("unavailable display fonts leave playback ready and preserve motion preferences", async ({ page }) => {
   await pairRecordings(page);
   await page.evaluate(() => {
+    const check = document.fonts.check.bind(document.fonts);
     const load = document.fonts.load.bind(document.fonts);
-    document.fonts.load = (font, text) => text === "Night Recording" ? new Promise(() => {}) : load(font, text);
-    window.addEventListener("restore-fixture-font-load", () => { document.fonts.load = load; }, { once: true });
-    if (document.startViewTransition) {
-      const start = document.startViewTransition.bind(document);
-      document.startViewTransition = (callback) => {
-        document.documentElement.dataset.blended = "true";
-        return start(callback);
-      };
-    }
+    document.fonts.check = (font, sample) => font.startsWith("italic") ? false : check(font, sample);
+    document.fonts.load = (font, text) => font.startsWith("italic") ? new Promise(() => {}) : load(font, text);
   });
-  await page.getByRole("button", { name: "Previous playlist track" }).click();
+  await back(page).click();
   await expect(page.getByRole("heading", { name: "Night Recording" })).toBeFocused();
-  await expect(page.locator(".demo-sleeve")).toHaveAttribute("data-theme", "blue-hour");
+  await expect(sleeve(page)).toHaveAttribute("data-theme", "blue-hour");
+  await expect(sleeve(page)).toHaveCSS("--display", '"DM Sans Variable", system-ui, sans-serif');
   await expect(page.getByRole("button", { name: "Play", exact: true })).toBeEnabled();
-  await expect(page.locator("html")).not.toHaveAttribute("data-blended", "true");
-  await page.evaluate(() => window.dispatchEvent(new Event("restore-fixture-font-load")));
 
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.getByRole("button", { name: "Next playlist track" }).click();
+  await next(page).click();
   await expect(page.getByRole("heading", { name: "Morning Recording" })).toBeFocused();
-  await expect(page.locator(".demo-sleeve")).toHaveAttribute("data-theme", "paper-sun");
-  await expect(page.locator("html")).not.toHaveAttribute("data-blended", "true");
-
+  await expect(page.locator(".chromo-demo[data-listening]")).toHaveCSS("transition-property", "all");
+  await expect(page.locator(".chromo-demo[data-listening]")).toHaveCSS("transition-duration", "0s");
   await page.emulateMedia({ reducedMotion: "no-preference", contrast: "more" });
-  await page.getByRole("button", { name: "Previous playlist track" }).click();
+  await back(page).click();
   await expect(page.getByRole("heading", { name: "Night Recording" })).toBeFocused();
   await expect(page.locator(".demo-player")).toHaveAttribute("data-high-contrast", "true");
-  await expect(page.locator("html")).not.toHaveAttribute("data-blended", "true");
+  await expect(page.locator(".chromo-demo[data-listening]")).toHaveCSS("transition-duration", "0s");
+});
+
+test("rapid skips and a resize leave the current artwork, focus, and lyric contrast intact", async ({ page }) => {
+  await pairRecordings(page, recordings.slice(0, 3));
+  const main = page.locator(".chromo-demo[data-listening]");
+  await main.evaluate(async (stage) => Promise.all(stage.getAnimations().map((animation) => animation.finished)));
+  const colors = await main.evaluate(async (stage) => {
+    const settled = getComputedStyle(stage).getPropertyValue("--album-light");
+    const prev = document.querySelector<HTMLButtonElement>('[aria-label="Previous playlist track"]');
+    prev?.click();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const middle = getComputedStyle(stage).getPropertyValue("--album-light");
+    const target = stage.style.getPropertyValue("--album-light");
+    const active = stage.querySelector(".lyric-active");
+    const sleeve = stage.querySelector(".demo-sleeve");
+    const foreground = active ? getComputedStyle(active).color : "";
+    const background = sleeve ? getComputedStyle(sleeve).backgroundColor : "";
+    const currentButton = document.querySelector<HTMLButtonElement>('[aria-label="Previous playlist track"]');
+    currentButton?.click();
+    return { settled, middle, target, foreground, background };
+  });
+  expect(colors.middle).not.toBe(colors.target);
+  const rgb = (css: string): Rgb => {
+    const channels = css.match(/\d+(?:\.\d+)?/g)?.map(Number);
+    const [r, g, b] = channels ?? [];
+    if (r === undefined || g === undefined || b === undefined) throw new Error(`Expected RGB color, received ${css}`);
+    return [r, g, b];
+  };
+  expect(ratio(rgb(colors.foreground), rgb(colors.background))).toBeGreaterThanOrEqual(4.5);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("heading", { name: "Night Recording" })).toBeFocused();
+  await expect(sleeve(page)).toHaveAttribute("data-theme", "blue-hour");
+  await expect(sleeve(page)).toHaveAttribute("data-artwork-palette", "true");
+  await expect(page.locator("audio")).toHaveJSProperty("paused", true);
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeEnabled();
+  await expect(main).toHaveCSS("color-scheme", "dark");
+  await expect(main.locator(".demo-controls")).not.toHaveCSS("background-color", "rgb(23, 25, 20)");
+  await page.waitForTimeout(450);
+  await expect(page.getByRole("heading", { name: "Night Recording" })).toBeFocused();
+  await expect(sleeve(page).locator(".demo-now-playing img")).toHaveJSProperty("complete", true);
+});
+
+test("slightly different encodings of the same album cover share the presentation", async ({ page }) => {
+  await pairRecordings(page, [recordings[0], recordings[3]]);
+  await expect(sleeve(page)).toHaveAttribute("data-cover-layout", "start");
+  await page.locator(".chromo-demo[data-listening]").evaluate(async (stage) => Promise.all(stage.getAnimations().map((animation) => animation.finished)));
+  const original = await sleeve(page).evaluate((element) => ({
+    palette: getComputedStyle(element).backgroundColor,
+    lighting: getComputedStyle(element).getPropertyValue("--album-light"),
+    width: getComputedStyle(element).getPropertyValue("--cover-width"),
+  }));
+  await back(page).click();
+  await expect(page.getByRole("heading", { name: "Night Recording" })).toBeFocused();
+  await expect(sleeve(page)).toHaveCSS("background-color", original.palette);
+  await expect(sleeve(page)).toHaveCSS("--album-light", original.lighting);
+  await expect(sleeve(page)).toHaveCSS("--cover-width", original.width);
+});
+
+
+test("near-identical covers with different accents keep their own lighting", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await pairRecordings(page, [
+    { ...recordings[0], color: "#080808", accent: "#ff2020" },
+    { ...recordings[3], color: "#080808", accent: "#20ff20" },
+  ]);
+  const shell = page.locator(".chromo-demo[data-listening]");
+  const lighting = () => shell.evaluate((element) => (element as HTMLElement).style.getPropertyValue("--album-light"));
+  await expect.poll(lighting).toBe("#20ff20");
+  await back(page).click();
+  await expect.poll(lighting).toBe("#ff2020");
+  await next(page).click();
+  await expect.poll(lighting).toBe("#20ff20");
+});
+
+test("late artwork keeps the current lyric steady and activates at the next timed cue", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await holdArtwork(page, "delayed.png");
+  await page.goto("/local-audio");
+  const audio = Buffer.from(await demoAudio(50).arrayBuffer());
+  await page.getByLabel("Audio file", { exact: true }).setInputFiles({ name: "fixture.wav", mimeType: "audio/wav", buffer: audio });
+  await page.getByLabel("Recording title", { exact: true }).fill("Delayed cover");
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 72;
+    canvas.height = 48;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas unavailable");
+    ctx.fillStyle = "#12151f";
+    ctx.fillRect(0, 0, 72, 48);
+    ctx.fillStyle = "#f8f8e0";
+    ctx.fillRect(18, 8, 25, 25);
+    return canvas.toDataURL().split(",")[1] ?? "";
+  });
+  await page.getByLabel("Album artwork (optional)").setInputFiles({ name: "delayed.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  await page.getByRole("button", { name: "Open player" }).click();
+  await expect(sleeve(page).locator(".demo-cover-placeholder")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Import lyrics", exact: true }).click();
+  await page.getByLabel("Import lyrics for this recording").setInputFiles({
+    name: "lyrics.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:00.00] First phrase stays steady\n[00:03.50] Next phrase enters\n[00:07.00] A final phrase"),
+  });
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(.2);
+  await expect(sleeve(page).locator(".lyric-active")).toHaveText("First phrase stays steady");
+  const line = sleeve(page).locator(".lyric-active");
+  const lineGeometry = () => line.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const stage = element.closest(".demo-sleeve")?.getBoundingClientRect();
+    return { y: box.y - (stage?.y ?? 0), width: box.width, height: box.height };
+  });
+  const firstPosition = await lineGeometry();
+  const firstStyle = await sleeve(page).evaluate((element) => getComputedStyle(element).getPropertyValue("--display"));
+  const chrome = page.locator(".chromo-demo[data-listening]");
+  const fallbackColor = await chrome.evaluate((element) => getComputedStyle(element).backgroundColor);
+  await page.evaluate(() => document.dispatchEvent(new Event("release-test-cover")));
+  await expect(sleeve(page).locator(".demo-now-playing img")).toBeVisible();
+  await expect(chrome).not.toHaveCSS("background-color", fallbackColor);
+  await expect(sleeve(page).locator(".lyric-active")).toHaveText("First phrase stays steady");
+  await expect(sleeve(page)).toHaveCSS("--display", firstStyle);
+  await expect(sleeve(page)).not.toHaveAttribute("data-cover-layout", /./);
+  expect(await lineGeometry()).toEqual(firstPosition);
+  await page.locator("audio").evaluate((audio: HTMLAudioElement) => { audio.currentTime = 3.52; });
+  await expect(line).toHaveText("Next phrase enters");
+  await expect(sleeve(page)).toHaveAttribute("data-cover-layout", /^(start|center|end)$/);
+  const shape = await sleeve(page).locator(".demo-now-playing img").evaluate((img: HTMLImageElement) => img.naturalWidth / img.naturalHeight);
+  expect(shape).toBeGreaterThan(1.45);
+  expect(shape).toBeLessThan(1.55);
+});
+
+
+test("a decoded cover from a discarded queue cannot take over the current sleeve", async ({ page }) => {
+  await holdArtwork(page, "afterimage.png");
+  await pairRecordings(page, recordings.slice(0, 3), "afterimage");
+  await expect(page.locator("html")).toHaveAttribute("data-fixture-artwork", "pending");
+  await expect(sleeve(page).locator(".demo-cover-placeholder")).toBeVisible();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.getByRole("button", { name: "Clear imported playlist" }).click();
+  await page.getByRole("link", { name: "Open player" }).click();
+  await expect(page.getByRole("heading", { name: "Porch Light" })).toBeFocused();
+  const chrome = page.locator(".chromo-demo[data-listening]");
+  const pageColor = await chrome.evaluate((element) => getComputedStyle(element).backgroundColor);
+  await page.evaluate(() => document.dispatchEvent(new Event("release-test-cover")));
+  await expect(page.locator("html")).toHaveAttribute("data-fixture-artwork", "decoded");
+  await expect(sleeve(page)).toHaveAttribute("data-theme", "blue-hour");
+  await expect(sleeve(page)).not.toHaveAttribute("data-local-album", /./);
+  await expect(chrome).toHaveCSS("background-color", pageColor);
+  await expect(page.getByRole("heading", { name: "Porch Light" })).toBeFocused();
+});
+
+test("a cold same-album cover does not stop preloading the next distinct album", async ({ page }) => {
+  await page.addInitScript(() => {
+    const decode = window.createImageBitmap.bind(window);
+    window.createImageBitmap = async (source) => {
+      if (source instanceof File) {
+        document.documentElement.dataset.decodedCovers += `|${source.name}`;
+      }
+      return decode(source);
+    };
+  });
+  await pairRecordings(page, [
+    recordings[0], recordings[3], recordings[1], recordings[2],
+    { title: "Last Recording", album: "Last", color: "#333333", recipe: "blue-hour" },
+  ]);
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.locator("html").evaluate((html) => { html.dataset.decodedCovers = ""; });
+  await page.getByRole("link", { name: /play local audio for Night Recording/i }).click();
+  await expect(page.getByRole("heading", { name: "Night Recording", exact: true })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-decoded-covers", /paper-sun\.png/);
+});
+
+test("saved intensity changes the glow for a local cover with a distinct accent", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await pairRecordings(page, [{ ...recordings[0], color: "#080808", accent: "#ff2020" }]);
+  const recordingUrl = page.url();
+  const glow = () => sleeve(page).locator(".demo-now-playing").evaluate((rail) =>
+    getComputedStyle(rail, "::before").backgroundImage);
+  const samples = [];
+  for (const intensity of ["low", "high"]) {
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await page.getByLabel("Album background intensity").selectOption(intensity);
+    await page.getByRole("button", { name: "Save settings" }).click();
+    await page.goBack();
+    await expect(page).toHaveURL(recordingUrl);
+    await expect(page.locator(".chromo-demo")).toHaveAttribute("data-listening-local-accent", "");
+    samples.push(await glow());
+  }
+  expect(samples[0]).toContain("radial-gradient");
+  expect(samples[1]).toContain("radial-gradient");
+  expect(samples[0]).not.toBe(samples[1]);
 });

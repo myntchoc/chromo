@@ -27,6 +27,7 @@ def valid_key(value):
 def evaluate_cases(cases, observations):
     observed = eligible = correct_editions = wrong_editions = covered = 0
     correct = assessed = accepted = exact = substitutes = neutral = 0
+    edition_outcomes = {}
     for case in cases:
         expected_edition = case["editionKey"]
         labels = case["roles"]
@@ -49,12 +50,15 @@ def evaluate_cases(cases, observations):
         accepted += len(verified)
         assessed += sum(edition != expected_edition or role in labels or not font for role, font in verified.items())
         correct += len(matching)
+        if verified and expected_edition is not None:
+            edition_outcomes[expected_edition] = edition_outcomes.get(expected_edition, True) and len(matching) == len(verified)
         exact += any(roles[role]["method"] == "verified-original" and (roles[role].get("font") or {}).get("id") == verified[role]
                      for role in matching)
         substitutes += any(roles[role]["method"] in ("same-family-variant", "knowledge-based-substitute")
                            and (roles[role].get("font") or {}).get("id") for role in matching)
         neutral += roles.get("album-title", {}).get("method") == "neutral-fallback"
     precision = proportion(correct, assessed)
+    edition_precision = proportion(sum(edition_outcomes.values()), len(edition_outcomes))
     missing = len(cases) - observed
     unassessed = accepted - assessed
     if missing or unassessed or not assessed:
@@ -62,7 +66,7 @@ def evaluate_cases(cases, observations):
     elif correct / assessed < TARGET_PRECISION:
         gate = "failed"
     else:
-        gate = "passed" if precision["wilson95"][0] >= TARGET_PRECISION else "inconclusive"
+        gate = "passed" if edition_precision["total"] and edition_precision["wilson95"][0] >= TARGET_PRECISION else "inconclusive"
     return {
         "cases": len(cases),
         "observedCases": observed,
@@ -73,7 +77,7 @@ def evaluate_cases(cases, observations):
         "acceptedVerifiedRoles": accepted,
         "unassessedVerifiedRoles": unassessed,
         "verifiedAttributionPrecision": precision,
-        "verifiedAttributionGate": {"target": TARGET_PRECISION, "status": gate},
+        "verifiedAttributionGate": {"target": TARGET_PRECISION, "status": gate, "byEdition": edition_precision},
         "exactOriginalSelections": proportion(exact, observed),
         "substituteSelections": proportion(substitutes, observed),
         "neutralAlbumTitleSelections": proportion(neutral, observed),
@@ -85,6 +89,7 @@ def evaluate(expected, observed):
     observed = by_id(observed)
     if unknown := observed.keys() - expected.keys():
         raise ValueError(f"Unexpected observed case IDs: {', '.join(sorted(unknown))}")
+    edition_splits = {}
     for case in expected.values():
         if (case["split"] not in SPLITS or not valid_key(case["editionKey"])
                 or not isinstance(case["evidence"], str) or not case["evidence"].strip()
@@ -92,6 +97,9 @@ def evaluate(expected, observed):
                 or any(not valid_key(font) for font in case["roles"].values())
                 or case["editionKey"] is None and case["roles"]):
             raise ValueError(f"Invalid expected label for {case['id']}")
+        edition = case["editionKey"]
+        if edition is not None and edition_splits.setdefault(edition, case["split"]) != case["split"]:
+            raise ValueError(f"Edition appears in multiple splits: {edition}")
     return {
         "splits": {split: evaluate_cases([case for case in expected.values() if case["split"] == split], observed)
                    for split in SPLITS},

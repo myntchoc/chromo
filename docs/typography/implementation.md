@@ -1098,9 +1098,10 @@ checks at desktop and mobile sizes.
 `typography/evaluate_knowledge.py` scores saved resolver profiles against
 separately sourced edition and role labels. It reports attribution
 precision, edition accuracy, rendering methods, missing observations and
-unlabeled accepted roles by development and held-out split. The precision
-interval assumes independent observations. Correlated roles or repeated
-editions cannot substitute for independent samples. An empty-input run
+unlabeled accepted roles by development and held-out split. The precision gate uses
+one outcome per edition. All accepted roles must be correct for the edition
+to succeed. The scorer rejects editions shared across development and held-out
+splits. The interval still assumes the distinct editions are independent. An empty-input run
 correctly reports the 98% gate as inconclusive. Automated scoring does not
 establish perceptual fidelity on its own.
 
@@ -1116,3 +1117,9 @@ Local verification passed 254 TypeScript tests, 62 Python tests and
 35 subtests, typecheck, lint, migration consistency and Pages smoke.
 Hosted checks and the independent precision and fidelity targets remain
 unverified.
+
+The post-review full browser run passed 616 tests across Chromium and
+WebKit, including variable-font playback upgrades. Sixteen private mascot
+checks were skipped because their assets were unavailable. The knowledge
+benchmark regression verifies that 250 repeated observations of one edition
+provide only one edition outcome for the precision gate.

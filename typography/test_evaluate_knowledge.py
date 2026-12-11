@@ -65,3 +65,15 @@ def test_empty_and_mismatched_inputs_do_not_establish_precision():
         evaluate([], [profile("unknown", {})])
     with pytest.raises(ValueError, match="duplicate case ID"):
         evaluate([label("duplicate", {}), label("duplicate", {})], [])
+
+
+def test_repeated_edition_does_not_inflate_gate_and_cannot_cross_splits():
+    ids = [str(index) for index in range(250)]
+    expected = [label(key, {"album-title": "font.original"}) for key in ids]
+    observed = [profile(key, {"album-title": verified("font.original")}) for key in ids]
+    scored = evaluate(expected, observed)["splits"]["held-out"]
+    assert scored["verifiedAttributionPrecision"]["hits"] == 250
+    assert scored["verifiedAttributionGate"]["byEdition"]["total"] == 1
+    assert scored["verifiedAttributionGate"]["status"] == "inconclusive"
+    with pytest.raises(ValueError, match="multiple splits"):
+        evaluate([*expected, label("leak", {}, split="development")], observed)

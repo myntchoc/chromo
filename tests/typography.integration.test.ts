@@ -1045,48 +1045,62 @@ it("merges scoped results and supersedes a cached inference without losing its e
   }
 });
 
-it("clears cached OCR results when artwork analysis permission is withdrawn", async () => {
+it("purges OCR jobs and derived profile snapshots when artwork permission is withdrawn", async () => {
+  const root = await mkdtemp(join(tmpdir(), "chromo-grant-withdrawal-"));
   const key = "role-scope.withdrawn-artwork";
   const artworkHash = "8".repeat(64);
+  const reference = { provider: "spotify", id: "role-scope-withdrawn-artwork" } as const;
   const scopedRelease: ReleaseEdition = {
     key, title: "Withdrawn Artwork", artist: "Fixture Artist", edition: "Original", artworkHash,
-    references: [{ provider: "spotify", id: "role-scope-withdrawn-artwork" }], evidence: "Permission fixture.",
+    references: [reference], evidence: "Permission fixture.",
   };
+  const grant = { sha256: artworkHash, source: "owned", analyze: true, retainDerived: true, publishEvidence: true };
+  const result = { model: typographyModelVersion, catalogVersion: catalog, artworkHash, regions: [] };
   try {
-    await db.insert(typographyEditions).values({ key, release: scopedRelease, artworkGrant: {
-      sha256: artworkHash, source: "owned", analyze: false, retainDerived: false,
-    } });
-    await db.insert(typographyReferences).values({ key: "spotify:role-scope-withdrawn-artwork", editionKey: key });
+    await db.insert(typographyEditions).values({ key, release: scopedRelease, artworkGrant: grant });
+    await db.insert(typographyReferences).values({ key: `spotify:${reference.id}`, editionKey: key });
     await db.execute(sql`insert into typography_jobs (id, edition_key, artwork_hash, catalog_version,
       model_version, status, result) select ${typographyJobId(catalog)}, e.key, e.release->>'artworkHash',
-      ${catalog}, ${typographyModelVersion}, 'completed', ${JSON.stringify({
-        model: typographyModelVersion, catalogVersion: catalog, artworkHash, regions: [],
-      })}::jsonb from typography_editions e where e.key = ${key}`);
+      ${catalog}, ${typographyModelVersion}, 'completed', ${JSON.stringify(result)}::jsonb
+      from typography_editions e where e.key = ${key}`);
+    const original = await repo.profile(reference);
+    expect(original?.recognition).toEqual(result);
+    if (!original) throw new Error("Expected a persisted recognition profile");
+
+    await db.update(typographyEditions).set({ artworkGrant: null }).where(eq(typographyEditions.key, key));
     await enqueueTypography(db, catalog);
     const [scheduledJob] = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
     expect(scheduledJob).toMatchObject({ status: "restricted", result: null });
-    await db.update(typographyJobs).set({ status: "completed", result: {
-      model: typographyModelVersion, catalogVersion: catalog, artworkHash, regions: [],
-    } }).where(eq(typographyJobs.editionKey, key));
+    expect(await db.select().from(typographyProfiles).where(eq(typographyProfiles.id, original.id))).toEqual([]);
 
-    const profile = await repo.profile({ provider: "spotify", id: "role-scope-withdrawn-artwork" });
-    const [job] = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
-    expect(profile?.roles["artist-name"]?.method).toBe("neutral-fallback");
-    expect(job).toMatchObject({ status: "restricted", result: null, lease: null });
+    await db.update(typographyEditions).set({ artworkGrant: grant }).where(eq(typographyEditions.key, key));
+    await db.update(typographyJobs).set({ status: "completed", result }).where(eq(typographyJobs.editionKey, key));
+    const restored = await repo.profile(reference);
+    expect(restored?.id).toBe(original.id);
 
-    await db.update(typographyJobs).set({ status: "completed", result: {
-      model: typographyModelVersion, catalogVersion: catalog, artworkHash, regions: [],
-    } }).where(eq(typographyJobs.editionKey, key));
     await db.update(typographyEditions).set({
       release: { ...scopedRelease, artworkHash: null }, artworkGrant: null,
     }).where(eq(typographyEditions.key, key));
-
-    const profileWithoutArtwork = await repo.profile({ provider: "spotify", id: "role-scope-withdrawn-artwork" });
-    expect(profileWithoutArtwork?.recognition).toBeNull();
+    const withoutArtwork = await repo.profile(reference);
+    expect(withoutArtwork?.recognition).toBeNull();
+    expect(withoutArtwork?.roles["artist-name"]?.method).toBe("neutral-fallback");
     const [jobWithoutArtwork] = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
     expect(jobWithoutArtwork).toMatchObject({ status: "restricted", result: null, lease: null });
+    const remaining = await db.select().from(typographyProfiles).where(eq(typographyProfiles.editionKey, key));
+    expect(remaining.map(({ id }) => id)).toEqual([withoutArtwork?.id]);
+
+    await db.update(typographyEditions).set({ release: scopedRelease, artworkGrant: grant }).where(eq(typographyEditions.key, key));
+    await db.update(typographyJobs).set({ status: "completed", result }).where(eq(typographyJobs.editionKey, key));
+    expect((await repo.profile(reference))?.id).toBe(original.id);
+    const withdrawalManifest = join(root, "edition.json");
+    await writeFile(withdrawalManifest, JSON.stringify({ release: scopedRelease }));
+    await importRelease(db, withdrawalManifest);
+    expect(await db.select().from(typographyProfiles).where(eq(typographyProfiles.id, original.id))).toEqual([]);
+    const [withdrawn] = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
+    expect(withdrawn).toMatchObject({ status: "restricted", result: null, lease: null });
   } finally {
     await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
+    await rm(root, { recursive: true, force: true });
   }
 });
 

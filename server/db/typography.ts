@@ -15,7 +15,7 @@ import {
   typographyReferences,
 } from "./schema";
 
-import { typographyJobId, typographyModelVersion } from "./typography-job";
+import { purgeUnauthorizedTypography, typographyJobId, typographyModelVersion } from "./typography-job";
 
 const resolverVersion = "typography-1";
 function decodeStoredArray<T>(schema: z.ZodType<T[]>) {
@@ -234,16 +234,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
           analysis = { ...latestResult, regions: [...regions.values()] };
         }
       } else {
-        await db.execute(sql`
-          update typography_jobs j set status = 'restricted', result = null, lease = null, updated_at = now()
-          from typography_editions e where e.key = ${release.key} and e.active and j.edition_key = e.key
-            and j.status <> 'restricted'
-            and (e.artwork_grant is null or e.artwork_grant->>'analyze' is distinct from 'true'
-              or e.artwork_grant->>'retainDerived' is distinct from 'true'
-              or (e.artwork_grant->>'source' is distinct from 'owned'
-                and e.artwork_grant->>'source' is distinct from 'licensed')
-              or e.artwork_grant->>'sha256' is distinct from e.release->>'artworkHash')
-        `);
+        await db.execute(purgeUnauthorizedTypography(release.key));
       }
       const ids = [...new Set([
         ...claims.map((claim) => claim.fontId),

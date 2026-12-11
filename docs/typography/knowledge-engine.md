@@ -23,7 +23,7 @@ model or add another database or job queue.
 | 7D Evidence | Imports preserve immutable claim rows, increment revisions and link superseded claims. Official or documented identity stays verified even when the cover treatment is modified; rendering authorization remains separate. | Normalize family aliases further and evaluate complex conflicting sources on independently reviewed releases. |
 | 7E Substitutes | Edition manifests can record a reviewed substitute for the album title or artist name. The resolver requires a matching verified attribution, licensed catalog delivery, and glyph coverage. The inspector shows the original family and stored reason. Licensed variants of the same catalog family take precedence over reviewed cross-family substitutes. | Measure human fidelity on independent covers. |
 | 7F Resolution | Profile reads reuse completed recognition per role. A reviewed album-title attribution skips new title work without blocking an unresolved artist-name role. New jobs cover the exact set of missing roles; legacy jobs cover both. Personal overrides stay separate. Chromium and WebKit verify a late catalog lyric font applies on the next cue without interrupting local audio. | Verify other upgrade paths and the warm-cache discovery guarantee. |
-| 7G Persistence | Editions, references, versioned knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. Withdrawing an artwork analysis grant restricts queued and completed jobs and clears derived recognition results, including when a profile read finds the artwork hash and grant removed. Profile reads requeue a stale role scope when a reviewed claim is withdrawn. | Configure shared provider limits for approved adapters, audit source policies, and expand invalidation for knowledge and substitute changes. |
+| 7G Persistence | Editions, references, versioned knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. Withdrawing an artwork analysis grant restricts queued and completed jobs and purges derived OCR results and profile snapshots. Import, scheduler, and profile tests cover the cleanup. Profile reads requeue a stale role scope when a reviewed claim is withdrawn. | Configure shared provider limits for approved adapters, audit source policies, and expand invalidation for knowledge and substitute changes. |
 | 7H Corrections | The inspector accepts factual corrections with HTTPS evidence links and visual feedback. Operators can list pending or decided corrections, accept or reject reports, withdraw a reviewed claim, or restore a historical review as a new revision. Decisions can reference a matching correction. | Expand the original-versus-rendered explanation to other roles and verify the moderation workflow on the hosted database. |
 | 7I Evaluation | A 45-cover, five-manifest licensed OCR set and masked player comparisons are available. | Independent typeface labels and held-out knowledge cases, cohort metrics, all ten end-to-end scenarios, hosted rehearsal and an honest production-readiness report. |
 
@@ -558,3 +558,10 @@ a completed result. If the grant or edition is gone, the lease closes as
 restricted and the result stays empty. A regression pauses the recognizer,
 withdraws the grant, and releases the recognizer. The old worker saved the
 result. The corrected worker leaves no derived data after the withdrawal.
+
+Withdrawal cleanup also deletes historical profiles derived from artwork
+that the edition can no longer retain. Edition import runs cleanup in its
+write transaction. Profile lookup and worker scheduling can also clean up
+after a grant is removed. Snapshots with no OCR data and historical
+inferences for still-authorized artwork remain available. This applies to
+database records. It cannot recall data already delivered to a client.

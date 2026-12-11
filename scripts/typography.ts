@@ -15,7 +15,7 @@ import { z } from "zod";
 import { assetHash, claimAcceptanceDecision, claimRevisionDecision, correctionRejection, edition, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, recognition, releaseReference, renderingFont, sourceBackedKnowledgeClaim, typographyRecognitionRoles, type KnowledgeClaim } from "../shared/typography";
 import { typographyAssets, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
-import { typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
+import { purgeUnauthorizedTypography, retainsArtworkRecognition, typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
 import { readLatestMusicBrainzEvidence, typographyDiscoveryMissStore, typographyMusicBrainzEvidenceStore, typographyProviderRateGate } from "../server/db/typography-provider-state";
 import { lookupMusicBrainzRelease } from "../server/typography-musicbrainz";
 import { parseDatabaseEnv } from "../server/env";
@@ -253,6 +253,7 @@ export async function importRelease(db: Db, path: string) {
     select incoming_marks.id, saved.key, incoming_marks.hash, incoming_marks.lettering, true from incoming_marks cross join saved
     on conflict (id) do update set hash = excluded.hash, lettering = excluded.lettering, active = true
     `);
+    await tx.execute(purgeUnauthorizedTypography(release.key));
   });
   log({ event: "typography_release_imported", release: release.key, references: new Set(keys).size });
 }
@@ -275,15 +276,7 @@ export async function enqueueTypography(db: Db, catalogVersion: string) {
   const currentScopes = [typographyRecognitionRoles, ...typographyRecognitionRoles.map((role) => [role] as const)];
   const currentIds = currentScopes.map((scope) => typographyJobId(catalogVersion, scope));
   const currentIdsSql = sql.join(currentIds, sql`, `);
-  await db.execute(sql`
-    update typography_jobs j set status = 'restricted', result = null, lease = null, updated_at = now()
-    from typography_editions e where j.edition_key = e.key and e.active and j.status <> 'restricted'
-      and (e.artwork_grant is null or e.artwork_grant->>'analyze' is distinct from 'true'
-        or e.artwork_grant->>'retainDerived' is distinct from 'true'
-        or (e.artwork_grant->>'source' is distinct from 'owned'
-          and e.artwork_grant->>'source' is distinct from 'licensed')
-        or e.artwork_grant->>'sha256' is distinct from e.release->>'artworkHash')
-  `);
+  await db.execute(purgeUnauthorizedTypography());
   await db.execute(sql`
     update typography_jobs j set status = 'stale', lease = null, updated_at = now()
     from typography_editions e where j.edition_key = e.key and j.status in ('pending', 'processing', 'retryable')
@@ -414,11 +407,7 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
       }
       const canRetain = sql`exists (
         select 1 from typography_editions e
-        where e.key = ${job.editionKey} and e.active and e.release->>'artworkHash' = ${job.artworkHash}
-          and e.artwork_grant->>'sha256' = ${job.artworkHash}
-          and e.artwork_grant->>'source' in ('owned', 'licensed')
-          and e.artwork_grant->'analyze' = 'true'::jsonb
-          and e.artwork_grant->'retainDerived' = 'true'::jsonb
+        where e.key = ${job.editionKey} and ${retainsArtworkRecognition(sql`${job.artworkHash}`)}
       )`;
       const [updated] = await db.update(typographyJobs).set({
         status: sql`case when ${canRetain} then 'completed' else 'restricted' end`,

@@ -1,0 +1,1 @@
+ALTER TABLE "typography_feedback" ADD COLUMN "rejection" jsonb;

@@ -12,7 +12,7 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { drizzle as pgliteDrizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
-import { assetHash, claimAcceptanceDecision, claimRevisionDecision, edition, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, recognition, releaseReference, renderingFont, sourceBackedKnowledgeClaim, typographyRecognitionRoles, type KnowledgeClaim } from "../shared/typography";
+import { assetHash, claimAcceptanceDecision, claimRevisionDecision, correctionRejection, edition, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, recognition, releaseReference, renderingFont, sourceBackedKnowledgeClaim, typographyRecognitionRoles, type KnowledgeClaim } from "../shared/typography";
 import { typographyAssets, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
@@ -428,13 +428,30 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
   }
 }
 
-export async function listTypographyCorrections(db: Db, releaseKey: string, limit: number) {
+const correctionQueueView = z.enum(["all", "pending"]);
+const correctionStatus = z.enum(["pending", "accepted", "rejected"]);
+
+function hasAcceptedCorrection(editionKey: string) {
+  return sql`exists (
+    select 1 from typography_knowledge
+    where edition_key = ${editionKey} and claim->'decision'->>'action' = 'accept'
+      and claim->'decision'->>'reportId' = ${typographyFeedback.id}::text
+  )`;
+}
+
+export async function listTypographyCorrections(db: Db, releaseKey: string, limit: number,
+  view: z.infer<typeof correctionQueueView> = "all") {
+  const accepted = hasAcceptedCorrection(releaseKey);
   return db.select({
     id: typographyFeedback.id, report: typographyFeedback.report, createdAt: typographyFeedback.createdAt,
-  }).from(typographyFeedback).where(sql`
-    ${typographyFeedback.report}->>'release' = ${releaseKey}
-    and ${typographyFeedback.report}->>'kind' = 'factual-correction'
-  `).orderBy(desc(typographyFeedback.createdAt), desc(typographyFeedback.id)).limit(limit);
+    rejection: typographyFeedback.rejection,
+    status: sql`case when ${typographyFeedback.rejection} is not null then 'rejected'
+      when ${accepted} then 'accepted' else 'pending' end`.mapWith((value) => correctionStatus.parse(value)),
+  }).from(typographyFeedback).where(and(
+    sql`${typographyFeedback.report}->>'release' = ${releaseKey}
+      and ${typographyFeedback.report}->>'kind' = 'factual-correction'`,
+    view === "pending" ? sql`${typographyFeedback.rejection} is null and not ${accepted}` : undefined,
+  )).orderBy(desc(typographyFeedback.createdAt), desc(typographyFeedback.id)).limit(limit);
 }
 
 export function listTypographyClaimHistory(db: Db, editionKey: string, limit: number) {
@@ -508,13 +525,14 @@ export async function acceptTypographyCorrection(db: Db, input: z.input<typeof c
   const { editionKey, claimId, currentRevision, decision, claim: reviewedEvidence } = correctionAcceptance.parse(input);
   return db.transaction(async (tx) => {
     await lockTypographyEdition(tx, editionKey);
-    const [correction] = await tx.select({ report: typographyFeedback.report }).from(typographyFeedback)
+    const [correction] = await tx.select({ report: typographyFeedback.report, rejection: typographyFeedback.rejection }).from(typographyFeedback)
       .innerJoin(typographyEditions, eq(typographyEditions.key, editionKey))
       .where(and(eq(typographyFeedback.id, decision.reportId), eq(typographyEditions.active, true)));
     if (correction?.report.kind !== "factual-correction" || correction.report.release !== editionKey ||
         correction.report.role !== reviewedEvidence.role || correction.report.evidence !== reviewedEvidence.source) {
       throw new Error("A correction must supply the reviewed source for this edition and role");
     }
+    if (correction.rejection) throw new Error("This correction has a rejection decision");
     const history = await tx.select().from(typographyKnowledge).where(eq(typographyKnowledge.editionKey, editionKey));
     if (history.some(({ claim }) => claim.decision?.action === "accept" && claim.decision.reportId === decision.reportId)) {
       throw new Error("This correction already has an acceptance decision");
@@ -540,9 +558,28 @@ export async function acceptTypographyCorrection(db: Db, input: z.input<typeof c
   });
 }
 
+const correctionRejectionRequest = z.object({
+  editionKey: fontId, decision: correctionRejection,
+}).strict();
+
+export async function rejectTypographyCorrection(db: Db, input: z.input<typeof correctionRejectionRequest>) {
+  const { editionKey, decision } = correctionRejectionRequest.parse(input);
+  return db.transaction(async (tx) => {
+    await lockTypographyEdition(tx, editionKey);
+    const [saved] = await tx.update(typographyFeedback).set({ rejection: decision }).where(and(
+      eq(typographyFeedback.id, decision.reportId),
+      sql`${typographyFeedback.report}->>'release' = ${editionKey}
+        and ${typographyFeedback.report}->>'kind' = 'factual-correction'
+        and ${typographyFeedback.rejection} is null and not ${hasAcceptedCorrection(editionKey)}`,
+    )).returning({ id: typographyFeedback.id });
+    if (!saved) throw new Error("The correction is missing or already has a decision");
+    return saved.id;
+  });
+}
+
 async function main() {
   const [workspace, action, source, extra, budget] = process.argv.slice(2);
-  if (!workspace || !action || !source) throw new Error("Use: typography.ts local:<database-dir>|neon import|publish|process|inspect|corrections|claim-history|revise-claim|accept-correction|lookup-musicbrainz|musicbrainz-evidence <source> [extra] [job-limit]");
+  if (!workspace || !action || !source) throw new Error("Use: typography.ts local:<database-dir>|neon import|publish|process|inspect|corrections|claim-history|revise-claim|accept-correction|reject-correction|lookup-musicbrainz|musicbrainz-evidence <source> [extra] [job-limit]");
   if (action === "process" && !process.env.TYPOGRAPHY_TESSDATA_DIR) {
     throw new Error("Set TYPOGRAPHY_TESSDATA_DIR to the installed pinned OCR packs before processing");
   }
@@ -564,6 +601,10 @@ async function main() {
     if (local) await migrate(pgliteDrizzle(local), { migrationsFolder: "drizzle" });
     if (action === "publish") await publishCatalog(db, resolve(source));
     else if (action === "import") await importRelease(db, resolve(source));
+    else if (action === "reject-correction") {
+      const input = JSON.parse((await readLocal(dirname(resolve(source)), source.split("/").at(-1) ?? "", 16 * 1024)).toString());
+      log({ correction: await rejectTypographyCorrection(db, correctionRejectionRequest.parse(input)), status: "rejected" });
+    }
     else if (action === "accept-correction") {
       const input = JSON.parse((await readLocal(dirname(resolve(source)), source.split("/").at(-1) ?? "", 16 * 1024)).toString());
       log({ revision: await acceptTypographyCorrection(db, correctionAcceptance.parse(input)) });
@@ -598,7 +639,8 @@ async function main() {
     else if (action === "corrections") {
       const releaseKey = fontId.parse(source);
       const limit = z.int().min(1).max(100).parse(extra === undefined ? 25 : Number(extra));
-      log({ corrections: await listTypographyCorrections(db, releaseKey, limit) });
+      const view = correctionQueueView.parse(budget ?? "all");
+      log({ corrections: await listTypographyCorrections(db, releaseKey, limit, view) });
     }
     else if (action === "inspect" && extra) {
       const reference = releaseReference.parse({ provider: source, id: extra });

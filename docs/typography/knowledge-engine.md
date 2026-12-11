@@ -24,7 +24,7 @@ model or add another database or job queue.
 | 7E Substitutes | Edition manifests can record a reviewed substitute for the album title or artist name. The resolver requires a matching verified attribution, licensed catalog delivery, and glyph coverage. The inspector shows the original family and stored reason. Licensed variants of the same catalog family take precedence over reviewed cross-family substitutes. | Measure human fidelity on independent covers. |
 | 7F Resolution | Profile reads reuse completed recognition per role. A reviewed album-title attribution skips new title work without blocking an unresolved artist-name role. New jobs cover the exact set of missing roles; legacy jobs cover both. Personal overrides stay separate. Chromium and WebKit verify a late catalog lyric font applies on the next cue without interrupting local audio. | Verify other upgrade paths and the warm-cache discovery guarantee. |
 | 7G Persistence | Editions, references, versioned knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. Withdrawing an artwork analysis grant restricts queued and completed jobs and clears derived recognition results, including when a profile read finds the artwork hash and grant removed. Profile reads requeue a stale role scope when a reviewed claim is withdrawn. | Configure shared provider limits for approved adapters, audit source policies, and expand invalidation for knowledge and substitute changes. |
-| 7H Corrections | The inspector accepts factual corrections with HTTPS evidence links and visual feedback. Operators can list factual corrections and claim history, withdraw a reviewed claim, or restore a historical review as a new revision. Decisions can reference a matching correction. | Add a reviewed rejection queue and expand the original-versus-rendered explanation to other roles. |
+| 7H Corrections | The inspector accepts factual corrections with HTTPS evidence links and visual feedback. Operators can list pending or decided corrections, accept or reject reports, withdraw a reviewed claim, or restore a historical review as a new revision. Decisions can reference a matching correction. | Expand the original-versus-rendered explanation to other roles and verify the moderation workflow on the hosted database. |
 | 7I Evaluation | A 45-cover, five-manifest licensed OCR set and masked player comparisons are available. | Independent typeface labels and held-out knowledge cases, cohort metrics, all ten end-to-end scenarios, hosted rehearsal and an honest production-readiness report. |
 
 ## Reproduced branch baseline
@@ -408,3 +408,21 @@ An edition reimport preserves moderation revisions for claim lineages it
 does not include. Operators can withdraw or restore the accepted evidence
 using the existing revision commands. The integration test verifies the
 submission, review, publication, private audit details, and reimport.
+
+## Reject a correction
+
+Migration `0010` adds a private rejection record to factual feedback.
+Operators can list pending reports for one edition and record a reason for
+rejection.
+
+```sh
+npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db corrections field-notes.first 25 pending
+npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db reject-correction /path/to/rejection.json
+```
+
+The rejection file contains an `editionKey` and a `decision` with
+`action: "reject"`, `reportId`, `reviewerId`, `reviewedOn`, and
+`reason`. Accepted and rejected reports leave the pending list. Use the
+default list view to see all factual reports with their status. The
+acceptance and rejection commands share the edition lock and refuse a
+second decision. Rejection does not modify claim history or profiles.

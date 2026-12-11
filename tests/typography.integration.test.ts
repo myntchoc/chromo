@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { acceptTypographyCorrection, claimTypography, consumeTypography, enqueueTypography, importRelease, listTypographyClaimHistory, listTypographyCorrections, reviseTypographyClaim } from "../scripts/typography";
+import { acceptTypographyCorrection, claimTypography, consumeTypography, enqueueTypography, importRelease, listTypographyClaimHistory, listTypographyCorrections, rejectTypographyCorrection, reviseTypographyClaim } from "../scripts/typography";
 import { handleApi, type ApiServices } from "../server/api";
 import { createRepository } from "../server/db/repository";
 import {
@@ -405,6 +405,7 @@ it("publishes community evidence only after matching operator review", async () 
     })).rejects.toThrow(/reviewed source/);
     expect(await listTypographyClaimHistory(db, key, 25)).toEqual([]);
 
+    expect(await listTypographyCorrections(db, key, 25, "pending")).toMatchObject([{ id, status: "pending" }]);
     const revision = await acceptTypographyCorrection(db, review);
     const after = profileBody.parse(await (await request(profilePath)).json()).profile;
     expect(after.id).not.toBe(before.id);
@@ -416,6 +417,32 @@ it("publishes community evidence only after matching operator review", async () 
     const [accepted] = await listTypographyClaimHistory(db, key, 25);
     expect(accepted).toMatchObject({ id: revision, active: true, claim: { decision: review.decision, claimVersion: 1 } });
     await expect(acceptTypographyCorrection(db, review)).rejects.toThrow(/already has an acceptance decision/);
+
+    await expect(listTypographyCorrections(db, key, 25, "pending")).resolves.toEqual([]);
+    expect(await listTypographyCorrections(db, key, 25)).toMatchObject([{ id, status: "accepted" }]);
+
+    const second = await request("feedback", {
+      method: "POST", headers: { authorization: "Bearer user_community", "content-type": "application/json" },
+      body: JSON.stringify({ release: key, role: "album-title", kind: "factual-correction", text: "Please reconsider this attribution.", evidence }),
+    });
+    expect(second.status).toBe(201);
+    const { id: rejectedId } = z.object({ id: z.uuid() }).parse(await second.json());
+    const rejection = {
+      action: "reject", reportId: rejectedId, reviewerId: "fixture-reviewer",
+      reviewedOn: "2026-12-11", reason: "The report contains no new evidence for this edition.",
+    } as const;
+    await expect(rejectTypographyCorrection(db, { editionKey: key, decision: rejection })).resolves.toBe(rejectedId);
+    await expect(rejectTypographyCorrection(db, { editionKey: key, decision: { ...rejection, reportId: id } }))
+      .rejects.toThrow(/already has a decision/);
+    await expect(acceptTypographyCorrection(db, {
+      ...review, currentRevision: revision, decision: { ...review.decision, reportId: rejectedId },
+    })).rejects.toThrow(/rejection decision/);
+    await expect(listTypographyCorrections(db, key, 25, "pending")).resolves.toEqual([]);
+    expect(await listTypographyCorrections(db, key, 25)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id, status: "accepted", rejection: null }),
+      expect.objectContaining({ id: rejectedId, status: "rejected", rejection }),
+    ]));
+    expect(profileBody.parse(await (await request(profilePath)).json()).profile.id).toBe(after.id);
 
     const path = join(root, "edition.json");
     await writeFile(path, JSON.stringify({ release: editionManifest }));

@@ -352,6 +352,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
         id: sql<string>`gen_random_uuid()`.as("id"),
         owner: sql<string>`${owner}`.as("owner"),
         report: sql<TypographyFeedback>`${JSON.stringify(report)}::jsonb`.as("report"),
+        rejection: sql`null::jsonb`.as("rejection"),
         createdAt: sql<Date>`now()`.as("created_at"),
       }).from(profiles).where(and(eq(profiles.clerkUserId, owner),
         sql`(select count(*) from ${typographyFeedback} where owner = ${owner} and created_at > now() - interval '1 hour') < 10`,

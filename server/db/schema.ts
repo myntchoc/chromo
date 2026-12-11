@@ -3,7 +3,7 @@ import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, times
 import { defaultPreferences, type Preferences } from "../../shared/contracts";
 import type { MusicBrainzLookupEvidence } from "../typography-musicbrainz";
 import type { SongOverrideValues } from "../../shared/song-overrides";
-import type { AlbumTypographyProfile, KnowledgeClaim, LetteringAsset, Recognition, ReleaseEdition, TypographyFeedback, TypographyOverride, TypographyRecognitionRole, TypographyRole } from "../../shared/typography";
+import type { AlbumTypographyProfile, CorrectionRejection, KnowledgeClaim, LetteringAsset, Recognition, ReleaseEdition, TypographyFeedback, TypographyOverride, TypographyRecognitionRole, TypographyRole } from "../../shared/typography";
 
 export const profiles = pgTable("user_profiles", {
   clerkUserId: text("clerk_user_id").primaryKey(),
@@ -154,6 +154,7 @@ export const typographyFeedback = pgTable("typography_feedback", {
   id: uuid().primaryKey().defaultRandom(),
   owner: text().notNull().references(() => profiles.clerkUserId, { onDelete: "cascade" }),
   report: jsonb().$type<TypographyFeedback>().notNull(),
+  rejection: jsonb().$type<CorrectionRejection>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index("typography_feedback_owner").on(table.owner, table.createdAt)]);
 

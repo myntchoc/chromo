@@ -107,6 +107,11 @@ export const claimAcceptanceDecision = z.object({
   action: z.literal("accept"), ...decisionDetails, reportId: z.uuid(),
 }).strict();
 
+export const correctionRejection = z.object({
+  action: z.literal("reject"), ...decisionDetails, reportId: z.uuid(),
+}).strict();
+export type CorrectionRejection = z.infer<typeof correctionRejection>;
+
 const claimDecision = z.discriminatedUnion("action", [...claimRevisionDecision.options, claimAcceptanceDecision]);
 
 export const knowledgeClaim = z.object({

@@ -441,42 +441,44 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
   await expect(page.getByText("The original license does not allow delivery.", { exact: true })).toBeVisible();
 });
 
-test("returning to an album checks whether its OCR profile is still available", async ({ page }) => {
-  await pairRecordings(page);
-  const inspector = page.getByRole("button", { name: "Album theme", exact: true });
-  let allowed = true;
-  let originalHash: string | null = null;
-  let originalLookups = 0;
-  await page.route("**/api/typography/profile?*", async (route) => {
-    const artworkHash = new URL(route.request().url()).searchParams.get("id");
-    originalHash ??= artworkHash;
-    if (artworkHash === originalHash) originalLookups += 1;
-    const profile = allowed && artworkHash === originalHash ? {
-      id: "fixture-recognized", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
-      resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: "a".repeat(64), modelVersion: "fixture-ocr",
-      edition: { key: "fixture.release", title: "Morning", artist: "Fixture artist", edition: "Original",
-        artworkHash, references: [], evidence: "Browser test fixture." },
-      direction: neutralDirection, recognition: null, roles: {},
-    } : null;
-    await route.fulfill({ json: { profile }, headers: { "cache-control": "no-store" } });
-  });
+for (const source of ["OCR", "reviewed"]) {
+  test(`returning to an album checks whether its ${source} profile is still available`, async ({ page }) => {
+    await pairRecordings(page);
+    const inspector = page.getByRole("button", { name: "Album theme", exact: true });
+    let allowed = true;
+    let originalHash: string | null = null;
+    let originalLookups = 0;
+    await page.route("**/api/typography/profile?*", async (route) => {
+      const artworkHash = new URL(route.request().url()).searchParams.get("id");
+      originalHash ??= artworkHash;
+      if (artworkHash === originalHash) originalLookups += 1;
+      const profile = allowed && artworkHash === originalHash ? {
+        id: "fixture-recognized", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
+        resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: "a".repeat(64), modelVersion: source === "OCR" ? "fixture-ocr" : null,
+        edition: { key: "fixture.release", title: "Morning", artist: "Fixture artist", edition: "Original",
+          artworkHash, references: [], evidence: "Browser test fixture." },
+        direction: neutralDirection, recognition: null, roles: {},
+      } : null;
+      await route.fulfill({ json: { profile }, headers: { "cache-control": "no-store" } });
+    });
 
-  await inspector.click();
-  await page.getByRole("button", { name: "Check the catalog for this cover" }).click();
-  const recognized = page.locator('[data-profile-id="fixture-recognized"]').first();
-  await expect(recognized).toBeVisible();
-  await page.getByRole("button", { name: "Back to lyrics" }).filter({ visible: true }).click();
-  await back(page).click();
-  await expect(page.getByRole("heading", { name: "Night Recording" })).toBeFocused();
-  allowed = false;
-  await next(page).click();
-  await expect(page.getByRole("heading", { name: "Morning Recording" })).toBeFocused();
-  await inspector.click();
-  const lookup = page.getByRole("button", { name: "Check the catalog for this cover" });
-  if (await lookup.isVisible()) await lookup.click();
-  await expect.poll(() => originalLookups).toBe(2);
-  await expect(recognized).toHaveCount(0);
-});
+    await inspector.click();
+    await page.getByRole("button", { name: "Check the catalog for this cover" }).click();
+    const recognized = page.locator('[data-profile-id="fixture-recognized"]').first();
+    await expect(recognized).toBeVisible();
+    await page.getByRole("button", { name: "Back to lyrics" }).filter({ visible: true }).click();
+    await back(page).click();
+    await expect(page.getByRole("heading", { name: "Night Recording" })).toBeFocused();
+    allowed = false;
+    await next(page).click();
+    await expect(page.getByRole("heading", { name: "Morning Recording" })).toBeFocused();
+    await inspector.click();
+    const lookup = page.getByRole("button", { name: "Check the catalog for this cover" });
+    if (await lookup.isVisible()) await lookup.click();
+    await expect.poll(() => originalLookups).toBe(2);
+    await expect(recognized).toHaveCount(0);
+  });
+}
 
 test("a decoded cover from a discarded queue cannot take over the current sleeve", async ({ page }) => {
   await holdArtwork(page, "afterimage.png");

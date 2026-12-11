@@ -28,12 +28,8 @@ export async function handleTypography(request: Request, repository: Repository,
     if (!references.success) return invalid();
     const [reference, ...corroborating] = references.data;
     const profile = await repository.profile(reference, corroborating);
-    if (profile?.recognitionPending || profile?.modelVersion) {
-      headers.set("cache-control", "no-store");
-      return json({ profile });
-    }
-    const cacheSeconds = profile?.status === "resolved" ? 45 : 10;
-    return json({ profile }, cacheSeconds);
+    headers.set("cache-control", "no-store");
+    return json({ profile });
   }
   if (url.pathname === "/api/typography/catalog") {
     const query = z.string().trim().max(80).safeParse(url.searchParams.get("q") ?? "");

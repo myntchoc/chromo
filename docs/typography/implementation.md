@@ -958,3 +958,18 @@ separately labeled editions.
 - [Designer interview](https://www.fastcompany.com/91392024/taylor-swifts-life-of-a-showgirl-album-typeface)
 - [Cover typography coverage](https://www.wallpaper.com/art/music/taylor-swift-life-of-a-showgirl-font-gazzetta)
 - [Edition and track reference](https://music.apple.com/us/album/the-fate-of-ophelia/1833328839?i=1833328840)
+
+Reviewed profiles and previously unresolved results now follow the same
+fresh-lookup policy as OCR-derived profiles. This lets a returning listener
+pick up a withdrawal or correction as soon as the API observes it. The
+player requests the profile without reusing an older HTTP response or
+keeping a separate cross-album profile cache. It keeps the active profile
+during a failed background refresh and still applies a successful playback
+upgrade at a lyric cue. A return to a cover can briefly show the local
+fallback while the server responds.
+
+The Chromium and WebKit run passed 24 checks across desktop, tablet,
+mobile, and compact viewports. It exercised fresh lookups for reviewed and
+OCR-derived profiles and a delayed upgrade during playback. The browser
+checks use simulated API responses. The route integration separately
+verifies the cache policy for a reviewed attribution.

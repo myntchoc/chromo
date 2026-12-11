@@ -13,7 +13,6 @@ import { lyricLanguage } from "./lyric-layout";
 const profilePayload = z.object({ profile: profileResponse.nullable() });
 const fontPayload = z.object({ font: renderingFont });
 const overridePayload = z.object({ version: z.int().min(0), value: typographyOverride.nullable() });
-const profiles = new Map<string, { value: AlbumTypographyProfile | null; expires: number }>();
 const faces = new Map<string, { promise: Promise<FontFace>; users: number }>();
 
 export const typographyAsset = (hash: string) => `/api/typography/asset?hash=${hash}`;
@@ -53,8 +52,7 @@ export function useTypographyProfile(reference: ReleaseReference | undefined) {
       return;
     }
     const controller = new AbortController();
-    const cached = profiles.get(key);
-    let latest = cached && cached.expires > Date.now() ? cached.value : undefined;
+    let latest: AlbumTypographyProfile | null | undefined;
     let timer: ReturnType<typeof setTimeout>;
     let attempts = 0;
 
@@ -68,18 +66,9 @@ export function useTypographyProfile(reference: ReleaseReference | undefined) {
       attempts += 1;
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]);
-        const { profile } = profilePayload.parse(await typographyJson(`profile?${lookupKey}`, signal));
+        const { profile } = profilePayload.parse(await typographyJson(`profile?${lookupKey}`, signal, { cache: "no-store" }));
         if (controller.signal.aborted) return;
         latest = profile;
-        if (profile?.modelVersion || profile?.recognitionPending) {
-          profiles.delete(lookupKey);
-        } else {
-          profiles.set(lookupKey, { value: profile, expires: Date.now() + (profile?.status === "resolved" ? 45_000 : 10_000) });
-          if (profiles.size > 32) {
-            const oldest = profiles.keys().next().value;
-            if (oldest) profiles.delete(oldest);
-          }
-        }
         setLoaded({ key: lookupKey, value: profile });
       } catch {
         if (controller.signal.aborted) return;
@@ -87,13 +76,8 @@ export function useTypographyProfile(reference: ReleaseReference | undefined) {
       }
       scheduleRefresh(lookupKey);
     }
-    if (latest !== undefined) {
-      setLoaded({ key, value: latest });
-      scheduleRefresh(key);
-    } else {
-      setLoaded(undefined);
-      void update(key);
-    }
+    setLoaded(undefined);
+    void update(key);
     return () => { controller.abort(); clearTimeout(timer); };
   }, [key]);
   return key && loaded?.key === key ? loaded.value : undefined;

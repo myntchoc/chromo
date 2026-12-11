@@ -560,7 +560,9 @@ it("keeps restricted verified identification and font delivery independent", asy
       citedOn: "2026-12-10", tier: "official", status: "reviewed", customModification: false,
       claimVersion: 1, note: "Designer credits the face." },
   });
-  const body = await (await request("profile?provider=apple&id=a123")).json();
+  const profileResponse = await request("profile?provider=apple&id=a123");
+  expect(profileResponse.headers.get("cache-control")).toBe("no-store");
+  const body = await profileResponse.json();
   const title = profileBody.parse(body).profile.roles["album-title"];
   expect(title?.identification?.status).toBe("verified");
   expect(title?.identification?.fontId).toBe("closed.regular");

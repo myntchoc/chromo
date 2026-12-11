@@ -189,3 +189,15 @@ Provider tests cover miss expiry, concurrent request caps, and a rate gate
 that opens after timeout. A database integration test submits a correction,
 retrieves its evidence by edition, and checks that the reviewed attribution
 still resolves.
+
+## Local upgrade verification
+
+An isolated database test inserts a completed OCR job before migration 0007
+and then applies the current migrations. The job retains its result and gains
+both legacy roles. The test verifies migration compatibility. The current
+resolver still requires the current OCR model version to reuse a result.
+
+The local suite passed 243 TypeScript tests, type checking, lint, migration
+consistency, and the production build. The build reports the existing large
+JavaScript chunk warning. The hosted migration and production acceptance
+scenarios remain open.

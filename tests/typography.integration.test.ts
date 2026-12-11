@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
@@ -76,6 +76,35 @@ beforeAll(async () => {
   ]);
 });
 afterAll(() => engine.close());
+
+it("preserves completed jobs from before the role-scope migration", async () => {
+  const root = await mkdtemp(join(tmpdir(), "chromo-legacy-migrations-"));
+  const legacyEngine = new PGlite();
+  const legacyDb = drizzle(legacyEngine);
+  try {
+    await cp("drizzle", root, { recursive: true });
+    const journalPath = join(root, "meta", "_journal.json");
+    const journal = z.object({ entries: z.array(z.object({ tag: z.string() }).passthrough()) }).passthrough()
+      .parse(JSON.parse(await readFile(journalPath, "utf8")));
+    const scopeMigration = journal.entries.findIndex(({ tag }) => tag === "0007_typography_job_role_scopes");
+    expect(scopeMigration).toBeGreaterThan(0);
+    await writeFile(journalPath, JSON.stringify({ ...journal, entries: journal.entries.slice(0, scopeMigration) }));
+    await migrate(legacyDb, { migrationsFolder: root });
+    await legacyDb.insert(typographyEditions).values({ key: release.key, release });
+    const result = { model: "tesseract-glyph-shape-v12", catalogVersion: catalog, artworkHash: artwork, regions: [] };
+    await legacyDb.execute(sql`
+      insert into typography_jobs (id, edition_key, artwork_hash, catalog_version, model_version, status, result)
+      values ('legacy-completed', ${release.key}, ${artwork}, ${catalog}, ${result.model}, 'completed', ${JSON.stringify(result)}::jsonb)
+    `);
+
+    await migrate(legacyDb, { migrationsFolder: "drizzle" });
+    const [job] = await legacyDb.select().from(typographyJobs).where(eq(typographyJobs.id, "legacy-completed"));
+    expect(job).toMatchObject({ status: "completed", result, roleScope: ["album-title", "artist-name"] });
+  } finally {
+    await legacyEngine.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it("reuses an explicitly linked edition and keeps alternate artwork separate", async () => {
   const get = async (provider: string, id: string) => {

@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { claimTypography, consumeTypography, enqueueTypography, importRelease, listTypographyCorrections } from "../scripts/typography";
+import { claimTypography, consumeTypography, enqueueTypography, importRelease, listTypographyClaimHistory, listTypographyCorrections, reviseTypographyClaim } from "../scripts/typography";
 import { handleApi, type ApiServices } from "../server/api";
 import { createRepository } from "../server/db/repository";
 import {
@@ -217,6 +217,47 @@ it("persists provenance-rich claim revisions without overwriting reviewed histor
     expect(latestEvidence)
       .toBe("The foundry confirms the family and its modified cover treatment.");
     expect(profile?.roles["album-title"]?.method).toBe("neutral-fallback");
+
+    const correction = await request("feedback", {
+      method: "POST", headers: { authorization: "Bearer user_rollback", "content-type": "application/json" },
+      body: JSON.stringify({
+        release: revisionRelease.key, role: "album-title", kind: "factual-correction",
+        text: "The revised evidence requires correction.",
+      }),
+    });
+    expect(correction.status).toBe(201);
+    const [report] = await listTypographyCorrections(db, revisionRelease.key, 25);
+    if (!report) throw new Error("Correction was not stored");
+    const withdrawal = {
+      editionKey: revisionRelease.key, currentRevision: current.id,
+      decision: { action: "withdraw", reviewerId: "fixture-reviewer", reviewedOn: "2026-12-11",
+        reason: "Withdraw while the evidence is reassessed.", reportId: report.id },
+    } as const;
+    const attempts = await Promise.allSettled([reviseTypographyClaim(db, withdrawal), reviseTypographyClaim(db, withdrawal)]);
+    const winners = attempts.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+    expect(winners).toHaveLength(1);
+    const [withdrawnId] = winners;
+    if (!withdrawnId) throw new Error("Withdrawal revision was not created");
+    const withdrawn = await repo.profile({ provider: "spotify", id: "claim-history-item" });
+    expect(withdrawn?.roles["album-title"]?.identification).toBeUndefined();
+
+    const restoredId = await reviseTypographyClaim(db, {
+      editionKey: revisionRelease.key, currentRevision: withdrawnId,
+      decision: { action: "restore", restoredRevision: firstClaim.id, reviewerId: "fixture-reviewer",
+        reviewedOn: "2026-12-11", reason: "Restore the original source review." },
+    });
+    const restored = await repo.profile({ provider: "spotify", id: "claim-history-item" });
+    expect(restored?.roles["album-title"]?.identification?.claims[0]).toMatchObject({
+      evidenceSummary: firstClaim.claim.evidenceSummary, claimVersion: 4, supersedesId: withdrawnId,
+    });
+    expect(restored?.roles["album-title"]?.identification?.claims[0]?.decision).toBeUndefined();
+    const history = await listTypographyClaimHistory(db, revisionRelease.key, 25);
+    expect(history).toHaveLength(4);
+    expect(history.filter(({ active }) => active).map(({ id }) => id)).toEqual([restoredId]);
+    expect(history.find(({ id }) => id === withdrawnId)?.claim.decision).toEqual(withdrawal.decision);
+    expect(history.find(({ id }) => id === restoredId)?.claim.decision).toMatchObject({
+      action: "restore", restoredRevision: firstClaim.id,
+    });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

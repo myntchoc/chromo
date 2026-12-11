@@ -24,7 +24,7 @@ model or add another database or job queue.
 | 7E Substitutes | Edition manifests can record a reviewed substitute for the album title or artist name. The resolver requires a matching verified attribution, licensed catalog delivery, and glyph coverage. The inspector shows the original family and stored reason. Licensed variants of the same catalog family take precedence over reviewed cross-family substitutes. | Measure human fidelity on independent covers. |
 | 7F Resolution | Profile reads reuse completed recognition per role. A reviewed album-title attribution skips new title work without blocking an unresolved artist-name role. New jobs cover the exact set of missing roles; legacy jobs cover both. Personal overrides stay separate. Chromium and WebKit verify a late catalog lyric font applies on the next cue without interrupting local audio. | Verify other upgrade paths and the warm-cache discovery guarantee. |
 | 7G Persistence | Editions, references, versioned knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. Withdrawing an artwork analysis grant restricts queued and completed jobs and clears derived recognition results, including when a profile read finds the artwork hash and grant removed. Profile reads requeue a stale role scope when a reviewed claim is withdrawn. | Persist discovery misses across runs, wire a production request budget and shared rate gate, audit source policies, and expand invalidation for knowledge and substitute changes. |
-| 7H Corrections | The inspector accepts factual corrections with HTTPS evidence links and visual feedback. Operators can list factual corrections by release without exposing account IDs in command output. | Record moderation decisions and link accepted evidence to reviewed revisions. Add rollback and expand the original-versus-rendered explanation to other roles. |
+| 7H Corrections | The inspector accepts factual corrections with HTTPS evidence links and visual feedback. Operators can list factual corrections and claim history, withdraw a reviewed claim, or restore a historical review as a new revision. Decisions can reference a matching correction. | Add a moderation workflow for accepting new source evidence and expand the original-versus-rendered explanation to other roles. |
 | 7I Evaluation | A 45-cover, five-manifest licensed OCR set and masked player comparisons are available. | Independent typeface labels and held-out knowledge cases, cohort metrics, all ten end-to-end scenarios, hosted rehearsal and an honest production-readiness report. |
 
 ## Reproduced branch baseline
@@ -264,3 +264,30 @@ family relationship. Entries without a family ID retain the reviewed
 substitute path. The integration test verifies that an eligible variant
 takes precedence, a closer-weight variant without glyph coverage is skipped,
 and the verified attribution retains the original font ID.
+
+## Claim withdrawal and restoration
+
+Use the operator CLI to list the history for a release edition.
+
+```sh
+npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db claim-history field-notes.first
+npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db revise-claim /path/to/review-decision.json
+```
+
+The decision file contains `editionKey`, `currentRevision`, and a
+`decision` object with `action`, `reviewerId`, `reviewedOn`, and
+`reason`. Use `withdraw` to remove the active attribution. Use
+`restore` and supply `restoredRevision` to reinstate an inactive reviewed
+revision from the same claim lineage. An optional `reportId` must identify a
+factual correction for the same edition and role.
+
+Each decision appends a revision and retires the current revision in one
+database statement. A stale decision cannot replace a newer revision.
+Moderation details remain in operator history. Profiles serve the attribution
+and source evidence with the new version, without exposing moderation details.
+
+The local integration test submits a correction, races two withdrawals,
+restores the first reviewed revision, and checks the public profile and the
+operator audit trail. Hosted verification remains open. The installed Neon
+HTTP driver rejects interactive transactions, which the existing edition
+import path still uses.

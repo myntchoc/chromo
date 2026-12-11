@@ -145,7 +145,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
           from ${typographyCatalog} where ${typographyCatalog.active}
         )`,
         claims: sql`(
-          select coalesce(jsonb_agg(${typographyKnowledge.claim}
+          select coalesce(jsonb_agg((${typographyKnowledge.claim} - 'decision')
             order by ${typographyKnowledge.createdAt} desc, ${typographyKnowledge.id}), '[]'::jsonb)::text
           from ${typographyKnowledge}
           where ${typographyKnowledge.editionKey} = ${typographyEditions.key} and ${typographyKnowledge.active}

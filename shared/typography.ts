@@ -92,6 +92,17 @@ const evidenceRetention = z.enum(["claim-metadata-only", "source-approved-eviden
 const reviewMechanism = z.enum(["human-source-review", "source-cross-check", "adjudicated-submission"]);
 export const knowledgeClaimId = z.string().regex(/^[a-z0-9][a-z0-9._/-]{0,255}$/);
 
+const decisionDetails = {
+  reviewerId: z.string().trim().min(1).max(120),
+  reviewedOn: z.iso.date(),
+  reason: z.string().trim().min(1).max(1000),
+  reportId: z.uuid().optional(),
+};
+export const claimDecision = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("withdraw"), ...decisionDetails }).strict(),
+  z.object({ action: z.literal("restore"), restoredRevision: knowledgeClaimId, ...decisionDetails }).strict(),
+]);
+
 export const knowledgeClaim = z.object({
   role: typographyRole, fontId, variant: label.optional(), foundry: label.optional(), designer: label.optional(),
   source: z.url({ protocol: /^https$/ }).max(2048), sourceType: evidenceSourceType.optional(),
@@ -102,7 +113,7 @@ export const knowledgeClaim = z.object({
   permissionStatus: evidencePermission.optional(), retentionPolicy: evidenceRetention.optional(),
   reviewerId: z.string().trim().min(1).max(120).optional(), reviewMechanism: reviewMechanism.optional(),
   reviewedOn: z.iso.date().optional(), claimVersion: z.int().min(1).max(999).default(1),
-  supersedesId: knowledgeClaimId.optional(), note: z.string().min(1).max(1000),
+  supersedesId: knowledgeClaimId.optional(), decision: claimDecision.optional(), note: z.string().min(1).max(1000),
 });
 
 export const sourceBackedKnowledgeClaim = knowledgeClaim.extend({

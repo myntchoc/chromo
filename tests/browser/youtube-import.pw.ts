@@ -17,21 +17,31 @@ test("only plays an eligible YouTube video in its visible native player", async 
         window.YT = { Player: class {
           constructor(frame, { events }) {
             this.frame = frame;
-            this.end = () => events.onStateChange({ data: 0 });
+            this.position = 1;
+            this.state = -1;
+            this.setState = (state) => {
+              this.state = state;
+              events.onStateChange({ data: state });
+            };
+            this.end = () => this.setState(0);
+            this.pauseVideo = () => this.setState(2);
             window.addEventListener("fixture-ended", this.end);
             this.playVideo = () => {
               document.documentElement.dataset.fixturePlaying = "true";
-              events.onStateChange({ data: 1 });
+              this.setState(1);
             };
             queueMicrotask(events.onReady);
           }
           getCurrentTime() {
             document.documentElement.dataset.fixtureClock = this.frame.title;
-            return 1;
+            return this.position;
           }
-          seekTo(position) { document.documentElement.dataset.fixtureResumed = String(position) }
-          getPlayerState() { return 1 }
-          pauseVideo() {}
+          getDuration() { return 185 }
+          seekTo(position) {
+            this.position = position;
+            document.documentElement.dataset.fixtureResumed = String(position);
+          }
+          getPlayerState() { return this.state }
           destroy() { window.removeEventListener("fixture-ended", this.end) }
         } };
         window.onYouTubeIframeAPIReady?.();
@@ -82,7 +92,14 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(player.getByRole("button", { name: "Look up synced lyrics" })).toHaveCount(0);
   await expect(player.getByRole("link", { name: "Open on YouTube (new tab)" })).toHaveAttribute("href", `https://www.youtube.com/watch?v=${eligible.id}`);
   await expect(page.locator("audio")).toHaveCount(0);
-  await page.waitForFunction(() => document.documentElement.dataset.fixturePlaying === "true");
+  const timeline = player.getByRole("slider", { name: "Playback position" });
+  await expect(timeline).toHaveAttribute("aria-valuetext", "0:01 of 3:05");
+  await player.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(player.getByRole("button", { name: "Play", exact: true })).toBeEnabled();
+  await timeline.press("Home");
+  await expect(timeline).toHaveAttribute("aria-valuetext", "0:00 of 3:05");
+  await player.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(player.getByRole("button", { name: "Pause", exact: true })).toBeEnabled();
   await page.evaluate(() => window.dispatchEvent(new Event("fixture-ended")));
   await expect(page).toHaveURL(/\/player\?youtube=1/);
   await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
@@ -137,6 +154,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
               window.dispatchEvent(new Event("fixture-clock-created"));
             }
             getCurrentTime() { return time; }
+            getDuration() { return 225; }
             getPlayerState() { return state; }
             destroy() {
               this.frame.remove();
@@ -234,7 +252,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await movePlayer(2);
   await expect(current).toHaveText("Earlier test cue");
   await expect(current).toBeVisible();
-  await expect(lyrics.locator(".lyric-nearby").last()).toHaveText("Later test cue");
+  await expect(lyrics.locator(".lyric-flow-strip").getByText("Later test cue", { exact: true })).toBeVisible();
   await movePlayer(6);
   await expect(current).toHaveText("drop dead");
   await movePlayer(8);

@@ -5,7 +5,7 @@ import { type Lyrics, lyricsTier, lyricsWithDisplayEnds } from "../../shared/lyr
 import { playlistEntryUrl } from "../../shared/playlists";
 import { playlistTypographyReference } from "../../shared/playlist-typography";
 import type { ImportedLibrary } from "./StudioViews";
-import { ListeningPage, NowPlayingHeader } from "../visualizer/Player";
+import { ListeningPage, NowPlayingHeader, PlaybackTimeline } from "../visualizer/Player";
 import type { ReleaseReference } from "../../shared/typography";
 import { readSessionToken } from "../session-token";
 import { LyricStage } from "../visualizer/LyricStage";
@@ -19,7 +19,7 @@ import { typographyPresentation, useLyricRoleFonts, useReadingFonts, useSelected
 import { atLyricBoundary } from "../visualizer/sources";
 import { maxTimingOffsetMs } from "../visualizer/source-options";
 
-type YouTubeClock = { getCurrentTime(): number; getPlayerState(): number; seekTo(seconds: number, allowSeekAhead: boolean): void; playVideo(): void; pauseVideo(): void; destroy(): void };
+type YouTubeClock = { getCurrentTime(): number; getDuration(): number; getPlayerState(): number; seekTo(seconds: number, allowSeekAhead: boolean): void; playVideo(): void; pauseVideo(): void; destroy(): void };
 type YouTubeAPI = {
   Player: new (iframe: HTMLIFrameElement, options: {
     events: {
@@ -75,6 +75,7 @@ export type YouTubePlayback = {
   sourceUrl: string;
   typographyReference: ReleaseReference | undefined;
   recording?: LyricLookupRequest;
+  live: boolean;
 };
 export function youtubePlaybackFor(imported: ImportedLibrary | null, index: number): YouTubePlayback | undefined {
   if (imported?.via !== "service") return;
@@ -90,7 +91,7 @@ export function youtubePlaybackFor(imported: ImportedLibrary | null, index: numb
   const recording = origin?.provider === "youtube" && !imported.youtubeAuthorized && !item.youtubeVideo.broadcast
     ? lyricLookupRequest.safeParse({ title: item.title, artist, album, durationMs: item.durationMs }).data
     : undefined;
-  return { id: item.id, title: item.title, artist, sourceUrl,
+  return { id: item.id, title: item.title, artist, sourceUrl, live: item.youtubeVideo.broadcast === "live",
     typographyReference: playlistTypographyReference(item), recording };
 }
 
@@ -120,7 +121,7 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
   lyricsEnabled: boolean; enableQueueLyrics: () => void;
   positionKey: string; positions: Map<string, number>;
 }) {
-  const { id, title, recording, sourceUrl, typographyReference } = playback;
+  const { id, title, recording, sourceUrl, typographyReference, live } = playback;
   const profile = useTypographyProfile(typographyReference);
   const preference = useTypographyPreference(profile?.edition.key, "album-title", getToken);
   const font = useSelectedFont(preference.value?.fontId);
@@ -138,6 +139,12 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
   const frame = useRef<HTMLIFrameElement>(null);
   const [lyrics, setLyrics] = useState<TimedLyrics>();
   const [position, setPosition] = useState<number>();
+  const [duration, setDuration] = useState(0);
+  const [state, setState] = useState(-1);
+  const [seekCount, setSeekCount] = useState(0);
+  const transport = useRef<YouTubeClock>(undefined);
+  const playing = state === 1;
+  const buffering = state === 3;
   const [feedback, setFeedback] = useState("");
   const [canRetryTiming, setCanRetryTiming] = useState(false);
   const retryTiming = useRef<() => void>(undefined);
@@ -225,7 +232,9 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
     function failed(embeddingDenied = false) {
       if (disposed) return;
       stopSampling();
+      transport.current = undefined;
       setPosition(undefined);
+      setState(-1);
       visibility?.disconnect();
       setCanRetryTiming(!embeddingDenied);
       setPlaybackFeedback(embeddingDenied
@@ -235,10 +244,15 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
 
     function sample() {
       if (!clock || !ready) return;
-      if (playerErrored && !(clock.getPlayerState() >= 0)) return;
+      const currentState = clock.getPlayerState();
+      if (playerErrored && !(currentState >= 0)) return;
       const seconds = clock.getCurrentTime();
       if (!Number.isFinite(seconds) || seconds < 0) return;
       playerErrored = false;
+      transport.current = clock;
+      setState(currentState);
+      const length = live ? 0 : clock.getDuration();
+      if (Number.isFinite(length) && length > 0) setDuration(length);
       if (connecting) {
         window.clearTimeout(deadline);
         connecting = false;
@@ -299,13 +313,19 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
           },
           onStateChange: ({ data }) => {
             if (disposed || frame.current !== target) return;
+            setState(data);
             if (data === 1) {
+              attempted = true;
+              visibility?.disconnect();
               played = true;
               ended = false;
               if (resumeAt !== undefined) {
                 const seconds = resumeAt;
                 resumeAt = undefined;
-                clock?.seekTo(seconds, true);
+                if (!live) {
+                  setSeekCount((count) => count + 1);
+                  clock?.seekTo(seconds, true);
+                }
               }
               setPlaybackFeedback("");
             } else if (data === 0 && played) {
@@ -337,15 +357,16 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
     document.addEventListener("visibilitychange", pauseWhenHidden);
     return () => {
       disposed = true;
+      transport.current = undefined;
       if (ended) positions.delete(positionKey);
-      else if (lastPosition > 0) positions.set(positionKey, lastPosition);
+      else if (!live && lastPosition > 0) positions.set(positionKey, lastPosition);
       visibility?.disconnect();
       document.removeEventListener("visibilitychange", pauseWhenHidden);
       retryTiming.current = undefined;
       stopSampling();
       clock?.destroy();
     };
-  }, [positionKey, positions]);
+  }, [live, positionKey, positions]);
 
   const findLyrics = useCallback(async () => {
     if (!canLookUp || !recording || !getToken || request.current) return;
@@ -411,7 +432,7 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
             <span className="demo-badge">{synced ? tierLabels[lyricsTier(timedStage)] : "Lyrics"}</span>
           </header>
           <LyricStage lyrics={synced ? timedStage : noLyrics} positionMs={(position ?? 0) + offsetMs}
-            title={title} recordingId={id} fullscreen={false}
+            title={title} recordingId={id} fullscreen={false} playing={playing} seekCount={seekCount}
             titlePresentation={profile ? heading : undefined}
             reducedMotion={preferences.reducedMotion || system.reducedMotion} readingFont={readingFont}
             empty={{ artist: recording?.artist }} />
@@ -429,9 +450,21 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
         <div className="demo-transport-track"><div><strong>{title}</strong><small>YouTube Music</small></div></div>
         <div className="demo-transport-buttons">
           {previous && <button type="button" aria-label="Previous playlist track" onClick={previous}>‹</button>}
+          <button type="button" className="demo-primary" data-playing={playing || undefined}
+            aria-label={playing || buffering ? "Pause" : "Play"} disabled={position === undefined}
+            onClick={() => {
+              if (playing || buffering) transport.current?.pauseVideo();
+              else transport.current?.playVideo();
+            }}>{playing || buffering ? "Ⅱ" : "▶"}</button>
           {next && <button type="button" aria-label="Next playlist track" onClick={next}>›</button>}
         </div>
-        {playbackFeedback && <p role="status">{playbackFeedback}</p>}
+        {live ? <p role="status">{playbackFeedback || "Live on YouTube"}</p> : <PlaybackTimeline
+          position={(position ?? 0) / 1000} duration={duration}
+          status={playbackFeedback || (buffering ? "Buffering…" : "")}
+          seek={position !== undefined && duration > 0 && (playing || state === 2) ? (seconds) => {
+            setSeekCount((count) => count + 1);
+            transport.current?.seekTo(seconds, true);
+          } : undefined} />}
         {canRetryTiming && <button type="button" onClick={() => retryTiming.current?.()}>Retry player connection</button>}
       </div>
       {lyrics && <>

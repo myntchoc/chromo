@@ -91,6 +91,27 @@ export function NowPlayingHeader({ title, artist, cover, mascot }: {
   </header>;
 }
 
+export function PlaybackTimeline({ position, duration, status, seek }: {
+  position: number;
+  duration: number;
+  status: string;
+  seek?: (seconds: number) => void;
+}) {
+  const time = Math.min(position, duration);
+  const progress: CSSProperties & { "--played": string } = {
+    "--played": `${duration > 0 ? time / duration * 100 : 0}%`,
+  };
+  return <div className="demo-timeline">
+    <span aria-hidden="true">{formatTime(time)}</span>
+    <input type="range" aria-label="Playback position"
+      aria-valuetext={`${formatTime(time)} of ${formatTime(duration)}`}
+      min={0} max={duration} step={0.05} value={time} style={progress} disabled={!seek}
+      onChange={(event) => seek?.(event.currentTarget.valueAsNumber)} />
+    <span className="demo-timeline-status" role="status">{status}</span>
+    <span aria-hidden="true">{formatTime(duration)}</span>
+  </div>;
+}
+
 export function Player({ track, options, changeOptions, preferences, stepTrack, nextLocal, localPositions, getToken, lyricAccess, sourceSettingsReady = true, cache, themeView, openSettings, recordingChoices, embeddedMediaReader, artworks }: {
   track: PlaybackTrack;
   options: SongOptions;
@@ -186,9 +207,6 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   const lastSeekablePosition = Math.max(duration * 0.99, duration - 0.05);
   const seekedToEnd = useRef(false);
   const timelinePosition = seekedToEnd.current || (duration > 0 && position >= duration) ? duration : position;
-  const progressStyle: CSSProperties & { "--played": string } = {
-    "--played": `${duration > 0 ? Math.min(100, timelinePosition / duration * 100) : 0}%`,
-  };
   const [seekCount, setSeekCount] = useState(0);
   const [playbackState, setPlaybackState] = useState<"paused" | "starting" | "buffering" | "playing">("paused");
   const playing = playbackState !== "paused";
@@ -621,23 +639,8 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
             onClick={togglePlayback} disabled={!ready}>{playing ? "Ⅱ" : "▶"}</button>
           {stepTrack && <button type="button" aria-label={track.kind === "demo" ? "Next demo track" : "Next playlist track"} onClick={() => stepTrack(1)}>›</button>}
         </div>
-        <div className="demo-timeline">
-          <span aria-hidden="true">{formatTime(timelinePosition)}</span>
-          <input
-            type="range"
-            aria-label="Playback position"
-            aria-valuetext={`${formatTime(timelinePosition)} of ${formatTime(duration)}`}
-            min={0}
-            max={duration}
-            step={0.05}
-            value={timelinePosition}
-            style={progressStyle}
-            disabled={!ready}
-            onChange={(event) => seek(event.currentTarget.valueAsNumber)}
-          />
-          <span className="demo-timeline-status" role="status">{playbackStatus}</span>
-          <span aria-hidden="true">{formatTime(duration)}</span>
-        </div>
+        <PlaybackTimeline position={timelinePosition} duration={duration} status={playbackStatus}
+          seek={ready ? seek : undefined} />
         <label className="demo-speed">
           <span className="demo-speed-label">Speed</span>
           <select defaultValue="1" onChange={(event) => {

@@ -505,7 +505,7 @@ accuracy. The Python suite passed 52 tests and 33 subtests.
 | C. Unknown release | The API returns a fallback and queues approved recognition. Worker tests verify scope and persisted output. Provider failures return bounded outcomes. | Run discovery, real OCR, and fallback together against a hosted unknown edition. |
 | D. Alternate edition | The profile API distinguishes alternate artwork and rejects conflicting aliases. | Exercise real alternate-edition identity evidence. |
 | E. Conflicting claims | Profile integration verifies abstention for conflicting variants and preserves the evidence. | Inspect a real conflicting case in the player. |
-| F. Custom lettering | The resolver checks edition, role, and intended text. Lyric browser tests cover independent reading fonts. | Render a permitted wordmark and readable lyrics in the same end-to-end case. |
+| F. Custom lettering | The resolver checks edition, role, and intended text. Chromium and WebKit render a fixture wordmark for its album while the track title and timed lyrics stay text. | Rehearse with a real rights-cleared wordmark and hosted asset delivery. |
 | G. Provider outage | Chromium and WebKit retain typography through a fixture 503 and keep timed local playback running. | Exercise palette and mascot alongside a live provider outage or hosted fault injection. |
 | H. License withdrawal | Integration verifies profile invalidation and asset denial. Cached assets require revalidation, and a conditional fetch returns 404 when the catalog grant is withdrawn. | Verify hosted cache behavior. |
 | I. Community correction | API and database tests cover personal overrides, pending reports, acceptance, rejection, withdrawal and restoration. | Rehearse the hosted operator workflow. |
@@ -527,3 +527,13 @@ typeface match.
 The V13 title totals match the recorded V12 totals. One V13 run does not
 establish a performance difference. The corpus still lacks independent
 typeface labels, and the larger cohort and hosted rehearsal remain open.
+
+## Custom lettering during an upgrade
+
+The desktop and mobile Chromium and WebKit playback regression now loads a
+generated PNG wordmark through the asset route. It verifies that the mark
+appears once for the intended album, the track title stays text, and timed
+lyrics still advance. It then verifies that a recovered typography update
+replaces the mark at the next cue and loads the new lyric font. The browser
+uses a fixture profile and asset responses. Database integration separately
+checks edition, role, and text authorization.

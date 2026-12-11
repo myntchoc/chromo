@@ -307,6 +307,24 @@ test("late artwork keeps the current lyric steady and activates at the next time
 
 test("a catalog typography upgrade waits for the next lyric cue during playback", async ({ page }) => {
   test.setTimeout(45_000);
+  await page.goto("/local-audio");
+  const wordmark = Buffer.from(await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 128;
+    canvas.height = 32;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas unavailable");
+    context.fillStyle = "#ffffff";
+    context.font = "bold 14px sans-serif";
+    context.fillText("FIXTURE ALBUM", 4, 22);
+    return canvas.toDataURL().split(",")[1];
+  }), "base64");
+  const wordmarkHash = createHash("sha256").update(wordmark).digest("hex");
+  const lettering = {
+    id: "fixture.wordmark", hash: wordmarkHash, role: "album-title", text: "Fixture album",
+    classification: "wordmark", source: "https://example.com/fixture-wordmark", license: "Original test artwork",
+    version: 1, transformation: "scale-proportionally", width: 128, height: 32,
+  };
   const bytes = await readFile("node_modules/@fontsource/archivo-black/files/archivo-black-latin-400-normal.woff2");
   const hash = createHash("sha256").update(bytes).digest("hex");
   const family = `Chromo-${hash}`;
@@ -334,7 +352,10 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
         artworkHash, references: [], evidence: "Browser test fixture." },
       direction: neutralDirection, recognition: null,
       ...(initial ? { recognitionPending: true } : {}),
-      roles: initial ? {} : {
+      roles: initial ? {
+        "album-title": { method: "authorized-lettering", alternatives: [], lettering },
+        "track-title": { method: "authorized-lettering", alternatives: [], lettering: { ...lettering, role: "track-title" } },
+      } : {
         "primary-lyrics": { method: "verified-original", alternatives: [], font },
         "album-title": { method: "knowledge-based-substitute", alternatives: [], font, substitute: {
           role: "album-title", originalFontId: "fixture.original", originalFamily: "Fixture Original",
@@ -346,11 +367,13 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
   });
   await page.route(`**/api/typography/asset?hash=${hash}`, (route) =>
     route.fulfill({ body: bytes, contentType: "font/woff2" }));
-  await page.goto("/local-audio");
+  await page.route(`**/api/typography/asset?hash=${wordmarkHash}`, (route) =>
+    route.fulfill({ body: wordmark, contentType: "image/png" }));
   await page.getByLabel("Audio file", { exact: true }).setInputFiles({
     name: "fixture.wav", mimeType: "audio/wav", buffer: Buffer.from(await demoAudio(50).arrayBuffer()),
   });
   await page.getByLabel("Recording title", { exact: true }).fill("Catalog fixture");
+  await page.getByLabel("Album", { exact: true }).fill("Fixture album");
   const png = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 32;
@@ -391,6 +414,12 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
   const audio = page.locator("audio");
   const line = sleeve(page).locator(".lyric-active");
   await expect(line).toHaveText("First phrase");
+  const mark = sleeve(page).locator('.album-typography-title img[alt="Fixture album"]');
+  await expect(mark).toHaveCount(1);
+  await expect(mark).toBeVisible();
+  await expect.poll(() => mark.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(128);
+  await expect(page.getByRole("heading", { name: "Catalog fixture" })).toBeVisible();
+  await expect(line.getByRole("img")).toHaveCount(0);
   const before = await audio.evaluate((element: HTMLAudioElement) => element.currentTime);
   releaseProfile?.();
   await expect.poll(() => page.evaluate((name) =>
@@ -404,6 +433,7 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
   await expect(line).not.toHaveCSS("font-family", new RegExp(family));
   await expect(line).toHaveText("Next phrase");
   await expect(line).toHaveCSS("font-family", new RegExp(family));
+  await expect(mark).toHaveCount(0);
   await expect(audio).toHaveJSProperty("paused", false);
   await page.getByRole("button", { name: "Album theme", exact: true }).click();
   await expect(page.getByText("Reviewed substitute · Fixture Regular", { exact: true })).toBeVisible();

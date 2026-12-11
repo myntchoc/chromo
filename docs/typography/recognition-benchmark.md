@@ -207,3 +207,39 @@ abstentions. No scorer result establishes perceptual fidelity. The
 observed miss rate supports prioritizing OCR and role association in
 future development evidence. It does not justify relaxing the match
 threshold on this cohort.
+
+## Matched recognition and resolution replay
+
+A, B, and C used the same 100 original cover files, eight manifest components,
+and release-group assignments. B and C shared the exact 4,201-face catalog.
+D ran the same cases through the application worker and profile endpoint
+with the C catalog and recognition model.
+
+| Configuration | Associated printed titles | Printed titles with candidates | Accepted exact title matches |
+| --- | ---: | ---: | ---: |
+| A. V13 with 21 faces | 11/45 | 7/45 | 0/100 |
+| B. V13 with 4,201 faces | 11/45 | 7/45 | 0/100 |
+| C. V21 with 4,201 faces | 27/45 | 10/45 | 0/100 |
+
+The held-out split contained 16 confirmed printed titles. V21 associated
+6 of them and returned candidates for 2. The corpus still has no
+independently labeled in-catalog title face, so it cannot establish
+recognition precision or top-five accuracy.
+
+D resolved all 100 profiles. Of the album-title roles, 70 used the neutral
+fallback, 28 used cover-inspired styling, and 2 used a licensed visual
+substitute. The endpoint returned four distinct WOFF2 files totaling
+297,392 bytes across the checked roles. Each asset passed its SHA-256
+check. The first pass completed 96 jobs and the other four completed on
+their second attempts using the updated 75-second recognition budget.
+
+After recognition completed, local first profile reads had a median of
+13 ms and a p95 of 28 ms. Repeated reads had a median of 11 ms and a p95
+of 21 ms. These are PGlite endpoint measurements. The four-worker
+recognition replay had a median of 29.524 s and a p95 of 49.873 s.
+
+The documentary gate remains inconclusive. Two accepted development
+editions agreed with independent labels, giving a 34.24% lower endpoint
+of the 95% Wilson interval. There were zero eligible accepted editions
+in the independent held-out score. The replay did not measure human-rated
+perceptual fidelity.

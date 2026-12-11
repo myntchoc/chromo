@@ -988,8 +988,9 @@ the gate calculation. The independent knowledge label set is still empty.
 
 ## What scales with the available evidence
 
-The real-cover benchmark now targets 100 distinct rights-qualified
-covers, down from 500. The 98% verified-attribution gate still uses the
+The completed real-cover cohort contains 100 distinct rights-qualified
+covers. The planned 500-cover evaluation requires a larger cohort with
+independent labels and artwork permissions. The 98% verified-attribution gate uses the
 unrounded edition-level Wilson lower bound. Even 100 correct accepted
 editions out of 100 would give a lower bound of 96.30%. The smallest
 zero-error sample that clears the gate contains 189 distinct editions.

@@ -16,6 +16,7 @@ import { LocalAudio } from "./LocalAudio";
 import { StudioLink } from "./navigation";
 import { useStudioPreferences } from "./preferences";
 import { isSpotifyPlaybackReturn, SpotifyPlaybackReturn } from "./SpotifyPlayback";
+import { YouTubePlayer, youtubePlaybackFor } from "./YouTubePlayer";
 import { Settings } from "./Settings";
 import { useSongOptions } from "./song-options";
 import { type ImportedLibrary, ImportPlaylist, ImportSummary, PlaylistLibrary, SpotifyPrivacy, SpotifyReturn, StudioHome } from "./StudioViews";
@@ -62,14 +63,20 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const [spotifyPlaybackReturn] = useState(() => window.location.pathname === "/import/spotify" &&
     isSpotifyPlaybackReturn(new URLSearchParams(window.location.search)));
   const trackId = parameters.get("track");
-  const demo = trackId ? demoTracks.find((sample) => sample.id === trackId) : demoTracks[0];
+  const youtubeRoute = parameters.has("youtube");
+  const youtubeRowParam = parameters.get("youtube") ?? "";
+  const youtubeRow = /^(?:0|[1-9][0-9]{0,3})$/.test(youtubeRowParam) ? Number(youtubeRowParam) : -1;
+  const youtubePath = (index: number) => `/player?youtube=${index}&list=${library?.key}`;
+  const youtubePlayback = pathname === "/player" && youtubeRoute && library && parameters.get("list") === library.key
+    ? youtubePlaybackFor(library, youtubeRow) : undefined;
+  const demo = youtubeRoute ? undefined : trackId ? demoTracks.find((sample) => sample.id === trackId) : demoTracks[0];
   const paired = useMemo(() => Object.values(library?.files ?? {}), [library?.files]);
   const pairedTrack = paired.find((file) => file.id === trackId);
   const track = localRecordings.find(({ id }) => id === trackId) ?? pairedTrack ?? demo;
-  const playerPage = pathname === "/player" && Boolean(track);
+  const playerPage = pathname === "/player" && Boolean(track || youtubePlayback);
   const lyricAccess = useLyricAccess(pathname === "/settings" || (playerPage && track?.kind === "local") ? getToken : undefined);
   const compactNavigation = playerPage || pathname === "/import" || pathname === "/import/summary" || pathname === "/settings";
-  const inspecting = playerPage && parameters.get("view") === "album-theme";
+  const inspecting = Boolean(track) && playerPage && parameters.get("view") === "album-theme";
   const fileLibrary = library?.via === "file" ? library : undefined;
   const rowParam = parameters.get("entry") ?? "";
   const row = /^(?:0|[1-9][0-9]{0,3})$/.test(rowParam) ? Number(rowParam) : -1;
@@ -79,7 +86,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const selectedEntry = attachment?.availability === "listed" ? attachment : undefined;
   const choosingLocalAudio = pathname === "/local-audio" && (!isAttachmentRoute || Boolean(selectedEntry));
   const pageTitle = pathname === "/player"
-    ? track ? (inspecting ? "Album theme" : "Now playing") : "Recording unavailable"
+    ? playerPage ? (inspecting ? "Album theme" : "Now playing") : "Recording unavailable"
     : pageTitles[pathname] ?? "Studio";
 
   useEffect(() => { document.title = `${pageTitle} | Chromo`; }, [pageTitle]);
@@ -231,7 +238,13 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
       <StudioLink to="/import" navigate={navigate} className="studio-button studio-header-import">Import playlist</StudioLink>
     </header>
     <div ref={page} id="studio-content" tabIndex={-1}>
-      {pathname === "/player" ? track ? <Player track={track} options={songs.options[track.id] ?? initialOptions}
+      {pathname === "/player" ? youtubePlayback ? <YouTubePlayer
+        key={`${library?.key}:${youtubeRow}`} playback={youtubePlayback} getToken={getToken}
+        preferences={preferences} sourceSettingsReady={settings.ready}
+        previous={youtubePlaybackFor(library, youtubeRow - 1) ? () => navigate(youtubePath(youtubeRow - 1)) : undefined}
+        next={youtubePlaybackFor(library, youtubeRow + 1) ? () => navigate(youtubePath(youtubeRow + 1)) : undefined}
+        onEnded={youtubePlaybackFor(library, youtubeRow + 1) ? () => commitRoute(youtubePath(youtubeRow + 1), true, "track") : undefined}
+      /> : track ? <Player track={track} options={songs.options[track.id] ?? initialOptions}
         changeOptions={(update) => songs.change(track.id, update)}
         preferences={preferences} getToken={getToken} lyricAccess={lyricAccess} sourceSettingsReady={settings.ready} cache={lyricCache}
         embeddedMediaReader={embeddedMediaReader} artworks={artworks}
@@ -251,8 +264,8 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
         stepTrack={track.kind === "demo" || (pairedTrack && paired.length > 1) ? (amount) => stepTrack(track, amount) : undefined}
       /> : <main className="studio-page">
         <h1>Recording unavailable</h1>
-        <p>Local audio stays in the tab where it was opened.</p>
-        <StudioLink to="/local-audio" navigate={navigate} className="studio-button">Choose local audio</StudioLink>
+        <p>{youtubeRoute ? "Open your playlist in the tab where you imported it." : "Local audio stays in the tab where it was opened."}</p>
+        <StudioLink to={youtubeRoute ? "/library" : "/local-audio"} navigate={navigate} className="studio-button">{youtubeRoute ? "Open library" : "Choose local audio"}</StudioLink>
       </main> : pathname === "/library" ? <PlaylistLibrary key={parameters.get("list") === "demo" ? "demo" : library?.key}
           navigate={navigate} imported={parameters.get("list") === "demo" ? null : library} getToken={getToken} sessionId={sessionId}
           onRefresh={(result) => {
@@ -266,7 +279,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
             if (recording) discardRecording(recording);
             setLocalRecordings((current) => current.filter((entry) => entry.id !== id));
           }}
-          preferences={preferences} sourceSettingsReady={settings.ready} songOptions={songs.options}
+          preferences={preferences} youtubePath={youtubePath} songOptions={songs.options}
           clearImport={() => {
             for (const recording of paired) discardRecording(recording);
             setLibrary(null);

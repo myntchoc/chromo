@@ -192,24 +192,17 @@
 .studio-playlist-local { display: grid; justify-items: end; text-align: end; }
 .studio-playlist-local a { color: var(--green); font-size: .875rem; }
 .studio-playlist-local a:where(:hover) { text-decoration: underline; }
-.demo-sheet.studio-youtube-player {
-  inset: 0;
-  margin: auto;
-  width: min(70rem, 100% - 1rem);
-  padding: clamp(.65rem, 2.5vw, 1.2rem);
-  overscroll-behavior: contain;
-}
-.studio-youtube-player[open] {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-.studio-youtube-player::backdrop { overflow: hidden; overscroll-behavior: contain; }
-.studio-youtube-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 1rem;
-  min-block-size: 0;
+.studio-youtube-layout { display: grid; gap: .75rem; }
+.studio-youtube-layout .demo-sleeve { --display: "Instrument Serif", Georgia, serif; --display-style: italic; }
+.studio-youtube-layout .demo-stage-heading { overflow-wrap: anywhere; }
+.studio-youtube-layout .demo-badge { flex-shrink: 0; }
+.studio-youtube-layout .demo-lyric-column :is(a, small) { color: inherit; }
+.studio-youtube-video { width: min(100%, 40rem); margin-inline: auto; z-index: 1; }
+@media (min-width: 60.01rem) {
+  .studio-youtube-layout .demo-sleeve { grid-template-rows: auto 1fr; }
+  .studio-youtube-layout .demo-lyric-column { grid-area: 1 / 1 / span 2; }
+  .studio-youtube-layout .demo-now-playing { grid-area: 1 / 2; }
+  .studio-youtube-video { grid-area: 2 / 2; }
 }
 .studio-youtube-video iframe {
   display: block;
@@ -220,30 +213,6 @@
   border: 0;
   background: #000;
 }
-.studio-youtube-details {
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  min-block-size: 0;
-  min-inline-size: 0;
-}
-.studio-youtube-lyrics {
-  --display: "Instrument Serif", Georgia, serif;
-  --display-style: italic;
-  color: var(--ink);
-  background: var(--sleeve);
-}
-.studio-youtube-lyrics .demo-lyric-column {
-  border: 0;
-  padding: clamp(.85rem, 2.25vw, 1.5rem);
-}
-.studio-youtube-lyrics .demo-stage-heading { overflow-wrap: anywhere; }
-.studio-youtube-lyrics .demo-badge { flex-shrink: 0; }
-.studio-youtube-lyrics .lyric-stage { min-height: 12rem; gap: .6rem; padding-block: 1rem; }
-.studio-youtube-lyrics .lyric-active { --lyric-size: clamp(2.15rem, 4vw, 4.5rem); }
-.studio-youtube-lyrics .lyric-dense { --lyric-size: clamp(1.85rem, 3vw, 3rem); }
-.studio-youtube-lyrics :is(a, small, p[role="status"]) { color: inherit; }
-.studio-youtube-details .demo-transcript { margin-inline: 0; }
 .studio-youtube-offset {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -252,15 +221,6 @@
   margin-block-start: .75rem;
 }
 .studio-youtube-offset input { grid-column: 1 / -1; width: 100%; min-height: 2rem; margin: 0; }
-
-@media (max-width: 44rem) {
-  .studio-youtube-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .studio-youtube-video iframe { max-height: max(200px, 35dvh); }
-}
-@media (max-height: 30rem) and (max-width: 44rem) {
-  .studio-youtube-player[open] { overflow: auto; }
-  .studio-youtube-layout { min-block-size: auto; }
-}
 
 .studio-local-recordings { margin-block: 1.5rem; }
 .studio-local-recordings header { justify-content: space-between; align-items: center; }

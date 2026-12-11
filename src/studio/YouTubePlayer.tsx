@@ -1,7 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Preferences } from "../../shared/contracts";
-import { lrclibLookupResponse, type LyricLookupRequest } from "../../shared/lyric-lookup";
+import { lyricLookupRequest, lrclibLookupResponse, type LyricLookupRequest } from "../../shared/lyric-lookup";
 import { type Lyrics, lyricsTier, lyricsWithDisplayEnds } from "../../shared/lyric-timeline";
+import { playlistEntryUrl } from "../../shared/playlists";
+import { playlistTypographyReference } from "../../shared/playlist-typography";
+import type { ImportedLibrary } from "./StudioViews";
+import { ListeningPage, NowPlayingHeader } from "../visualizer/Player";
 import type { ReleaseReference } from "../../shared/typography";
 import { readSessionToken } from "../session-token";
 import { LyricStage } from "../visualizer/LyricStage";
@@ -15,10 +19,15 @@ import { typographyPresentation, useLyricRoleFonts, useReadingFonts, useSelected
 import { atLyricBoundary } from "../visualizer/sources";
 import { maxTimingOffsetMs } from "../visualizer/source-options";
 
-type YouTubeClock = { getCurrentTime(): number; getPlayerState(): number; destroy(): void };
+type YouTubeClock = { getCurrentTime(): number; getPlayerState(): number; playVideo(): void; pauseVideo(): void; destroy(): void };
 type YouTubeAPI = {
   Player: new (iframe: HTMLIFrameElement, options: {
-    events: { onReady: () => void; onError: (event: { data: number }) => void };
+    events: {
+      onReady: () => void;
+      onError: (event: { data: number }) => void;
+      onStateChange: (event: { data: number }) => void;
+      onAutoplayBlocked: () => void;
+    };
   }) => YouTubeClock;
 };
 
@@ -62,10 +71,29 @@ function loadPlayerApi() {
 export type YouTubePlayback = {
   id: string;
   title: string;
+  artist?: string;
   sourceUrl: string;
   typographyReference: ReleaseReference | undefined;
   recording?: LyricLookupRequest;
 };
+export function youtubePlaybackFor(imported: ImportedLibrary | null, index: number): YouTubePlayback | undefined {
+  if (imported?.via !== "service") return;
+  const { entries, origin, title } = imported.playlist;
+  const item = entries[index];
+  if (item?.source !== "youtube" || item.youtubeVideo?.embedAllowed !== true ||
+      item.youtubeVideo.broadcast === "upcoming" || item.availability !== "listed") return;
+  const sourceUrl = playlistEntryUrl(item, origin);
+  if (!sourceUrl) return;
+  const artist = item.artist ?? item.channel?.match(/^(.+) - Topic$/)?.[1];
+  const album = item.album ?? (origin?.provider === "youtube" && /^OLAK5uy_[\w-]{33}$/.test(origin.id) && artist
+    ? title.replace(/^Album - /, "") : undefined);
+  const recording = origin?.provider === "youtube" && !imported.youtubeAuthorized && !item.youtubeVideo.broadcast
+    ? lyricLookupRequest.safeParse({ title: item.title, artist, album, durationMs: item.durationMs }).data
+    : undefined;
+  return { id: item.id, title: item.title, artist, sourceUrl,
+    typographyReference: playlistTypographyReference(item), recording };
+}
+
 type TimedLyrics = Extract<Lyrics, { kind: "timed" }>;
 const noLyrics: Lyrics = { kind: "none" };
 
@@ -75,6 +103,7 @@ function createFrame(src: string, title: string) {
   iframe.src = src;
   iframe.referrerPolicy = "strict-origin-when-cross-origin";
   iframe.allowFullscreen = true;
+  iframe.allow = "autoplay; encrypted-media";
   return iframe;
 }
 
@@ -85,8 +114,9 @@ function systemAccessibility() {
   };
 }
 
-export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsReady }: {
+export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsReady, previous, next, onEnded }: {
   playback: YouTubePlayback; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
+  previous?: () => void; next?: () => void; onEnded?: () => void;
 }) {
   const { id, title, recording, sourceUrl, typographyReference } = playback;
   const profile = useTypographyProfile(typographyReference);
@@ -110,7 +140,9 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
   const [canRetryTiming, setCanRetryTiming] = useState(false);
   const retryTiming = useRef<() => void>(undefined);
   const request = useRef<AbortController | null>(null);
-  const apiEnabled = Boolean(recording && getToken);
+  const [playbackFeedback, setPlaybackFeedback] = useState("");
+  const endAction = useRef(onEnded);
+  useLayoutEffect(() => { endAction.current = onEnded; }, [onEnded]);
   const access = useLyricAccess(recording ? getToken : undefined, "youtube");
   const canLookUp = sourceSettingsReady && !preferences.disabledLyricProviders.includes("lrclib") &&
     typeof access === "object" && access.lrclib;
@@ -151,10 +183,9 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
 
   useEffect(() => {
     const url = new URL(`https://www.youtube-nocookie.com/embed/${id}`);
-    if (apiEnabled) {
-      url.searchParams.set("enablejsapi", "1");
-      url.searchParams.set("origin", window.location.origin);
-    }
+    url.searchParams.set("enablejsapi", "1");
+    url.searchParams.set("origin", window.location.origin);
+    url.searchParams.set("playsinline", "1");
     const iframe = createFrame(url.href, title);
     frame.current = iframe;
     host.current?.appendChild(iframe);
@@ -164,14 +195,15 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
       request.current?.abort();
       request.current = null;
     };
-  }, [id, title, apiEnabled]);
+  }, [id, title]);
 
-  const hasLyrics = Boolean(lyrics);
   useEffect(() => {
-    if (!hasLyrics) return;
     let disposed = false;
     let clock: YouTubeClock | undefined;
     let ready = false;
+    let played = false;
+    let attempted = false;
+    let visibility: IntersectionObserver | undefined;
     let playerErrored = false;
     let connecting = false;
     let replaceOnRetry = false;
@@ -188,8 +220,9 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
       if (disposed) return;
       stopSampling();
       setPosition(undefined);
+      visibility?.disconnect();
       setCanRetryTiming(!embeddingDenied);
-      setFeedback(embeddingDenied
+      setPlaybackFeedback(embeddingDenied
         ? "YouTube does not allow this recording to play here. Choose Open on YouTube to watch it."
         : "YouTube playback timing is unavailable.");
     }
@@ -203,7 +236,7 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
       if (connecting) {
         window.clearTimeout(deadline);
         connecting = false;
-        setFeedback("");
+        setPlaybackFeedback("");
       }
       setPosition(seconds * 1000);
     }
@@ -232,7 +265,7 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
       const target = iframe;
       connecting = true;
       setCanRetryTiming(false);
-      setFeedback("Connecting lyrics to playback…");
+      setPlaybackFeedback("");
       deadline = window.setTimeout(() => {
         replaceOnRetry = Boolean(clock);
         failed();
@@ -246,13 +279,37 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
         if (disposed || !connecting || frame.current !== target) return;
         clock = new Player(target, { events: {
           onReady: () => {
-            if (frame.current === target) ready = true;
+            if (disposed || frame.current !== target) return;
+            ready = true;
+            visibility?.disconnect();
+            visibility = new IntersectionObserver(([entry]) => {
+              if (disposed || attempted || document.hidden || !entry || entry.intersectionRatio <= 0.5) return;
+              attempted = true;
+              visibility?.disconnect();
+              clock?.playVideo();
+            }, { threshold: [0.51] });
+            if (!attempted) visibility.observe(target);
+          },
+          onStateChange: ({ data }) => {
+            if (disposed || frame.current !== target) return;
+            if (data === 1) {
+              played = true;
+              setPlaybackFeedback("");
+            } else if (data === 0 && played) {
+              played = false;
+              endAction.current?.();
+            }
+          },
+          onAutoplayBlocked: () => {
+            if (disposed || frame.current !== target) return;
+            setPlaybackFeedback("Press Play in the YouTube player to start.");
           },
           onError: ({ data }) => {
-            if (frame.current !== target) return;
+            if (disposed || frame.current !== target) return;
             playerErrored = true;
             replaceOnRetry = !ready;
             failed(data === 101 || data === 150);
+            if (data === 153) setPlaybackFeedback("YouTube could not verify this embed. Choose Open on YouTube to watch it.");
           },
         } });
       }).catch(() => failed());
@@ -260,13 +317,19 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
 
     retryTiming.current = connect;
     connect();
+    const pauseWhenHidden = () => {
+      if (ready && document.hidden) clock?.pauseVideo();
+    };
+    document.addEventListener("visibilitychange", pauseWhenHidden);
     return () => {
       disposed = true;
+      visibility?.disconnect();
+      document.removeEventListener("visibilitychange", pauseWhenHidden);
       retryTiming.current = undefined;
       stopSampling();
       clock?.destroy();
     };
-  }, [hasLyrics]);
+  }, []);
 
   async function findLyrics() {
     if (!canLookUp || !recording || !getToken || request.current) return;
@@ -293,6 +356,7 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
       signal.throwIfAborted();
       if (result.kind === "match" && result.lyrics.kind === "timed") {
         setLyrics(result.lyrics);
+        setFeedback("");
       } else if (result.kind === "rate_limited") {
         setFeedback(`LRCLIB is limiting requests. Try again in ${result.retryAfterSeconds} seconds.`);
       } else if (result.kind === "unavailable" || result.kind === "timeout") {
@@ -308,12 +372,16 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
   }
 
   const synced = timedStage && position !== undefined;
-  return <div className="studio-youtube-layout" style={{ ...readingStyle, ...shown.roleFonts }}>
-    <div className="studio-youtube-video" ref={host} />
-    <div className="studio-youtube-details">
-      {(canLookUp || lyrics) && <section className="studio-youtube-lyrics" aria-label={synced ? "Synced lyrics" : "Lyrics"}
-        data-theme="blue-hour" data-high-contrast={preferences.highContrast || system.highContrast || undefined}>
-        <div className="demo-lyric-column">
+  const heading = profile ? <TypographyTitle text={title} direction={shown.track.direction}
+    face={shown.track.font} family={shown.trackFamily} axes={shown.track.axes} /> : title;
+  return <ListeningPage>
+    <section className="demo-player studio-youtube-layout" aria-labelledby="track-title"
+      data-high-contrast={preferences.highContrast || system.highContrast || undefined}
+      style={{ ...readingStyle, ...shown.roleFonts }}>
+      <div className="demo-sleeve" data-theme="blue-hour">
+        <NowPlayingHeader title={heading} artist={playback.artist ?? "YouTube Music"} />
+        <div className="studio-youtube-video" ref={host} />
+        <section className="demo-lyric-column" aria-label={synced ? "Synced lyrics" : "Lyrics"}>
           <header className="demo-stage-heading">
             <span dir="auto">{profile && album ?
               <TypographyTitle text={album} direction={shown.selected.direction} face={shown.selected.font} family={shown.family}
@@ -323,8 +391,7 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
           </header>
           <LyricStage lyrics={synced ? timedStage : noLyrics} positionMs={(position ?? 0) + offsetMs}
             title={title} recordingId={id} fullscreen={false}
-            titlePresentation={profile ? <TypographyTitle text={title} direction={shown.track.direction}
-              face={shown.track.font} family={shown.trackFamily} axes={shown.track.axes} /> : undefined}
+            titlePresentation={profile ? heading : undefined}
             reducedMotion={preferences.reducedMotion || system.reducedMotion} readingFont={readingFont}
             empty={{ artist: recording?.artist }} />
           <footer>
@@ -333,11 +400,19 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
               <small>Shares the track title, artist, album, and duration with LRCLIB.</small>
             </div>}
             {feedback && <p role="status">{feedback}</p>}
-            {canRetryTiming && <button type="button" onClick={() => retryTiming.current?.()}>Retry lyric sync</button>}
             {lyrics && <a href="https://lrclib.net/">Lyrics from LRCLIB</a>}
           </footer>
+        </section>
+      </div>
+      <div className="demo-controls">
+        <div className="demo-transport-track"><div><strong>{title}</strong><small>YouTube Music</small></div></div>
+        <div className="demo-transport-buttons">
+          {previous && <button type="button" aria-label="Previous playlist track" onClick={previous}>‹</button>}
+          {next && <button type="button" aria-label="Next playlist track" onClick={next}>›</button>}
         </div>
-      </section>}
+        {playbackFeedback && <p role="status">{playbackFeedback}</p>}
+        {canRetryTiming && <button type="button" onClick={() => retryTiming.current?.()}>Retry player connection</button>}
+      </div>
       {lyrics && <>
         <div className="studio-youtube-offset">
           <label htmlFor="youtube-lyric-offset">Track timing offset</label>
@@ -359,6 +434,6 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
         <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube terms</a>
         <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google privacy policy</a>
       </div>
-    </div>
-  </div>;
+    </section>
+  </ListeningPage>;
 }

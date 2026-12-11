@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "@fontsource-variable/dm-sans/wght.css";
 import "@fontsource/instrument-serif/400.css";
@@ -77,6 +77,20 @@ function useAlbumLayout(layout: AlbumLayout, lyrics: Lyrics, position: number, s
 }
 
 
+export function ListeningPage({ inspecting, children }: { inspecting?: boolean; children: ReactNode }) {
+  return <main className={inspecting ? "demo-main demo-main-inspector" : "demo-main"}>{children}</main>;
+}
+
+export function NowPlayingHeader({ title, artist, cover, mascot }: {
+  title: ReactNode; artist: ReactNode; cover?: ReactNode; mascot?: ReactNode;
+}) {
+  return <header className="demo-now-playing">
+    {cover}
+    <div><h1 id="track-title" dir="auto">{title}</h1><p dir="auto">{artist}</p></div>
+    {mascot}
+  </header>;
+}
+
 export function Player({ track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady = true, cache, themeView, openSettings, recordingChoices, embeddedMediaReader, artworks }: {
   track: PlaybackTrack;
   options: SongOptions;
@@ -95,13 +109,13 @@ export function Player({ track, options, changeOptions, preferences, stepTrack, 
 }) {
   const [inspecting, setInspecting] = useState(false);
   const open = themeView?.open ?? inspecting;
-  return <main className={open ? "demo-main demo-main-inspector" : "demo-main"}>
+  return <ListeningPage inspecting={open}>
     <TrackPlayer key={track.id} track={track} options={options} changeOptions={changeOptions}
       preferences={preferences} stepTrack={stepTrack} getToken={getToken} lyricAccess={lyricAccess} sourceSettingsReady={sourceSettingsReady}
       embeddedMediaReader={embeddedMediaReader} artworks={artworks}
       cache={cache} inspecting={open} setInspecting={themeView?.navigate ?? setInspecting} openSettings={openSettings}
       recordingChoices={recordingChoices} />
-  </main>;
+  </ListeningPage>;
 }
 
 function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady, cache, inspecting, setInspecting, openSettings, recordingChoices, embeddedMediaReader, artworks }: {
@@ -525,11 +539,8 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
               onClick={(event) => openSources(event.currentTarget, true)}>Import lyrics</button> : credit || selected?.label}
           </footer>
         </div>
-        <header className="demo-now-playing">
-          {stageCover}
-          <div><h1 id="track-title" dir="auto">{title}</h1><p dir="auto">{artistPresentation}</p></div>
-          <PlaybackMascot theme={recipe} palette={palette?.mascot} bands={reducedMotion ? restingBands : bands} />
-        </header>
+        <NowPlayingHeader title={title} artist={artistPresentation} cover={stageCover}
+          mascot={<PlaybackMascot theme={recipe} palette={palette?.mascot} bands={reducedMotion ? restingBands : bands} />} />
         <div className="demo-visual-options">
           <button type="button" ref={sourceTrigger} onClick={(event) => openSources(event.currentTarget)}>Lyrics source</button>
           <button type="button" onClick={() => setInspecting(true)}>Album theme</button>

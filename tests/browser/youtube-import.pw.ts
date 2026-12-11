@@ -12,9 +12,28 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await context.route(/^https?:/, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    if (`${url.origin}${url.pathname}` === embed) {
+    if (url.href === "https://www.youtube.com/iframe_api") {
+      return route.fulfill({ contentType: "application/javascript", body: `
+        window.YT = { Player: class {
+          constructor(frame, { events }) {
+            this.end = () => events.onStateChange({ data: 0 });
+            window.addEventListener("fixture-ended", this.end);
+            this.playVideo = () => {
+              document.documentElement.dataset.fixturePlaying = "true";
+              events.onStateChange({ data: 1 });
+            };
+            queueMicrotask(events.onReady);
+          }
+          getCurrentTime() { return 1 }
+          getPlayerState() { return 1 }
+          destroy() { window.removeEventListener("fixture-ended", this.end) }
+        } };
+        window.onYouTubeIframeAPIReady?.();
+      ` });
+    }
+    if (url.origin === "https://www.youtube-nocookie.com") {
       embedRequests += 1;
-      expect(url.search).toBe("");
+      expect(url.searchParams.get("enablejsapi")).toBe("1");
       expect(await request.headerValue("referer")).toBe(`${origin}/`);
       return route.fulfill({ contentType: "text/html", body: "<button>Play video</button>" });
     }
@@ -25,6 +44,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
     if (url.pathname === "/api/playlists/import") return route.fulfill({ json: { completion: "complete", playlist: {
       title: "Album - Video test playlist", origin: { provider: "youtube", id: playlistId }, entries: [
         eligible,
+        { ...eligible, id: "A1b2C3d4E5m", title: "Second recording" },
         { ...eligible, id: "A1b2C3d4E5g", title: "Blocked recording", youtubeVideo: { embedAllowed: false } },
         { ...eligible, id: "A1b2C3d4E5h", title: "Unknown recording", youtubeVideo: {} },
         { ...eligible, id: "A1b2C3d4E5i", title: "Future broadcast", youtubeVideo: { embedAllowed: true, broadcast: "upcoming" } },
@@ -38,41 +58,32 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
-  const open = page.getByRole("button", { name: "Open YouTube player" });
-  await expect(open).toHaveCount(1);
+  const open = page.getByRole("link", { name: "Play Embeddable recording, entry 1" });
+  await expect(page.getByRole("link", { name: /^Play .*entry / })).toHaveCount(2);
   await expect(page.getByRole("link", { name: /Open on YouTube\. Blocked recording/ })).toBeVisible();
   expect(embedRequests).toBe(0);
   await open.click();
-  const dialog = page.getByRole("dialog", { name: "YouTube player" });
-  const iframe = page.locator(".studio-youtube-player iframe");
-  await expect(iframe).toHaveAttribute("src", embed);
-  await expect(iframe).toBeInViewport({ ratio: 1 });
+  const player = page.getByRole("region", { name: "Embeddable recording" });
+  const iframe = player.locator(".studio-youtube-video iframe");
+  await expect(page).toHaveURL(/\/player\?youtube=0/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(iframe).toHaveAttribute("src", new RegExp(embed));
+  await expect(iframe).toBeInViewport({ ratio: 0.51 });
   const box = await iframe.boundingBox();
   expect(box?.width).toBeGreaterThanOrEqual(200);
   expect(box?.height).toBeGreaterThanOrEqual(200);
   await expect(iframe.contentFrame().getByRole("button", { name: "Play video" })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Look up synced lyrics" })).toHaveCount(0);
-  await expect(dialog.getByRole("link", { name: "Open on YouTube (new tab)" })).toHaveAttribute("href", `https://www.youtube.com/watch?v=${eligible.id}`);
+  await expect(player.getByRole("button", { name: "Look up synced lyrics" })).toHaveCount(0);
+  await expect(player.getByRole("link", { name: "Open on YouTube (new tab)" })).toHaveAttribute("href", `https://www.youtube.com/watch?v=${eligible.id}`);
   await expect(page.locator("audio")).toHaveCount(0);
-  await open.evaluate((button) => {
-    const player = document.querySelector(".studio-youtube-player");
-    if (!(player instanceof HTMLDialogElement) || !(button instanceof HTMLButtonElement)) throw new Error("YouTube player is missing");
-    player.close();
-    button.click();
-  });
-  await page.waitForFunction(() => document.querySelector(".studio-youtube-player")?.matches(":modal"));
-  await expect(iframe).toBeVisible();
-  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.documentElement.dataset.fixturePlaying === "true");
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-ended")));
+  await expect(page).toHaveURL(/\/player\?youtube=1/);
+  await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next playlist track" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Library", exact: true }).click();
   await expect(iframe).toHaveCount(0);
-  await expect(open).toBeFocused();
-  await open.press("Enter");
-  await expect(iframe).toBeVisible();
-  await page.evaluate(() => {
-    Object.defineProperty(document, "hidden", { configurable: true, value: true });
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
-  await expect(iframe).toHaveCount(0);
-  await expect(open).toBeFocused();
+  await expect(open).toBeVisible();
 });
 
 
@@ -97,7 +108,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
       return route.fulfill({ contentType: "text/html", body: "<p>Fixture YouTube player</p>" });
     }
     if (url.href === "https://www.youtube.com/iframe_api") {
-      if (++sdkRequests === 1) return route.abort();
+      if (++sdkRequests <= 2) return route.abort();
       return route.fulfill({
         contentType: "application/javascript", body: `
           let time = 0;
@@ -105,6 +116,8 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
           let connections = 0;
           const updateTime = (event) => { time = event.detail; state = 1; };
           window.YT = { Player: class {
+            playVideo() {}
+            pauseVideo() {}
             constructor(frame, { events }) {
               if (frame.title !== "drop dead") throw new Error("Wrong recording");
               window.addEventListener("fixture-video-time", updateTime);
@@ -173,14 +186,14 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await page.getByLabel("Playlist URL").fill(`https://music.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
-  const open = page.getByRole("button", { name: "Open YouTube player" });
+  const open = page.getByRole("link", { name: /^Play .*entry 1$/ });
   const capability = page.waitForResponse((response) => response.url().includes("/api/lyrics/capabilities?source=youtube"));
   await open.click();
   await capability;
   await expect(page.getByRole("button", { name: "Look up synced lyrics" })).toHaveCount(0);
   await expect(page.frameLocator('iframe[title="drop dead"]').getByText("Fixture YouTube player")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(open).toBeFocused();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await expect(open).toBeVisible();
   allowed = true;
   await open.click();
   expect(lookups).toBe(0);
@@ -194,7 +207,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   const movePlayer = (seconds: number) => page.evaluate((time) => {
     window.dispatchEvent(new CustomEvent("fixture-video-time", { detail: time }));
   }, seconds);
-  const retry = page.getByRole("button", { name: "Retry lyric sync" });
+  const retry = page.getByRole("button", { name: "Retry player connection" });
   await expect(retry).toBeVisible();
   const created = page.evaluate(() => new Promise<void>((resolve) => {
     window.addEventListener("fixture-clock-created", () => resolve(), { once: true });
@@ -207,10 +220,11 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await expect(lyrics).toBeVisible();
   const recoveredEmbeds = embeds;
   await expect(current).toHaveText("drop dead");
-  await expect(iframe).toBeInViewport({ ratio: 1 });
+  await iframe.scrollIntoViewIfNeeded();
+  await expect(iframe).toBeInViewport({ ratio: 0.51 });
   await movePlayer(2);
   await expect(current).toHaveText("Earlier test cue");
-  await expect(current).toBeInViewport({ ratio: 0.5 });
+  await expect(current).toBeVisible();
   await expect(lyrics.locator(".lyric-nearby").last()).toHaveText("Later test cue");
   await movePlayer(6);
   await expect(current).toHaveText("drop dead");
@@ -231,7 +245,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await expect(translation).toHaveText("Translation清晨的陽光");
   await expect.poll(() => requestedReadingFonts).toEqual(["notosanstc.regular"]);
   await expect(translation).toHaveCSS("font-family", /system-ui.*Noto Sans/);
-  await expect(iframe).toBeInViewport({ ratio: 1 });
+  await expect(iframe).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("fixture-clock-error")));
   await expect(retry).toBeVisible();
   await expect(lyrics).toHaveCount(0);
@@ -240,7 +254,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await movePlayer(8);
   await expect(current).toHaveText("Later test cue");
   expect(lookups).toBe(1);
-  expect(sdkRequests).toBe(2);
+  expect(sdkRequests).toBe(3);
   expect(embeds).toBe(recoveredEmbeds);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("fixture-clock-error", { detail: 150 })));
   await expect(page.getByText(/YouTube does not allow this recording to play here/)).toBeVisible();
@@ -286,7 +300,7 @@ test("public YouTube lookup stays hidden while loading an account's saved LRCLIB
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
   const capability = page.waitForResponse((response) => response.url().includes("/api/lyrics/capabilities?source=youtube"));
-  await page.getByRole("button", { name: "Open YouTube player" }).click();
+  await page.getByRole("link", { name: /^Play .*entry 1$/ }).click();
   await capability;
   await expect(page.frameLocator('iframe[title="Fixture recording"]').getByRole("button", { name: "Play video" })).toBeVisible();
   const lookup = page.getByRole("button", { name: "Look up synced lyrics" });

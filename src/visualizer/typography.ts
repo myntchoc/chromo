@@ -51,27 +51,38 @@ export function useTypographyProfile(reference: ReleaseReference | undefined) {
     if (!key) return;
     const controller = new AbortController();
     const cached = profiles.get(key);
+    let latest = cached && cached.expires > Date.now() ? cached.value : undefined;
     let timer: ReturnType<typeof setTimeout>;
     let attempts = 0;
+
+    function scheduleRefresh(lookupKey: string) {
+      if (latest && shouldRefreshProfile(latest) && attempts < 3) {
+        timer = setTimeout(() => { void update(lookupKey); }, 12_000);
+      }
+    }
+
     async function update(lookupKey: string) {
+      attempts += 1;
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]);
         const { profile } = profilePayload.parse(await typographyJson(`profile?${lookupKey}`, signal));
         if (controller.signal.aborted) return;
+        latest = profile;
         profiles.set(lookupKey, { value: profile, expires: Date.now() + (profile?.status === "resolved" && !shouldRefreshProfile(profile) ? 45_000 : 10_000) });
         if (profiles.size > 32) {
           const oldest = profiles.keys().next().value;
           if (oldest) profiles.delete(oldest);
         }
         setLoaded({ key: lookupKey, value: profile });
-        if (shouldRefreshProfile(profile) && ++attempts < 3) timer = setTimeout(() => { void update(lookupKey); }, 12_000);
       } catch {
-        if (!controller.signal.aborted) setLoaded({ key: lookupKey, value: null });
+        if (controller.signal.aborted) return;
+        if (latest === undefined) setLoaded({ key: lookupKey, value: null });
       }
+      scheduleRefresh(lookupKey);
     }
-    if (cached && cached.expires > Date.now()) {
-      setLoaded({ key, value: cached.value });
-      if (shouldRefreshProfile(cached.value)) timer = setTimeout(() => { void update(key); }, 12_000);
+    if (latest !== undefined) {
+      setLoaded({ key, value: latest });
+      scheduleRefresh(key);
     } else {
       void update(key);
     }

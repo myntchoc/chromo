@@ -234,6 +234,13 @@ job completes. Four desktop and mobile browser checks verify that a resolved
 fixture profile with pending work triggers another request and that the
 resulting font waits for a cue boundary.
 
+A transient refresh failure keeps the last successful profile for the
+current release. Pending profiles continue to refresh within the request
+limit. A successful empty response still clears the profile. The playback
+regression injects a 503 between the initial profile and the recovered
+upgrade, then checks that the cue boundary still controls the font change. It passed
+on desktop and mobile in Chromium and WebKit.
+
 ## Reviewed substitute selection
 
 Add a `reviewedSubstitutes` array to an operator-reviewed release edition

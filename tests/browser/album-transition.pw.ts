@@ -306,6 +306,7 @@ test("late artwork keeps the current lyric steady and activates at the next time
 
 
 test("a catalog typography upgrade waits for the next lyric cue during playback", async ({ page }) => {
+  test.setTimeout(45_000);
   const bytes = await readFile("node_modules/@fontsource/archivo-black/files/archivo-black-latin-400-normal.woff2");
   const hash = createHash("sha256").update(bytes).digest("hex");
   const family = `Chromo-${hash}`;
@@ -319,7 +320,12 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
   let requests = 0;
   await page.route("**/api/typography/profile?*", async (route) => {
     const artworkHash = new URL(route.request().url()).searchParams.get("id");
-    const initial = ++requests === 1;
+    const attempt = ++requests;
+    const initial = attempt === 1;
+    if (attempt === 2) {
+      await route.fulfill({ status: 503 });
+      return;
+    }
     if (!initial) await profileReady;
     await route.fulfill({ json: { profile: {
       id: initial ? "fixture-pending" : "fixture-resolved", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
@@ -377,6 +383,10 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
   await expect(page.getByText("Imported and selected for this track.")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect.poll(() => requests, { timeout: 15_000 }).toBe(2);
+  await page.getByRole("button", { name: "Album theme", exact: true }).click();
+  await expect(page.locator('[data-profile-id="fixture-pending"]').first()).toBeVisible();
+  await page.getByRole("button", { name: "Back to lyrics" }).filter({ visible: true }).click();
+  await expect.poll(() => requests, { timeout: 15_000 }).toBe(3);
   await page.getByRole("button", { name: "Play", exact: true }).click();
   const audio = page.locator("audio");
   const line = sleeve(page).locator(".lyric-active");

@@ -1069,3 +1069,7 @@ that a simulated later-page response does not cache a miss.
 The [held-out source audit](knowledge-engine.md#held-out-typeface-source-audit)
 records why three cases still lack a typeface label. Album identity and
 later label branding cannot establish the evaluated cover title's typeface.
+
+The [open font delivery audit](knowledge-engine.md#open-font-delivery-candidate)
+records why the album campaign's Solide Mirage typeface does not yet
+qualify for the exact front-cover rendering rehearsal.

@@ -826,3 +826,16 @@ establishes the exact typeface on the evaluated front cover.
 | Fiona Bennett, Moving On | The [Apple Music listing](https://music.apple.com/us/album/moving-on/198377685) identifies the 1993 Sain release. The Sain identity case study does not attribute its cover title. | Leave unlabeled. |
 
 No benchmark association or scoring threshold changed.
+
+## Open font delivery candidate
+
+Jérémy Landes documents creating the Solide Mirage typeface for the album
+campaign and releasing it under an open license. The original release
+exists in multiple physical and digital editions. The sources reviewed
+describe campaign and package typography, but do not establish a specific
+front-cover title face and variant for an edition in the benchmark.
+Leave this case out of exact-original delivery and precision counts until
+the role, edition, and font files can be verified together.
+
+- [Designer interview](https://www.maison-tangible.fr/archives/2017/4/13/interview-timbree-13-jeremy-landes-nones)
+- [Label release announcement](https://grants.dominomusic.com/news/us/solide-mirage-the-new-album-out-march-3rd)

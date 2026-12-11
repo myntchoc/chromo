@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from evaluate_corpus import proportion
+from evaluate_corpus import proportion, wilson_interval
 
 SPLITS = ("development", "held-out")
 TARGET_PRECISION = .98
@@ -58,15 +58,19 @@ def evaluate_cases(cases, observations):
                            and (roles[role].get("font") or {}).get("id") for role in matching)
         neutral += roles.get("album-title", {}).get("method") == "neutral-fallback"
     precision = proportion(correct, assessed)
-    edition_precision = proportion(sum(edition_outcomes.values()), len(edition_outcomes))
+    correct_editions_with_verified_roles = sum(edition_outcomes.values())
+    editions_with_verified_roles = len(edition_outcomes)
+    edition_precision = proportion(correct_editions_with_verified_roles, editions_with_verified_roles)
     missing = len(cases) - observed
     unassessed = accepted - assessed
     if missing or unassessed or not assessed:
         gate = "inconclusive"
     elif correct / assessed < TARGET_PRECISION:
         gate = "failed"
+    elif editions_with_verified_roles and wilson_interval(correct_editions_with_verified_roles, editions_with_verified_roles)[0] >= TARGET_PRECISION:
+        gate = "passed"
     else:
-        gate = "passed" if edition_precision["total"] and edition_precision["wilson95"][0] >= TARGET_PRECISION else "inconclusive"
+        gate = "inconclusive"
     return {
         "cases": len(cases),
         "observedCases": observed,

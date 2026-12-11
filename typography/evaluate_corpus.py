@@ -132,14 +132,17 @@ def overlaps(first, second):
     return intersection >= 0.5 * union and intersection > 0
 
 
-def proportion(hits, total):
-    if not total:
-        return {"hits": hits, "total": total, "wilson95": None}
+def wilson_interval(hits, total):
     rate = hits / total
     z = 1.96
     center = (rate + z * z / (2 * total)) / (1 + z * z / total)
     margin = z * math.sqrt((rate * (1 - rate) + z * z / (4 * total)) / total) / (1 + z * z / total)
-    return {"hits": hits, "total": total, "wilson95": [round(max(0, center - margin), 4), round(min(1, center + margin), 4)]}
+    return max(0, center - margin), min(1, center + margin)
+
+
+def proportion(hits, total):
+    interval = [round(bound, 4) for bound in wilson_interval(hits, total)] if total else None
+    return {"hits": hits, "total": total, "wilson95": interval}
 
 
 def title_regions(regions):

@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import migrationJournal from "../drizzle/meta/_journal.json";
 import { verifyMigrationTarget } from "../scripts/neon-migration-target";
 import { handleApi, type ApiServices } from "../server/api";
 import { authenticate } from "../server/auth";
@@ -87,7 +88,7 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
     const result = await db.execute<{ count: number }>(
       sql`select count(*)::int as count from drizzle.__drizzle_migrations`,
     );
-    expect(result.rows).toEqual([{ count: 11 }]);
+    expect(result.rows).toEqual([{ count: migrationJournal.entries.length }]);
   });
 
   it("adds appearance and source defaults to existing rows while keeping the saved settings", async () => {

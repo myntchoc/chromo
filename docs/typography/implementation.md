@@ -1202,3 +1202,16 @@ The repository now compares both values in schema order. Two concurrent
 feedback requests also exceeded the rolling hourly cap. Migration 0011
 serializes submissions per account before it checks the quota. The
 two-session PostgreSQL regression ended at 10 reports after the fix.
+
+With RAQM enabled, V12 and V13 produced identical result counts on
+the same 26 multilingual covers and 54 perspective fixtures. V13
+associated 22 multilingual titles and found the correct font in the
+retrieval top five for 20 cases. For the perspective benchmark, V13
+retrieved the source in the top five for 21 of 24 projected indexed
+cases and accepted the correct result for eight. All 18 unknown
+perspective fixtures withheld an exact match.
+
+The 98% verified-attribution gate compares the unrounded lower Wilson
+bound. A synthetic regression confirms that 188 perfect edition outcomes
+remain inconclusive and 189 reach the threshold. Those fixtures test
+the gate calculation. The independent knowledge label set is still empty.

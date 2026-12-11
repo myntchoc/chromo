@@ -762,7 +762,7 @@ def rank_candidates(root, fonts, index, text, observed):
         if not uppercase or not advances or any(char not in advances for char in text):
             return general
         estimate = sum(advances[char] for char in text)
-        return general + .16 * abs(math.log(estimate / aspect))
+        return general + .16 * abs(math.log(estimate / aspect)) if estimate > 0 else general
 
     retrieved = heapq.nsmallest(CANDIDATE_LIMIT, (
         (retrieval_distance(vector), identifier, font)
@@ -786,10 +786,15 @@ def rank_candidates(root, fonts, index, text, observed):
         best = None
         best_mask = None
         for coordinates in options[:9]:
-            mask = specimen_mask(data, text, coordinates or None)
+            try:
+                mask = specimen_mask(data, text, coordinates or None)
+            except UnusableSpecimen:
+                continue
             candidate = silhouette(mask, (144, 32))
             intersection = sum(min(a, b) for a, b in zip(target, candidate))
             union = sum(max(a, b) for a, b in zip(target, candidate))
+            if not union:
+                continue
             shape = intersection / union
             relative_width = observed.width * mask.height / (observed.height * mask.width)
             proportions = math.exp(-abs(math.log(relative_width)))
@@ -803,8 +808,9 @@ def rank_candidates(root, fonts, index, text, observed):
                             relativeWidth=max(.1, min(10, relative_width)),
                             axes={axis["tag"]: value for axis, value in zip(font["axes"], coordinates)})
                 best_mask = mask
-        best["joinedRun"] = longest_joined_run(best_mask) if uppercase else 0
-        ranking.append(best)
+        if best is not None:
+            best["joinedRun"] = longest_joined_run(best_mask) if uppercase else 0
+            ranking.append(best)
     return sorted(ranking, key=lambda item: (-item["similarity"], item["fontId"]))
 
 

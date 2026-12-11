@@ -1,0 +1,47 @@
+[
+  {
+    "id": "brat-standard",
+    "split": "development",
+    "references": [{ "provider": "apple", "id": "1739079976" }],
+    "editionKey": "charli-xcx.brat.2024.standard",
+    "group": "brat-campaign",
+    "sourceInspectedOn": "2026-12-11",
+    "labelSpecificity": "family",
+    "roles": { "album-title": "arial.family" },
+    "evidence": "Dinamo identifies the green Brat title as Arial and describes the original green cover treatment with designer Brent David Freaney. The source identifies a family only. Apple links the 360 recording to the standard edition.",
+    "sources": [
+      "https://abcdinamo.com/newsletter/the-dinamo-update-our-font-for-charli-xcxs-brat",
+      "https://music.apple.com/us/song/360/1739079976"
+    ]
+  },
+  {
+    "id": "brat-conflicting-references",
+    "split": "development",
+    "references": [{ "provider": "apple", "id": "1739079976" }, { "provider": "apple", "id": "1750468119" }],
+    "editionKey": null,
+    "group": "brat-campaign",
+    "sourceInspectedOn": "2026-12-11",
+    "roles": {},
+    "evidence": "These Apple identifiers point to different releases and cannot corroborate a single edition.",
+    "sources": [
+      "https://music.apple.com/us/song/360/1739079976",
+      "https://music.apple.com/us/song/1750468119"
+    ]
+  },
+  {
+    "id": "showgirl-apple-us",
+    "split": "development",
+    "references": [{ "provider": "apple", "id": "1833328840" }],
+    "editionKey": "taylor-swift.the-life-of-a-showgirl.2025.apple-us",
+    "group": "showgirl-campaign",
+    "sourceInspectedOn": "2026-12-11",
+    "labelSpecificity": "family",
+    "roles": { "album-title": "gazzetta.family" },
+    "evidence": "Fast Company quotes Gazzetta designer Edwin Moreira confirming the family. Wallpaper identifies its use for the orange title surrounding the underwater portrait. Apple links The Fate of Ophelia to the US release showing that artwork.",
+    "sources": [
+      "https://www.fastcompany.com/91392024/taylor-swifts-life-of-a-showgirl-album-typeface",
+      "https://www.wallpaper.com/art/music/taylor-swift-life-of-a-showgirl-font-gazzetta",
+      "https://music.apple.com/us/album/the-fate-of-ophelia/1833328839?i=1833328840"
+    ]
+  }
+]

@@ -296,3 +296,12 @@ The delivered comparison uses `sain-58644703` from
 `corpus-sain-expansion-1.json` and `sain-58646686` and `sain-58645887`
 from `corpus-sain-expansion-2.json`. Use each manifest in a separate capture
 run, or combine their unmodified case records into one version-1 manifest.
+
+## Reproduce the expanded cover benchmark
+
+Use the exact catalog, OCR pack locks, and manifest order listed in the
+[recognition benchmark](recognition-benchmark.md). Stage only the pinned
+licensed originals. The [source audit](source-qualification.md) records
+attribution and exclusions for the new manifests. The separate
+[scoring contract](scoring-contract.md) includes the local API command for
+replaying reviewed records and scoring the observed profiles.

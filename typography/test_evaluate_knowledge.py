@@ -88,4 +88,5 @@ def test_gate_uses_unrounded_wilson_lower_bound(count, rounded_lower_bound, stat
     gate = evaluate(expected, observed)["splits"]["held-out"]["verifiedAttributionGate"]
 
     assert gate["byEdition"]["wilson95"][0] == rounded_lower_bound
+    assert (gate["wilson95Lower"] >= gate["target"]) == (status == "passed")
     assert gate["status"] == status

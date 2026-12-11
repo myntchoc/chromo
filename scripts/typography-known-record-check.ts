@@ -1,0 +1,63 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { z } from "zod";
+import { handleApi } from "../server/api";
+import { createRepository } from "../server/db/repository";
+import { typographyRepository } from "../server/db/typography";
+import { profileResponse, releaseReference } from "../shared/typography";
+import { importRelease } from "./typography";
+
+const { 2: labelsPath, 3: outputPath } = process.argv;
+if (!labelsPath || !outputPath) {
+  throw new Error("Pass an expected labels file and a prediction output path.");
+}
+
+const lookupCases = z.array(z.object({
+  id: z.string(),
+  references: z.array(releaseReference).min(1).max(8),
+})).parse(JSON.parse(await readFile(labelsPath, "utf8")));
+
+const engine = new PGlite();
+try {
+  const db = drizzle(engine);
+  await migrate(db, { migrationsFolder: "drizzle" });
+  for (const filename of [
+    "charli-xcx-brat-2024.json",
+    "charli-xcx-brat-2024-expanded.json",
+    "taylor-swift-the-life-of-a-showgirl-2025.json",
+  ]) {
+    await importRelease(db, `typography/knowledge/${filename}`);
+  }
+
+  const origin = "http://localhost:8788";
+  const env = {
+    APP_ENV: "local",
+    APP_URL: origin,
+    ALLOWED_ORIGINS: origin,
+    DATABASE_URL: "postgresql://fixture:fixture@ep-test.neon.tech/chromo?sslmode=require",
+    NEON_DATABASE_HOST: "ep-test.neon.tech",
+  };
+  const services = {
+    authenticate: async () => null,
+    repository: () => createRepository(db),
+    typography: () => typographyRepository(db),
+    mailer: () => { throw new Error("Unexpected mail operation"); },
+  };
+
+  const observations = [];
+  for (const { id, references } of lookupCases) {
+    const url = new URL("/api/typography/profile", origin);
+    for (const reference of references) {
+      url.searchParams.append("provider", reference.provider);
+      url.searchParams.append("id", reference.id);
+    }
+    const response = await handleApi(new Request(url), env, services);
+    if (!response.ok) throw new Error(`Lookup ${id} failed with HTTP ${response.status}`);
+    observations.push({ id, ...z.object({ profile: profileResponse.nullable() }).parse(await response.json()) });
+  }
+  await writeFile(outputPath, `${JSON.stringify(observations, null, 2)}\n`);
+} finally {
+  await engine.close();
+}

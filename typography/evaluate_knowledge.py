@@ -61,13 +61,15 @@ def evaluate_cases(cases, observations):
     correct_editions_with_verified_roles = sum(edition_outcomes.values())
     editions_with_verified_roles = len(edition_outcomes)
     edition_precision = proportion(correct_editions_with_verified_roles, editions_with_verified_roles)
+    lower_bound = (wilson_interval(correct_editions_with_verified_roles, editions_with_verified_roles)[0]
+                   if editions_with_verified_roles else None)
     missing = len(cases) - observed
     unassessed = accepted - assessed
     if missing or unassessed or not assessed:
         gate = "inconclusive"
     elif correct / assessed < TARGET_PRECISION:
         gate = "failed"
-    elif editions_with_verified_roles and wilson_interval(correct_editions_with_verified_roles, editions_with_verified_roles)[0] >= TARGET_PRECISION:
+    elif lower_bound is not None and lower_bound >= TARGET_PRECISION:
         gate = "passed"
     else:
         gate = "inconclusive"
@@ -81,7 +83,8 @@ def evaluate_cases(cases, observations):
         "acceptedVerifiedRoles": accepted,
         "unassessedVerifiedRoles": unassessed,
         "verifiedAttributionPrecision": precision,
-        "verifiedAttributionGate": {"target": TARGET_PRECISION, "status": gate, "byEdition": edition_precision},
+        "verifiedAttributionGate": {"target": TARGET_PRECISION, "status": gate, "byEdition": edition_precision,
+                                    "wilson95Lower": lower_bound},
         "exactOriginalSelections": proportion(exact, observed),
         "substituteSelections": proportion(substitutes, observed),
         "neutralAlbumTitleSelections": proportion(neutral, observed),

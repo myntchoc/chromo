@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "allison-crowe-newfoundland-vinyl",
+      "group": "allison-crowe",
+      "split": "development",
+      "title": "Newfoundland Vinyl",
+      "artist": "Allison Crowe",
+      "edition": "Summer 2013 vinyl LP front cover",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "NEWFOUNDLAND VINYL",
+      "artwork": {
+        "file": "newfoundland-vinyl.jpg",
+        "sha256": "c01133825eb1409f7ad7cf26d2f196e9e15051d0885465c703dc943317639c3f",
+        "bytes": 1889549,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/2/22/Allison_Crowe_-_Newfoundland_Vinyl_%28album_front-cover%29.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "creator": "Cover submitted by Adrian22 for Allison Crowe Music Management. Photograph by Allison Crowe.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Allison_Crowe_-_Newfoundland_Vinyl_%28album_front-cover%29.jpg&oldid=789387307",
+        "permission": "VRT",
+        "permissionTicket": "2013082010003232",
+        "revisionRetrieved": "2026-12-11",
+        "preparationDetails": "Unmodified original bytes"
+      }
+    },
+    {
+      "id": "allison-crowe-spiral",
+      "group": "allison-crowe",
+      "split": "development",
+      "title": "Spiral",
+      "artist": "Allison Crowe",
+      "edition": "2010 CD front cover",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "Spiral",
+      "artwork": {
+        "file": "spiral.jpg",
+        "sha256": "6d24b5232f0b02734531d7f5bbcde724fbfade3099bc2d334c21762295a989d7",
+        "bytes": 610603,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/6/6b/Spiral_-_Allison_Crowe_%28album_cover%29.jpg",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "creator": "Cover submitted by Adrian22 for Allison Crowe Music Management. Painting by Tara Thelen. Art direction by Alix Whitmire.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Spiral_-_Allison_Crowe_%28album_cover%29.jpg&oldid=867533884",
+        "permission": "VRT",
+        "permissionTicket": "2013082010003232",
+        "revisionRetrieved": "2026-12-11",
+        "preparationDetails": "Unmodified original bytes"
+      },
+      "typeface": {
+        "kind": "outside-catalog",
+        "family": "Ginga",
+        "role": "album-title",
+        "specificity": "named typeface, no file revision stated",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File:Spiral_-_Allison_Crowe_%28album_cover%29.jpg&oldid=867533884",
+        "evidenceStatement": "The cover creator names Ginga as the font on the specific 2010 Spiral CD front cover.",
+        "lineage": "Original cover producer statement in the Commons Source field."
+      }
+    }
+  ]
+}

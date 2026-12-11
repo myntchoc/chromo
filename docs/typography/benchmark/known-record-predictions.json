@@ -1,0 +1,193 @@
+[
+  {
+    "id": "brat-standard",
+    "profile": {
+      "id": "1d9b3ceac906aea45f6124a066d1242f687f3946254feb3aa5b6eb3a86a25157",
+      "edition": {
+        "key": "charli-xcx.brat.2024.standard",
+        "title": "BRAT",
+        "artist": "Charli xcx",
+        "edition": "2024 standard album (15 tracks, original green cover)",
+        "artworkHash": null,
+        "references": [
+          {
+            "provider": "apple",
+            "id": "1739079976"
+          }
+        ],
+        "evidence": "Apple Music lists the standard 15-track album at https://music.apple.com/us/album/brat/1739079974 and identifies 360 as a track from this edition at https://music.apple.com/us/song/1739079976."
+      },
+      "resolverVersion": "typography-1",
+      "modelVersion": null,
+      "catalogVersion": null,
+      "schemaVersion": 1,
+      "resolvedAt": "2026-12-11T07:28:04.292Z",
+      "status": "provisional",
+      "roles": {
+        "album-title": {
+          "method": "neutral-fallback",
+          "originalDelivery": "catalog-unavailable",
+          "identification": {
+            "status": "verified",
+            "fontId": "arial.family",
+            "claims": [
+              {
+                "role": "album-title",
+                "fontId": "arial.family",
+                "designer": "Brent David Freaney",
+                "source": "https://abcdinamo.com/newsletter/the-dinamo-update-our-font-for-charli-xcxs-brat",
+                "sourceType": "specialist-publication",
+                "citedOn": "2026-12-11",
+                "retrievedOn": "2026-12-11",
+                "tier": "documented",
+                "status": "reviewed",
+                "customModification": true,
+                "letteringTreatment": "modified-typeface",
+                "evidenceSummary": "Dinamo identifies the green cover title as Arial. Designer Brent David Freaney says the artwork was designed at 150px/72dpi and resized for campaign formats; the exact Arial variant is not identified.",
+                "permissionStatus": "reference-only",
+                "retentionPolicy": "claim-metadata-only",
+                "reviewMechanism": "human-source-review",
+                "reviewedOn": "2026-12-11",
+                "claimVersion": 1,
+                "note": "Dinamo credits the green front-cover title to Arial and identifies ROM as secondary typography. Designer Brent David Freaney describes intentionally rendering the cover at low resolution before resizing it. The exact Arial variant is unconfirmed. The attribution includes no font or artwork rights."
+              }
+            ]
+          },
+          "alternatives": []
+        },
+        "artist-name": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "track-title": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "translation": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "romanization": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "primary-lyrics": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "secondary-lyrics": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        }
+      },
+      "direction": {
+        "material": "flat",
+        "texture": 0,
+        "tracking": 0,
+        "width": 1,
+        "slant": 0,
+        "composition": "start",
+        "motion": "restrained"
+      },
+      "recognition": null
+    }
+  },
+  {
+    "id": "brat-conflicting-references",
+    "profile": null
+  },
+  {
+    "id": "showgirl-apple-us",
+    "profile": {
+      "id": "9645f968414002b62fb4e91f6460dcbcfc3f9d22c7c72ae8c6340ca7c15790c2",
+      "edition": {
+        "key": "taylor-swift.the-life-of-a-showgirl.2025.apple-us",
+        "title": "The Life of a Showgirl",
+        "artist": "Taylor Swift",
+        "edition": "2025 US Apple Music release 1833328839",
+        "artworkHash": null,
+        "references": [
+          {
+            "provider": "apple",
+            "id": "1833328840"
+          }
+        ],
+        "evidence": "Apple Music links The Fate of Ophelia (1833328840) to release 1833328839 at https://music.apple.com/us/album/the-fate-of-ophelia/1833328839?i=1833328840. The listing shows the cover with the orange title around the underwater portrait described by Wallpaper."
+      },
+      "resolverVersion": "typography-1",
+      "modelVersion": null,
+      "catalogVersion": null,
+      "schemaVersion": 1,
+      "resolvedAt": "2026-12-11T07:28:04.318Z",
+      "status": "provisional",
+      "roles": {
+        "album-title": {
+          "method": "neutral-fallback",
+          "originalDelivery": "catalog-unavailable",
+          "identification": {
+            "status": "verified",
+            "fontId": "gazzetta.family",
+            "claims": [
+              {
+                "role": "album-title",
+                "fontId": "gazzetta.family",
+                "foundry": "TipoType",
+                "designer": "Edwin Moreira",
+                "source": "https://www.fastcompany.com/91392024/taylor-swifts-life-of-a-showgirl-album-typeface",
+                "sourceType": "designer-interview",
+                "citedOn": "2026-12-11",
+                "retrievedOn": "2026-12-11",
+                "tier": "documented",
+                "status": "reviewed",
+                "customModification": false,
+                "letteringTreatment": "typeface",
+                "evidenceSummary": "Fast Company identifies Gazzetta as the family used on the cover title and reports confirmation from its designer, Edwin Moreira.",
+                "permissionStatus": "reference-only",
+                "retentionPolicy": "claim-metadata-only",
+                "reviewMechanism": "source-cross-check",
+                "reviewedOn": "2026-12-11",
+                "claimVersion": 1,
+                "note": "Wallpaper independently identifies the cover title family and describes the orange treatment at https://www.wallpaper.com/art/music/taylor-swift-life-of-a-showgirl-font-gazzetta. The claim is limited to the family and the album-title role."
+              }
+            ]
+          },
+          "alternatives": []
+        },
+        "artist-name": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "track-title": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "translation": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "romanization": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "primary-lyrics": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "secondary-lyrics": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        }
+      },
+      "direction": {
+        "material": "flat",
+        "texture": 0,
+        "tracking": 0,
+        "width": 1,
+        "slant": 0,
+        "composition": "start",
+        "motion": "restrained"
+      },
+      "recognition": null
+    }
+  }
+]

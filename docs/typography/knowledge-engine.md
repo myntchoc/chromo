@@ -984,3 +984,37 @@ The 98% verified-attribution gate compares the unrounded lower Wilson
 bound. A synthetic regression confirms that 188 perfect edition outcomes
 remain inconclusive and 189 reach the threshold. Those fixtures test
 the gate calculation. The independent knowledge label set is still empty.
+
+## What scales with the available evidence
+
+A reviewed, edition-specific claim can be imported once and reused by
+profile lookups for its exact edition and text role. Versioned imports
+carry the original source lineage and keep replacements auditable.
+Unknown or unresolved roles can use the existing visual fallback when
+the artwork grant permits processing. The fallback can associate text
+and can abstain from an exact typeface. The new source audit does not
+authorize any additional shared claims or change recognition thresholds.
+
+Qualification of the evaluation corpus is a one-time research cost.
+Each image needs an edition mapping, an independently supported label
+where available, a permission record, and a reproducible byte lock.
+Operating the product has a different cost. Reusable reviewed claims
+and recognition results reduce repeated work. A new verified claim still
+requires its own source evidence and the existing review process.
+Restricted cover images and unlicensed font files remain outside their
+respective processing and delivery paths.
+
+The [scoring contract and seeded lookup](scoring-contract.md) distinguish
+edition and role correctness from family and variant specificity. The
+[full-cover benchmark](recognition-benchmark.md) shows the visual
+fallback's measured coverage. The [source audit](source-qualification.md)
+records why source availability limits both cohorts. Perceptual fidelity
+remains unmeasured.
+
+A fresh local API replay matched three seeded edition outcomes,
+including a cross-edition conflict that returned no profile. It returned
+two correct family-level attributions from existing reviewed records,
+with no incorrect or unassessed accepted roles and no missing responses.
+The unrounded edition-level Wilson lower endpoint was 0.34237195288961925.
+The development gate is inconclusive. The independent held-out gate
+also remains inconclusive with zero eligible editions and no interval.

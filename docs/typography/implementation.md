@@ -1217,3 +1217,30 @@ The 98% verified-attribution gate compares the unrounded lower Wilson
 bound. A synthetic regression confirms that 188 perfect edition outcomes
 remain inconclusive and 189 reach the threshold. Those fixtures test
 the gate calculation. The independent knowledge label set is still empty.
+
+## Expanded real-cover evaluation
+
+The [recognition benchmark](recognition-benchmark.md) records the pinned
+full-cover run, case-level predictions, and stage failures. The
+[source qualification audit](source-qualification.md) records rights,
+edition binding, artwork grouping, and exclusions. The
+[scoring contract](scoring-contract.md) defines which observations count
+in each metric and shows the independent check of the Wilson calculation.
+
+The full-cover runner receives title, artist, and language metadata.
+It uses the pinned font catalog to rank OCR regions. Its results describe
+that metadata-assisted pipeline. They do not measure lookup of a known
+edition or font delivery. Historical held-out cases remain in their
+original split and serve as regression evidence after prior exposure.
+
+The frozen V13 run processed 63 of the target 500 distinct real covers
+across 47 artwork or artist groups. It associated 11 of 45 known printed
+titles and two of 16 in the historical held-out split. Neither documented
+title-absent cover produced a title association. Sixteen new covers have
+no title annotation and stay outside those denominators.
+
+The only independently documented visual typeface label is the
+out-of-catalog Ginga title on *Spiral*. V13 withheld a face because it
+returned no title region. The ranker had zero eligible cases of this
+kind. No case produced an accepted title face, so real-cover exact-face
+precision remains undefined.

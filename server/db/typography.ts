@@ -7,7 +7,7 @@ import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
   type ReleaseEdition, type ReleaseReference, type RenderingFont, type TypographyFeedback, type TypographyOverride,
-  type TypographyRole, assetHash, catalogFont, fontCovers, fontId, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyRecognitionRoles, typographyRoles,
+  type TypographyRole, assetHash, catalogFont, fontCovers, fontId, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyRecognitionRoles, typographyRoles,
 } from "../../shared/typography";
 import {
   profiles, typographyAssets, typographyCatalog, typographyEditions, typographyFeedback,
@@ -84,9 +84,7 @@ function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Cat
   const original = identification?.status === "verified" ? identification.fontId : undefined;
   const originalEntry = original ? catalog.find(({ key }) => key === original) : undefined;
   const verified = original ? authorizedFont(catalog, original) : undefined;
-  const asset = lettering.find((item) => item.role === role && (
-    (role === "album-title" && item.text === release.title) || (role === "artist-name" && item.text === release.artist)
-  ));
+  const asset = matchingCoverLettering(lettering, release, role);
   const text = (role === "album-title" ? release.title : role === "artist-name" ? release.artist : undefined)?.normalize("NFC");
   const regions = recognition?.regions.filter((region) => region.role === role) ?? [];
   const candidateIds = [...new Set(regions.flatMap(({ candidates }) => candidates.map(({ fontId }) => fontId)))];
@@ -175,6 +173,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
           select coalesce(jsonb_agg(${typographyLettering.lettering} order by ${typographyLettering.id}), '[]'::jsonb)::text
           from ${typographyLettering}
           where ${typographyLettering.editionKey} = ${typographyEditions.key} and ${typographyLettering.active}
+            and ${typographyLettering.hash} = ${typographyLettering.lettering}->>'hash'
         )`.mapWith(decodeLettering),
       })
         .from(typographyReferences)
@@ -194,8 +193,9 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
           sql`(select ${typographyJobId(catalogVersion, scope)} from typography_editions e
             where e.key = ${release.key} and e.active)`);
         const currentIdsSql = sql.join(currentIds, sql`, `);
-        for (const role of typographyRecognitionRoles) {
-          if (!hasReviewedOriginalTypeface(claims, role)) continue;
+        const resolved = typographyRecognitionRoles.filter((role) =>
+          hasReviewedOriginalTypeface(claims, role) || matchingCoverLettering(lettering, release, role));
+        for (const role of resolved) {
           await db.execute(sql`
             update typography_jobs j set status = 'stale', lease = null, updated_at = now()
             from typography_editions e where e.key = ${release.key} and e.active and j.edition_key = e.key
@@ -210,7 +210,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
           ...currentIds.map((id) => eq(typographyJobs.id, id)),
         )));
         let jobs = await readJobs();
-        const requested = typographyRecognitionRoles.filter((role) => !hasReviewedOriginalTypeface(claims, role));
+        const requested = typographyRecognitionRoles.filter((role) => !resolved.includes(role));
         const unfinished = ["pending", "processing", "retryable"];
         const missing = requested.filter((role) => !jobs.some((job) => job.roleScope.includes(role) &&
           (unfinished.includes(job.status) || job.status === "completed")));

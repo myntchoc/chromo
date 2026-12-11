@@ -220,6 +220,13 @@ export const edition = z.object({
 "Local audio metadata must match an audio reference on the same edition");
 export type ReleaseEdition = z.infer<typeof edition>;
 
+export function matchingCoverLettering(
+  lettering: readonly LetteringAsset[], release: ReleaseEdition, role: TypographyRole,
+) {
+  const text = role === "album-title" ? release.title : role === "artist-name" ? release.artist : undefined;
+  return text === undefined ? undefined : lettering.find((item) => item.role === role && item.text === text);
+}
+
 export const profileResponse = z.object({
   id: z.string(), edition,
   resolverVersion: z.string(), modelVersion: z.string().nullable(), catalogVersion: assetHash.nullable(),

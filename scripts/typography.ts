@@ -12,8 +12,8 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { drizzle as pgliteDrizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
-import { assetHash, claimAcceptanceDecision, claimRevisionDecision, correctionRejection, edition, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, recognition, releaseReference, renderingFont, sourceBackedKnowledgeClaim, typographyRecognitionRoles, type KnowledgeClaim } from "../shared/typography";
-import { typographyAssets, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge, typographyReferences } from "../server/db/schema";
+import { assetHash, claimAcceptanceDecision, claimRevisionDecision, correctionRejection, edition, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, matchingCoverLettering, recognition, releaseReference, renderingFont, sourceBackedKnowledgeClaim, typographyRecognitionRoles, type KnowledgeClaim, type LetteringAsset, type ReleaseEdition } from "../shared/typography";
+import { typographyAssets, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge, typographyLettering, typographyReferences } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { purgeUnauthorizedTypography, retainsArtworkRecognition, typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
 import { readLatestMusicBrainzEvidence, typographyDiscoveryMissStore, typographyMusicBrainzEvidenceStore, typographyProviderRateGate } from "../server/db/typography-provider-state";
@@ -263,6 +263,9 @@ function claimEvidence(value: unknown) {
   return evidence;
 }
 
+const activeDeliverableLettering = and(eq(typographyLettering.active, true),
+  sql`${typographyLettering.hash} = ${typographyLettering.lettering}->>'hash'`);
+
 export async function enqueueTypography(db: Db, catalogVersion: string) {
   const claimRows = await db.select({ editionKey: typographyKnowledge.editionKey, claim: typographyKnowledge.claim })
     .from(typographyKnowledge).innerJoin(typographyEditions, eq(typographyEditions.key, typographyKnowledge.editionKey))
@@ -284,17 +287,30 @@ export async function enqueueTypography(db: Db, catalogVersion: string) {
         or j.catalog_version <> ${catalogVersion} or j.model_version <> ${modelVersion}
         or j.id not in (${currentIdsSql}) or e.artwork_grant is null)
   `);
-  const resolvedEditionsByRole = new Map(typographyRecognitionRoles.map((role) => [role,
-    [...claimsByEdition].filter(([, claims]) => hasReviewedOriginalTypeface(claims, role))
-      .map(([editionKey]) => editionKey),
-  ]));
+  const editions = await db.select({ key: typographyEditions.key, release: typographyEditions.release })
+    .from(typographyEditions).where(eq(typographyEditions.active, true));
+  const letteringRows = await db.select({ editionKey: typographyLettering.editionKey, lettering: typographyLettering.lettering })
+    .from(typographyLettering).innerJoin(typographyEditions, eq(typographyEditions.key, typographyLettering.editionKey))
+    .where(and(activeDeliverableLettering, eq(typographyEditions.active, true)));
+  const letteringByEdition = new Map<string, LetteringAsset[]>();
+  for (const row of letteringRows) {
+    const assets = letteringByEdition.get(row.editionKey) ?? [];
+    assets.push(letteringAsset.parse(row.lettering));
+    letteringByEdition.set(row.editionKey, assets);
+  }
+  const resolvedEditionsByRole = new Map(typographyRecognitionRoles.map((role) => [role, new Set(
+    editions.filter(({ key, release }) =>
+      hasReviewedOriginalTypeface(claimsByEdition.get(key) ?? [], role)
+      || matchingCoverLettering(letteringByEdition.get(key) ?? [], release, role))
+      .map(({ key }) => key),
+  )]));
   for (const role of typographyRecognitionRoles) {
     const resolvedEditions = resolvedEditionsByRole.get(role) ?? [];
     await db.execute(sql`
       update typography_jobs j set status = 'stale', lease = null, updated_at = now()
       where j.status in ('pending', 'processing', 'retryable')
         and j.role_scope @> ARRAY[${role}]::text[]
-        and j.edition_key in (select jsonb_array_elements_text(${JSON.stringify(resolvedEditions)}::jsonb))
+        and j.edition_key in (select jsonb_array_elements_text(${JSON.stringify([...resolvedEditions])}::jsonb))
     `);
   }
 
@@ -316,13 +332,10 @@ export async function enqueueTypography(db: Db, catalogVersion: string) {
     for (const role of job.role_scope) covered.add(role);
     coveredRoles.set(job.edition_key, covered);
   }
-  const editions = await db.select({ key: typographyEditions.key, release: typographyEditions.release })
-    .from(typographyEditions).where(eq(typographyEditions.active, true));
   const jobsByScope = new Map<string, { roles: (typeof typographyRecognitionRoles)[number][]; editions: string[] }>();
   for (const { key, release } of editions) {
     if (!release.artworkHash) continue;
-    const claims = claimsByEdition.get(key) ?? [];
-    const unresolved = typographyRecognitionRoles.filter((role) => !hasReviewedOriginalTypeface(claims, role));
+    const unresolved = typographyRecognitionRoles.filter((role) => !resolvedEditionsByRole.get(role)?.has(key));
     const alreadyCovered = coveredRoles.get(key) ?? new Set<string>();
     const missing = unresolved.filter((role) => !alreadyCovered.has(role));
     if (!missing.length) continue;
@@ -368,6 +381,17 @@ export async function claimTypography(db: Db, catalogVersion: string) {
   return job;
 }
 
+async function hasResolvedRecognitionRole(db: Db, job: typeof typographyJobs.$inferSelect, release: ReleaseEdition) {
+  const rows = await db.select({ claim: typographyKnowledge.claim }).from(typographyKnowledge)
+    .where(and(eq(typographyKnowledge.editionKey, job.editionKey), eq(typographyKnowledge.active, true)));
+  const claims = rows.map(({ claim }) => knowledgeClaim.parse(claim));
+  if (job.roleScope.some((role) => hasReviewedOriginalTypeface(claims, role))) return true;
+  const marks = await db.select({ lettering: typographyLettering.lettering }).from(typographyLettering)
+    .where(and(eq(typographyLettering.editionKey, job.editionKey), activeDeliverableLettering));
+  const assets = marks.map(({ lettering }) => letteringAsset.parse(lettering));
+  return job.roleScope.some((role) => matchingCoverLettering(assets, release, role));
+}
+
 export async function consumeTypography(db: Db, catalog: string, catalogVersion: string, artworkRoot: string, limit: number) {
   for (let count = 0; count < limit; count += 1) {
     const job = await claimTypography(db, catalogVersion);
@@ -389,7 +413,7 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
         await db.update(typographyJobs).set({ status: "restricted", lease: null, updatedAt: new Date() }).where(lease);
         continue;
       }
-      if (!input.data.current_job) {
+      if (!input.data.current_job || await hasResolvedRecognitionRole(db, job, input.data.release)) {
         await db.update(typographyJobs).set({ status: "stale", lease: null, updatedAt: new Date() }).where(lease);
         continue;
       }
@@ -410,16 +434,20 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
       if (result.artworkHash !== job.artworkHash || result.catalogVersion !== job.catalogVersion || result.model !== modelVersion) {
         throw new Error("Analysis returned a different input version");
       }
-      const disposition = sql`coalesce((
-        select case when not ${currentGrant} then 'restricted'
-          when ${currentJob} then 'completed' else 'stale' end
-        from typography_editions e where e.key = ${job.editionKey}
-      ), 'restricted')`;
-      const [updated] = await db.update(typographyJobs).set({
-        status: disposition,
-        result: sql`case when ${disposition} = 'completed' then ${JSON.stringify(result)}::jsonb else null end`,
-        lease: null, updatedAt: new Date(),
-      }).where(lease).returning({ status: typographyJobs.status });
+      const [updated] = await db.transaction(async (tx) => {
+        await lockTypographyEdition(tx, job.editionKey);
+        const resolved = await hasResolvedRecognitionRole(tx, job, release);
+        const disposition = sql`coalesce((
+          select case when not ${currentGrant} then 'restricted'
+            when ${currentJob} and not ${resolved} then 'completed' else 'stale' end
+          from typography_editions e where e.key = ${job.editionKey}
+        ), 'restricted')`;
+        return tx.update(typographyJobs).set({
+          status: disposition,
+          result: sql`case when ${disposition} = 'completed' then ${JSON.stringify(result)}::jsonb else null end`,
+          lease: null, updatedAt: new Date(),
+        }).where(lease).returning({ status: typographyJobs.status });
+      });
       if (updated?.status === "completed") log({ event: "typography_analysis_completed", job: job.id,
         regions: result.regions.length, rejected: result.regions.filter((region) => !region.match).length,
         durationMs: Math.round(performance.now() - start) });

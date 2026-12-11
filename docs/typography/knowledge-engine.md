@@ -869,3 +869,16 @@ interval assumes independent observations. Correlated roles or repeated
 editions cannot substitute for independent samples. An empty-input run
 correctly reports the 98% gate as inconclusive. Automated scoring does not
 establish perceptual fidelity on its own.
+
+The scheduler, profile lookup and worker now skip OCR for roles already
+resolved by reviewed typeface evidence or exact, deliverable lettering.
+The worker checks before reading artwork and again before saving the
+result. A changed role invalidates the old scope, while unresolved roles
+remain eligible for the next queue pass. Previously completed evidence
+remains available. A fresh run on the licensed Frame cover confirmed that
+unresolved title and artist regions still reach the real OCR engine.
+
+Local verification passed 254 TypeScript tests, 62 Python tests and
+35 subtests, typecheck, lint, migration consistency and Pages smoke.
+Hosted checks and the independent precision and fidelity targets remain
+unverified.

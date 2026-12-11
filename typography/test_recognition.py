@@ -305,6 +305,21 @@ class RecognitionTest(unittest.TestCase):
                 self.assertEqual(original["regions"][0]["text"], "REVIEWED TITLE")
                 secondary.assert_not_called()
 
+                weak = DetectedLine("REVIEWED TITLE", .58, bounds, image)
+                primary.return_value = [weak]
+                secondary.return_value = [rival_read, title_read]
+                recovered = analyze({"sha256": "fixture"}, root, root, "Reviewed Title", "Fixture Artist")
+                [region] = recovered["regions"]
+                self.assertEqual(region["association"], "secondary-ocr")
+                self.assertEqual(region["ocrConfidence"], .98)
+                self.assertIsNone(region["match"])
+
+                secondary.return_value = [rival_read]
+                unsupported = analyze({"sha256": "fixture"}, root, root, "Reviewed Title", "Fixture Artist")
+                [region] = unsupported["regions"]
+                self.assertEqual(region["ocrConfidence"], .58)
+                self.assertFalse(region["candidates"])
+
     def test_secondary_fragments_use_recovered_bounds_without_guessing_one_font(self):
         from recognize import analyze
 

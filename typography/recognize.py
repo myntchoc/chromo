@@ -23,7 +23,7 @@ from lettering_style import STYLE_FONT, cover_style
 from ocr_models import language_names, verify_packs
 from secondary_ocr import read_regions as read_secondary_regions
 
-MODEL = "tesseract-ppocr-glyph-shape-v21"
+MODEL = "tesseract-ppocr-glyph-shape-v22"
 DESCRIPTOR_VERSION = "tesseract-glyph-shape-v18"
 MAX_ARTWORK_BYTES = 16 * 1024 * 1024
 MAX_PIXELS = 12_000_000
@@ -900,12 +900,14 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng", 
         raise ValueError("Recognition scope must contain album-title or artist-name")
     lines = detect_lines(image, languages, title, artist, roles)
     fragments = title_fragments(lines, title, artist) if "album-title" in roles else set()
-    has_exact_title = any(role_of(line.text, title, artist) == "album-title" for line in lines)
+    exact_titles = [line for line in lines if role_of(line.text, title, artist) == "album-title"]
+    has_exact_title = bool(exact_titles)
     pinned_packs = os.environ.get("TYPOGRAPHY_TESSDATA_DIR")
-    if pinned_packs and "album-title" in roles and not fragments and not has_exact_title and len(text_key(title)) >= 3:
+    if (pinned_packs and "album-title" in roles and not fragments and len(text_key(title)) >= 3
+            and not any(line.confidence >= .80 for line in exact_titles)):
         alternatives = recover_secondary_title(image, title, artist)
         if alternatives:
-            lines = [*alternatives, *lines][:MAX_REGIONS]
+            lines = [*alternatives, *(line for line in lines if line not in exact_titles)][:MAX_REGIONS]
             has_exact_title = len(alternatives) == 1
             if not has_exact_title:
                 fragments = set(range(len(alternatives)))

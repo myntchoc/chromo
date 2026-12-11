@@ -1076,6 +1076,14 @@ the words, with word confidences of 92.74 for the token containing
 This is a detection and transcription probe. It supplies no font label
 or evidence for relaxing the title association threshold.
 
+The pinned PP-OCR pass on the same artwork detected no qualifying rows
+at the worker’s 960 px resolution. On the original 1500 px image it
+returned a line containing the title at 0.983 confidence in 140.1
+seconds. On an operator-selected, full-width 28 px strip enlarged 3× it
+returned a line containing the title at 0.984 confidence in 4.2 seconds.
+Those scores refer to the entire code line. The crop is a diagnostic
+for region detection and is outside the automatic worker.
+
 Chromium at 1440 px and WebKit at 390 px resolved the same edition by
 the verified artwork hash through the local player. The cover palette
 applied and the title rendered in DM Sans without horizontal overflow.

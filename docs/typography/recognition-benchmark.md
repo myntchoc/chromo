@@ -243,3 +243,32 @@ editions agreed with independent labels, giving a 34.24% lower endpoint
 of the 95% Wilson interval. There were zero eligible accepted editions
 in the independent held-out score. The replay did not measure human-rated
 perceptual fidelity.
+
+### V22 replay of low-confidence primary reads
+
+V21 treated a weak exact text match as sufficient to suppress its second
+OCR engine, even when that read was ineligible for font ranking. V22 lets
+the existing pinned second engine retry those titles. A unique accepted
+secondary result replaces the weak exact reads. Strong primary results
+and existing multi-line associations keep their priority.
+
+The targeted replay reused the same bytes, release metadata, language
+packs, and 4,201-face catalog for all five covers whose retained V21
+results included an album-title read below 0.80 confidence.
+
+| Cover | Best V21 title confidence | Best V22 title confidence | Candidates V21 → V22 |
+| --- | ---: | ---: | ---: |
+| *Ave Maria* | 0.026 | 0.939 | 0 → 0 |
+| *Newfoundland Vinyl* | 0.580 | 0.998 | 0 → 12 |
+| *@.com* | 0.911 | 0.911 | 12 → 12 |
+| *Y Gorwel Porffor* | 0.803 | 0.803 | 12 → 12 |
+| *Yn Fyw / Live* | 0.594 | 0.594 | 0 → 0 |
+
+The two recoveries are development cases. *Yn Fyw / Live* is held out
+and its result was unchanged. None of the five produced an exact
+typeface match. Both recovered cases changed from neutral rendering to
+cover-inspired uppercase in fresh local profiles. Chromium and WebKit
+rendered *Ave Maria* in uppercase with the default font and no horizontal
+overflow with local test audio. Confidence values are OCR engine scores. This targeted
+replay leaves the matched 100-cover benchmark and the independent
+98% attribution gate as previously reported.

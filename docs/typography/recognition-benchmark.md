@@ -253,6 +253,17 @@ The V22 recognition-only replay had a median of 16.218 s and a p95 of
 25.099 s. The runs were collected separately. These measurements do not
 isolate the effect of the recognition change on latency.
 
+The fresh V22 resolver replay used the same 100 artwork hashes and
+catalog version as C. Four local consumers used the application’s
+normal claim, recognition, and publication functions. All 100 jobs
+completed on attempt one and returned stable profiles. The album-title
+methods moved from 70 to 68 neutral, from 28 to 30 cover-inspired,
+and held at 2 visual substitutes. The same four distinct WOFF2 assets
+passed endpoint MIME and SHA-256 checks, totaling 297,392 bytes.
+Post-recognition local first reads measured 15 ms median and 30 ms p95.
+Repeated reads measured 13 ms median and 23 ms p95. These are local
+PGlite endpoint measurements.
+
 The documentary gate remains inconclusive. Two accepted development
 editions agreed with independent labels, giving a 34.24% lower endpoint
 of the 95% Wilson interval. There were zero eligible accepted editions

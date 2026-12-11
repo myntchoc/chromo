@@ -1109,5 +1109,14 @@ whitespace and every original line and word timestamp. One Play click
 advanced the real audio clock and displayed the first three word-synced
 cues in Chromium and WebKit. Both used the exact released cover and its
 palette in the listening player. This exercises a local-file session
-outside the benchmark. The Spotify preview still requires Cloudflare
-Access sign-in.
+outside the benchmark.
+
+The separate dev preview check reached the import form in a
+Cloudflare Access session. Chromo’s account page verified the
+account connection. The same tab reported Spotify and YouTube
+import unavailable for that session. Cloudflare reports the preview
+origin and provider binding names on the active deployment. The
+encrypted values are redacted, so this check could not verify the
+playlist test-user binding or Spotify app ID. The import stopped
+before provider consent and the Birken Hearted playback run remains
+unverified.

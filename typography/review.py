@@ -142,9 +142,10 @@ def profile_knowledge(profile):
         sources = f"<ul>{''.join(evidence_rows)}</ul>" if evidence_rows else ""
         roles.append(f"<li><strong>{escape(key.replace('-', ' ').capitalize())}</strong> · {rendered}{sources}</li>")
     edition = profile["edition"]
+    edition_evidence = f"<p>{escape(edition['evidence'])}</p>" if edition.get("evidence") else ""
     details = (f"<details><summary>Resolved edition and role decisions</summary>"
                f"<p>{escape(edition['edition'])} · {escape(edition['key'])}</p>"
-               f"<ul>{''.join(roles)}</ul></details>")
+               f"{edition_evidence}<ul>{''.join(roles)}</ul></details>")
     return sorted(facets) or ["No reviewed attribution shown"], sorted(delivery_facets) or ["Delivery status unavailable"], details
 
 

@@ -215,6 +215,28 @@ it("resolves corroborating references only when all agree on the active edition"
   expect(await request("profile?provider=spotify&id=s123&provider=barcode&id=4006381333932")).toHaveProperty("status", 400);
 });
 
+it("keeps the standard BRAT attribution scoped to its documented Apple Music edition", async () => {
+  const standardKey = "charli-xcx.brat.2024.standard";
+  const expandedKey = "charli-xcx.brat.2024.expanded";
+  try {
+    await importRelease(db, "typography/knowledge/charli-xcx-brat-2024.json");
+    await importRelease(db, "typography/knowledge/charli-xcx-brat-2024-expanded.json");
+    const standard = profileBody.parse(await (await request("profile?provider=apple&id=1739079976")).json()).profile;
+    expect(standard.edition.key).toBe(standardKey);
+    expect(standard.roles["album-title"]?.identification).toMatchObject({ status: "verified", fontId: "arial.family" });
+
+    const expanded = profileBody.parse(await (await request("profile?provider=apple&id=1750468119")).json()).profile;
+    expect(expanded.edition.key).toBe(expandedKey);
+    expect(expanded.roles["album-title"]).toMatchObject({ method: "neutral-fallback" });
+    expect(expanded.roles["album-title"]?.identification).toBeUndefined();
+
+    const conflicting = await request("profile?provider=apple&id=1739079976&provider=apple&id=1750468119");
+    expect(await conflicting.json()).toEqual({ profile: null });
+  } finally {
+    await db.delete(typographyEditions).where(inArray(typographyEditions.key, [standardKey, expandedKey]));
+  }
+});
+
 it("accepts canonical release identifiers at the profile API without guessing an edition", async () => {
   const reference = "0e1a7c1b-d13b-4f31-b2b2-bd3b7ba27c30";
   const response = await request(`profile?provider=musicbrainz-release&id=${reference}`);

@@ -858,8 +858,8 @@ decision for the exact reviewed edition.
 The report contains 49 cases and 101 images. The browser check exercises
 every displayed filter choice and keyboard disclosure on desktop and mobile.
 A regression covers conflicting evidence and rejects non-HTTPS citation
-links. Real conflicting and ambiguous edition examples and independent human
-fidelity ratings remain open.
+links. Real conflicting typeface claims and independent human fidelity ratings
+remain open.
 
 Profiles now record original font delivery separately from attribution and
 the chosen rendering. The report distinguishes a missing catalog entry,
@@ -868,3 +868,18 @@ gap. BRAT shows a documented original family absent from the active 21-face
 catalog. Older snapshots may lack delivery status. Catalog availability
 describes Chromo's delivery decision and does not establish third-party
 license terms.
+
+## Real alternate-edition rehearsal
+
+Apple Music gives the standard 15-track BRAT and the expanded 18-track
+release separate listings and track IDs for 360. Both were imported into
+the same isolated database in the integration test. The standard reference
+returned the reviewed Arial family attribution. The expanded reference
+returned its own neutral profile without that claim. A request containing
+both references returned no profile. Neither manifest grants artwork
+analysis, and the rehearsal used metadata only.
+
+The report includes both edition profiles and the evidence behind their
+references. With the expanded edition, it contains 50 cases. Chromium and WebKit passed
+on desktop and mobile. The report still needs a filter for lookup attempts
+that returned no edition. Hosted edition resolution remains unverified.

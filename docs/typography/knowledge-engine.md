@@ -503,7 +503,7 @@ accuracy. The Python suite passed 52 tests and 33 subtests.
 | A. Known licensed original | Profile integration verifies reviewed rendering, role-scoped OCR bypass, and snapshot reuse. Browser fixtures load a licensed font. | Run one reviewed edition through the hosted profile and asset endpoints. |
 | B. Restricted original | Profile integration checks the retained attribution, denied original binary, and authorized substitute. Browser fixtures render the substitute and show its reason. | Verify delivery and human fidelity on a rights-cleared real edition. |
 | C. Unknown release | A local CLI rehearsal imported the licensed Frame cover, returned a fallback, ran actual V13 OCR, and reused the saved profile. Provider fixture failures return bounded outcomes. | Run discovery, real OCR, and fallback together against a hosted unknown edition. |
-| D. Alternate edition | The profile API distinguishes alternate artwork and rejects conflicting aliases. | Exercise real alternate-edition identity evidence. |
+| D. Alternate edition | The profile API distinguishes alternate artwork and rejects conflicting aliases. | Repeat the standard and expanded BRAT reference check on the hosted endpoint. |
 | E. Conflicting claims | Profile integration verifies abstention for conflicting variants and preserves the evidence. | Inspect a real conflicting case in the player. |
 | F. Custom lettering | The resolver checks edition, role, and intended text. Chromium and WebKit render a fixture wordmark for its album while the track title and timed lyrics stay text. | Rehearse with a real rights-cleared wordmark and hosted asset delivery. |
 | G. Provider outage | Chromium and WebKit retain typography through a fixture 503 and keep timed local playback running. | Exercise palette and mascot alongside a live provider outage or hosted fault injection. |
@@ -609,8 +609,8 @@ decision for the exact reviewed edition.
 The report contains 49 cases and 101 images. The browser check exercises
 every displayed filter choice and keyboard disclosure on desktop and mobile.
 A regression covers conflicting evidence and rejects non-HTTPS citation
-links. Real conflicting and ambiguous edition examples and independent human
-fidelity ratings remain open.
+links. Real conflicting typeface claims and independent human fidelity ratings
+remain open.
 
 Profiles now record original font delivery separately from attribution and
 the chosen rendering. The report distinguishes a missing catalog entry,
@@ -619,3 +619,18 @@ gap. BRAT shows a documented original family absent from the active 21-face
 catalog. Older snapshots may lack delivery status. Catalog availability
 describes Chromo's delivery decision and does not establish third-party
 license terms.
+
+## Real alternate-edition rehearsal
+
+Apple Music gives the standard 15-track BRAT and the expanded 18-track
+release separate listings and track IDs for 360. Both were imported into
+the same isolated database in the integration test. The standard reference
+returned the reviewed Arial family attribution. The expanded reference
+returned its own neutral profile without that claim. A request containing
+both references returned no profile. Neither manifest grants artwork
+analysis, and the rehearsal used metadata only.
+
+The report includes both edition profiles and the evidence behind their
+references. With the expanded edition, it contains 50 cases. Chromium and WebKit passed
+on desktop and mobile. The report still needs a filter for lookup attempts
+that returned no edition. Hosted edition resolution remains unverified.

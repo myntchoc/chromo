@@ -1,0 +1,19 @@
+{
+  "release": {
+    "key": "the-marias.submarine.2024.youtube-music",
+    "title": "Submarine",
+    "artist": "The Marías",
+    "edition": "YouTube Music album listing, 14 tracks",
+    "artworkHash": null,
+    "references": [
+      { "provider": "youtube", "id": "OLAK5uy_m5n8aTO9Pq_okaD4q_Ww5I2pvg2B3cTOA" }
+    ],
+    "referenceEvidence": [
+      {
+        "reference": { "provider": "youtube", "id": "OLAK5uy_m5n8aTO9Pq_okaD4q_Ww5I2pvg2B3cTOA" },
+        "source": "https://themarias.lnk.to/Submarine"
+      }
+    ],
+    "evidence": "The artist's Submarine release page links this YouTube Music album. The live import returned the 14-track album starting with Ride, Hamptons and Echo."
+  }
+}

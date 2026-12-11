@@ -1050,3 +1050,7 @@ builds. Screenshot hashes were checked against the capture manifests.
 The worksheets leave reviewer IDs, scores, compatibility and reasons blank.
 They cover static captures. Complete rubric scores still require live
 playback observations for motion.
+
+The release check at `92e80f34` passed migration consistency, local Pages
+smoke and Git's merge simulation against remote main. The upstream
+CHROMO-02 pull request was still a blocked draft at the time of the check.

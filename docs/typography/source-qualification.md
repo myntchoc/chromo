@@ -148,6 +148,7 @@ They do not contribute images to the real-cover cohort.
 | YACHT, *New Release*, 2024, Apple Music 1757663183 | The band describes a hand-drawn red album title over yellow lettering set in ITC Machine. Tile Spacer Mono is credited to the song titles. The front therefore has two distinct title treatments. The artist's release page identifies the artwork as all rights reserved. The case stays outside the visual corpus. |
 | Silampukau, *Dosa, Kota, & Kenangan*, original 2015 cover | A published cover study interviewed illustrator Redi Murti and reports Talbot Type's Kessel 105 Bold for the album title and custom lettering for the band logo. Talbot Type lists Bold as a distinct variant. The original CD preceded the 2022 Portside LP. The journal's CC BY-SA notice does not establish a separate grant for the cover, and the catalog does not contain Kessel 105. |
 | HoliznaCC0, *Power Pop!* | The artist dedicates the recordings to the public domain. Bandcamp documents that the album footer reports the license shared by its tracks. The footer therefore supplies no separate cover grant. No independently documented lettering was located. |
+| Nokiaa, *Illusions*, 2023, Apple Music 1675998386 | Dinamo credits Gaisyr Mono on the sleeve and the label names designer Parissa Charghi. No source assigns the face to a specific title role. The label's release page lists all rights reserved. |
 | Behind the Covers Album Cover Design Index | The publisher counts 504 cover stories as of December 10, 2026 and offers a machine-readable aggregate of designer, photographer and decade counts. The aggregate has no role-specific source-font labels or image grants. The site describes its image use as editorial. |
 
 [Primary Foundry](https://primary-foundry.com/typefaces/technodelic/) ·
@@ -165,6 +166,9 @@ They do not contribute images to the real-cover cohort.
 [Silampukau release history](https://synchronizeradio.com/baca/album-debut-silampukau-dosa-kota-kenangan-dirilis-dalam-format-piringan-hitam) ·
 [Power Pop! release](https://holiznacc0.bandcamp.com/album/power-pop) ·
 [Bandcamp track licensing](https://get.bandcamp.help/en/articles/15263459-how-do-i-change-the-license-on-my-music) ·
+[Dinamo sleeve credit](https://abcdinamo.com/newsletter/the-dinamo-update-18) ·
+[*Illusions* label release](https://plygrndmusic.bandcamp.com/album/illusions) ·
+[*Illusions* digital edition](https://music.apple.com/us/album/illusions/1675998386) ·
 [Album Cover Design Index](https://www.behindthecovers.com/research/album-cover-design-index)
 
 ### External benchmark candidates
@@ -173,8 +177,13 @@ They do not contribute images to the real-cover cohort.
 | --- | --- | --- |
 | CoverDB | The research group documents 6,000 images acquired via Amazon, with text-region boxes, artist names, and album titles. | The published schema has no source-face or typography-role labels. No separate cover-processing grant was located. |
 | Choi and Hyun's typeface pairing study | The authors report 22,897 font-use cases across multiple media collected from Fonts In Use. The inspected supplement describes typeface morphology using one name and three axes per row. | The article carries CC BY-NC-ND 4.0. The inspected supplement supplies no album edition, role, or artwork grant. The study does not establish reusable access to its source archive. |
+| MuMu | The publisher documents 31,471 albums with genre and review metadata, MusicBrainz mappings, and cover URLs. | It has no typography labels. The publisher withholds images over copyright. |
+| Music4All A+A | The paper documents 19,511 albums with release metadata, tags, and cover URLs. | The JSON dataset's license does not establish per-cover permission. The documented schema has no face or role labels. |
 | Florence Fu's audit of Laini Abernathy's covers | The Letterform Archive documents Broadway and Futura Black on Joseph Jarman's *Song For…*. The People's Graphic Design Archive assigns Broadway to the album title and distinguishes two artist-name treatments. The University of Chicago lists the Delmark 1967 DS-410 jacket. | This is a role-specific documentary lead. The two archive articles share a source lineage, the historical face has no catalog identity, and a separate image grant has not been established. |
 
+[MuMu dataset](https://www.upf.edu/en/web/mtg/mumu) ·
+[Music4All A+A schema](https://arxiv.org/html/2509.14891v1#S3) ·
+[Music4All A+A release license](https://zenodo.org/records/17400116) ·
 [CoverDB specification](https://dag.cvc.uab.es/dataset/cd-covers/) ·
 [Typeface pairing study and supplements](https://pmc.ncbi.nlm.nih.gov/articles/PMC11681221/) ·
 [Letterform Archive cover analysis](https://letterformarchive.org/news/laini-sylvia-abernathy/) ·

@@ -990,3 +990,8 @@ The full browser run on `0b1d73d1` found one WebKit mobile test failure.
 The trace captured an HTTP 200 response containing a 1 × 1 PNG from the
 test's canvas generator. The test now serves a fixed 128 × 32 fixture and
 still verifies that the wordmark renders at its intrinsic width.
+
+With the fixed fixture, the full browser suite passed 616 tests across
+Chromium and WebKit at all four viewport sizes. The 16 private mascot
+checks were skipped because the assets were unavailable. This was a local
+browser run.

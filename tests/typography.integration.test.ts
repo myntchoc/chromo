@@ -888,6 +888,20 @@ it("uses a supported licensed substitute when visual recognition favors an unava
       method: "visual-substitute", font: { id: "open.regular" }, direction: { letterCase: "uppercase" },
     });
     expect(profile?.roles["album-title"]?.identification).toBeUndefined();
+
+    const [region] = result.regions;
+    const letteringOnly = { ...result, regions: [{ ...region, classification: "unresolved-lettering", match: null, candidates: [] }] };
+    await db.execute(sql`update typography_jobs set result = ${JSON.stringify(letteringOnly)}::jsonb where edition_key = ${key}`);
+    const styled = (await repo.profile({ provider: "apple", id: "visual-substitution" }))?.roles["album-title"];
+    expect(styled).toMatchObject({ method: "procedural", observedLetterCase: "uppercase" });
+    expect(styled?.font).toBeUndefined();
+    expect(styled?.identification).toBeUndefined();
+
+    const uncertain = { ...letteringOnly, regions: [{ ...letteringOnly.regions[0], ocrConfidence: 0.65 }] };
+    await db.execute(sql`update typography_jobs set result = ${JSON.stringify(uncertain)}::jsonb where edition_key = ${key}`);
+    const fallback = (await repo.profile({ provider: "apple", id: "visual-substitution" }))?.roles["album-title"];
+    expect(fallback?.method).toBe("neutral-fallback");
+    expect(fallback?.observedLetterCase).toBeUndefined();
   } finally {
     await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
   }

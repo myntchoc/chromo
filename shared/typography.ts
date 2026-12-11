@@ -94,15 +94,17 @@ export const recognition = z.object({
 });
 export type Recognition = z.infer<typeof recognition>;
 
+export function coverTextKey(value: string) {
+  return value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, "");
+}
+
 export function visualSubstituteCandidate(regions: readonly Recognition["regions"][number][], text: string,
   eligible: (id: string) => boolean = () => true) {
   const [region] = regions;
   if (regions.length !== 1 || !region || region.ocrConfidence < .8) return;
   const undeliverableMatch = region.classification === "typeface-like" && region.match && !eligible(region.match);
   if (region.match ? !undeliverableMatch : region.classification !== "unresolved-lettering") return;
-  const comparable = (value: string) => value.normalize("NFKC").toLowerCase()
-    .replace(/[^\p{L}\p{N}\p{M}]/gu, "");
-  if (comparable(region.text) !== comparable(text)) return;
+  if (coverTextKey(region.text) !== coverTextKey(text)) return;
   const closest = region.candidates.find((candidate) => eligible(candidate.fontId) &&
     candidate.similarity >= .72 && candidate.shape !== undefined && candidate.shape >= .60 &&
     candidate.proportions !== undefined && candidate.proportions >= .80);
@@ -275,6 +277,7 @@ export const profileResponse = z.object({
   roles: z.partialRecord(typographyRole, z.object({
     method: z.enum(["verified-original", "licensed-base-face", "same-family-variant", "knowledge-based-substitute", "visual-match", "visual-substitute", "authorized-lettering", "procedural", "neutral-fallback"]),
     font: renderingFont.optional(), lettering: letteringAsset.optional(), substitute: reviewedSubstitute.optional(),
+    observedLetterCase: direction.shape.letterCase,
     originalDelivery: z.enum(["available", "catalog-unavailable", "not-in-catalog", "no-delivery-asset", "invalid-asset-metadata", "missing-glyphs"]).optional(),
     sameFamilyOriginal: z.object({ family: label, variant: label }).optional(),
     identification: z.object({ status: z.enum(["verified", "probable", "conflicting", "proposed", "custom"]),

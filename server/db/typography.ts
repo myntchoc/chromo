@@ -7,7 +7,7 @@ import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
   type ReleaseEdition, type ReleaseReference, type RenderingFont, type TypographyFeedback, type TypographyOverride,
-  type TypographyRole, assetHash, catalogFont, compareFontVariants, fontCovers, fontVariantOrigin, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyOverride, typographyRecognitionRoles, typographyRoles, visualSubstituteCandidate,
+  type TypographyRole, assetHash, catalogFont, compareFontVariants, coverTextKey, fontCovers, fontVariantOrigin, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyOverride, typographyRecognitionRoles, typographyRoles, visualSubstituteCandidate,
 } from "../../shared/typography";
 import {
   profiles, typographyAssets, typographyCatalog, typographyEditions,
@@ -145,9 +145,15 @@ function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Cat
       },
     };
   }
-  const procedural = release.direction && ["album-title", "artist-name", "track-title"].includes(role);
-  return { method: procedural ? "procedural" : "neutral-fallback",
-    font: procedural && role !== "artist-name" ? inspired : undefined, ...evidence };
+  const [region] = regions;
+  const key = text ? coverTextKey(text) : "";
+  const hasCaseEvidence = text && key.length >= 3 && regions.length === 1 && region &&
+    region.ocrConfidence >= .90 && coverTextKey(region.text) === key && region.text.toUpperCase() !== region.text.toLowerCase();
+  const observedLetterCase = hasCaseEvidence && region.text === region.text.toUpperCase() && text !== text.toUpperCase()
+    ? "uppercase" : hasCaseEvidence && region.text === region.text.toLowerCase() && text !== text.toLowerCase() ? "lowercase" : undefined;
+  const authoredDirection = release.direction && ["album-title", "artist-name", "track-title"].includes(role);
+  return { method: authoredDirection || observedLetterCase ? "procedural" : "neutral-fallback",
+    font: authoredDirection && role !== "artist-name" ? inspired : undefined, observedLetterCase, ...evidence };
 }
 
 export function neonTypographyRepository(url: string) {

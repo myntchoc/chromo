@@ -247,16 +247,21 @@ export function typographyPresentation(
     roleProfile?.method ?? (provisional ? "procedural" : "neutral-fallback");
   const personal = preference && (!preference.fontId || preference.fontId === font?.id) ? preference : undefined;
   const base = roleProfile?.direction ?? profile?.edition.direction ?? provisional ?? neutralDirection;
+  const displayFont = personal && font ? font : roleProfile?.font;
+  const observedCase = roleProfile?.observedLetterCase;
+  const sample = role === "album-title" ? profile?.edition.title : role === "artist-name" ? profile?.edition.artist : undefined;
+  const transformed = observedCase === "uppercase" ? sample?.toUpperCase() : sample?.toLowerCase();
+  const letterCase = observedCase && (!displayFont || (transformed && fontCovers(displayFont, transformed))) ? observedCase : base.letterCase;
   return {
     label: typographyLabels[personal ? "manual" : automatic],
     direction: {
       ...base, material: personal?.material ?? base.material,
-      texture: personal?.texture ?? base.texture, tracking: personal?.tracking ?? base.tracking,
+      texture: personal?.texture ?? base.texture, tracking: personal?.tracking ?? base.tracking, letterCase,
     },
     lettering: personal ? undefined : roleProfile?.lettering,
     substitute: personal ? undefined : roleProfile?.substitute,
     sameFamilyOriginal: personal ? undefined : roleProfile?.sameFamilyOriginal,
-    font: personal && font ? font : roleProfile?.font,
+    font: displayFont,
     axes: personal ? undefined : roleProfile?.axes,
   };
 }

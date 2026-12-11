@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, features
 
 from catalog import canonical, digest, specimen_mask, write_atomic
 from recognize import analyze
@@ -35,6 +35,8 @@ def make_cover(path, font, title):
 
 
 def run(root, output):
+    if not features.check_feature("raqm"):
+        raise ValueError("Multilingual evaluation requires a Pillow build with RAQM text shaping")
     output.mkdir(parents=True, exist_ok=True)
     registry = json.loads((root / "registry.json").read_bytes())
     cases = []
@@ -71,5 +73,8 @@ if __name__ == "__main__":
     parser.add_argument("registry", type=Path)
     parser.add_argument("output", type=Path)
     arguments = parser.parse_args()
-    values = run(arguments.registry.resolve(), arguments.output.resolve())
+    try:
+        values = run(arguments.registry.resolve(), arguments.output.resolve())
+    except ValueError as error:
+        parser.error(str(error))
     print(json.dumps(values["totals"], indent=2))

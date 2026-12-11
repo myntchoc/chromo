@@ -69,7 +69,9 @@ def run(root, output):
         correct = bool(orientation_ok and (
             (kind == "indexed" and region["match"] == source_font) or
             (kind == "connected" and not accepted and region["classification"] == "connected-lettering") or
-            (kind in ("artist", "unknown") and not accepted)
+            (kind == "artist" and region["text"] == label and region["match"] == source_font
+             and not any(item["role"] == "album-title" for item in report["regions"])) or
+            (kind == "unknown" and not accepted)
         ))
         results.append(dict(case=case, expected=kind, title=title, artist=artist, sourceFont=source_font,
                             orientation=angle, orientationCorrect=orientation_ok, rerankedTopFive=top_five, passed=correct,

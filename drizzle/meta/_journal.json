@@ -78,6 +78,13 @@
       "when": 1796956964666,
       "tag": "0010_typography_correction_rejection",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796971958828,
+      "tag": "0011_typography_feedback_quota",
+      "breakpoints": true
     }
   ]
 }

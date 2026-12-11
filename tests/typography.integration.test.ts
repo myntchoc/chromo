@@ -12,7 +12,7 @@ import { acceptTypographyCorrection, claimTypography, consumeTypography, enqueue
 import { handleApi, type ApiServices } from "../server/api";
 import { createRepository } from "../server/db/repository";
 import {
-  typographyAssets, typographyCatalog, typographyEditions, typographyJobs, typographyKnowledge, typographyLettering, typographyProfiles, typographyReferences,
+  typographyAssets, typographyCatalog, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge, typographyLettering, typographyProfiles, typographyReferences,
 } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { typographyJobId, typographyModelVersion } from "../server/db/typography-job";
@@ -1275,9 +1275,10 @@ it("persists personal overrides and reset without exposing writes to other accou
   const fetchOverride = (owner: string) => request(`override?release=${release.key}&role=album-title`, {
     headers: { authorization: `Bearer ${owner}` },
   });
-  const choice = { fontId: "open.regular", material: "ink" };
+  const choice = { fontId: "open.regular", material: "ink", tracking: .02, texture: .4 };
   expect(await request("override", payload("user_alice", { fontId: "closed.regular" }))).toHaveProperty("status", 400);
   expect(await request("override", { ...payload("user_alice", choice), headers: {} })).toHaveProperty("status", 401);
+  expect(await (await request("override", payload("user_alice", choice))).json()).toEqual({ version: 1, value: choice });
   expect(await (await request("override", payload("user_alice", choice))).json()).toEqual({ version: 1, value: choice });
   expect(await (await fetchOverride("user_bob")).json()).toEqual({ version: 0, value: null });
   expect(await (await request("override", payload("user_alice", null))).json()).toEqual({ version: 2, value: null });
@@ -1302,4 +1303,22 @@ it("keeps factual reports separate from reviewed knowledge", async () => {
     const profile = profileBody.parse(await (await request("profile?provider=apple&id=a123")).json()).profile;
     expect(profile.roles["album-title"]?.identification?.fontId).toBe("closed.regular");
   } finally { warn.mockRestore(); }
+});
+
+it("enforces a rolling hourly feedback quota per account", async () => {
+  const submit = (owner: string) => request("feedback", {
+    method: "POST", headers: { authorization: `Bearer ${owner}`, "content-type": "application/json" },
+    body: JSON.stringify({ release: release.key, role: "album-title", kind: "rendering-quality", text: "Title spacing is uneven." }),
+  });
+  const account = "user_feedbackquota";
+  const responses = await Promise.all(Array.from({ length: 12 }, () => submit(account)));
+  expect(responses.map(({ status }) => status).sort()).toEqual([...Array<number>(10).fill(201), 429, 429]);
+  expect((await submit("user_feedbackother")).status).toBe(201);
+  const [first] = await db.select({ id: typographyFeedback.id }).from(typographyFeedback)
+    .where(eq(typographyFeedback.owner, account)).orderBy(typographyFeedback.createdAt).limit(1);
+  if (!first) throw new Error("Feedback was not saved");
+  await db.update(typographyFeedback).set({ createdAt: sql`now() - interval '61 minutes'` })
+    .where(eq(typographyFeedback.id, first.id));
+  expect((await submit(account)).status).toBe(201);
+  expect((await submit(account)).status).toBe(429);
 });

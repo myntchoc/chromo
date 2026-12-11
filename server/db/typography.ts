@@ -7,10 +7,10 @@ import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
   type ReleaseEdition, type ReleaseReference, type RenderingFont, type TypographyFeedback, type TypographyOverride,
-  type TypographyRole, assetHash, catalogFont, fontCovers, fontId, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyRecognitionRoles, typographyRoles,
+  type TypographyRole, assetHash, catalogFont, fontCovers, fontId, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyOverride, typographyRecognitionRoles, typographyRoles,
 } from "../../shared/typography";
 import {
-  profiles, typographyAssets, typographyCatalog, typographyEditions, typographyFeedback,
+  profiles, typographyAssets, typographyCatalog, typographyEditions,
   typographyJobs, typographyKnowledge, typographyLettering, typographyOverrides, typographyProfiles,
   typographyReferences,
 } from "./schema";
@@ -348,9 +348,11 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       }
       if (value?.fontId && !(await font(value.fontId))) return null;
       await db.insert(profiles).values({ clerkUserId: owner }).onConflictDoNothing();
+      const override = typographyOverride.nullable();
+      const canonicalValue = JSON.stringify(override.parse(value));
       for (let attempt = 0; attempt < 4; attempt += 1) {
         const current = await getOverride(owner, release, role);
-        if (JSON.stringify(current.value) === JSON.stringify(value)) return current;
+        if (JSON.stringify(override.parse(current.value)) === canonicalValue) return current;
         const { version } = current;
         const [saved] = await db.insert(typographyOverrides).values({ owner, editionKey: release, role, version: version + 1, value })
           .onConflictDoNothing().returning({ version: typographyOverrides.version, value: typographyOverrides.value });
@@ -364,16 +366,10 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
         .where(and(eq(typographyEditions.key, report.release), eq(typographyEditions.active, true)));
       if (!edition) return;
       await db.insert(profiles).values({ clerkUserId: owner }).onConflictDoNothing();
-      const [saved] = await db.insert(typographyFeedback).select(db.select({
-        id: sql<string>`gen_random_uuid()`.as("id"),
-        owner: sql<string>`${owner}`.as("owner"),
-        report: sql<TypographyFeedback>`${JSON.stringify(report)}::jsonb`.as("report"),
-        rejection: sql`null::jsonb`.as("rejection"),
-        createdAt: sql<Date>`now()`.as("created_at"),
-      }).from(profiles).where(and(eq(profiles.clerkUserId, owner),
-        sql`(select count(*) from ${typographyFeedback} where owner = ${owner} and created_at > now() - interval '1 hour') < 10`,
-      ))).returning({ id: typographyFeedback.id });
-      return saved?.id;
+      const [saved] = await db.select({
+        id: sql<string | null>`public.submit_typography_feedback(${owner}, ${JSON.stringify(report)}::jsonb)`,
+      }).from(profiles).where(eq(profiles.clerkUserId, owner));
+      return saved?.id ?? undefined;
     },
   };
 }

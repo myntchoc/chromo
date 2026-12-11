@@ -160,8 +160,9 @@ The 50 Python tests passed on `954229f3`; the final environment did not have
 The production build emits the existing large JavaScript chunk warning.
 Chromium and WebKit desktop/mobile review is documented in the
 [implementation checklist](implementation.md); this follow-up changes server
-queue handling only and does not alter rendered UI. The visual artifact remains
-at `/Users/mynt/.codex/visualizations/2026/12/10/01a25f91-495e-7342-b114-47cae8b24661/typography/typography-review.html`.
+queue handling only and does not alter rendered UI. The original five-filter
+report is archived as `typography-review.html`. The current publication in the
+same visualization folder is `typography-knowledge-review.html`.
 
 The role-scoped recognizer supports album-title and artist-name only. It has not
 been measured on an independent cohort; legacy v12 statistics do not establish
@@ -924,3 +925,47 @@ typography fixtures against the deployed frontend. Separate unmocked
 checks in both engines verified that guest audio controls load and the
 live BRAT and Frame profiles are reachable. Independent attribution
 precision and fidelity remain inconclusive.
+
+## Automated draft review
+
+The protected preview returned the same saved BRAT profile ID on every
+request. The unknown reference returned a null profile each time. Five
+alternating warm requests per path produced the following client-observed
+latencies, including the network and JSON parsing.
+
+| Preview path | Median | Observed range |
+| --- | ---: | ---: |
+| Reviewed profile | 297 ms | 251 to 371 ms |
+| Unknown reference | 92 ms | 87 to 315 ms |
+
+The sample establishes a warm preview observation. A controlled cold
+run, a comparable baseline, and a performance budget verdict are still
+open. The independent knowledge scorer returned inconclusive for both
+splits with zero labeled cases.
+
+Chromium and WebKit passed 32 targeted playback checks across desktop,
+tablet, mobile, and compact viewports. The build used profile fixtures.
+Both engines also opened the current review report on desktop and mobile.
+Each run checked 53 cases and decoded all 101 images. The licensed
+screenshots matched all 24 recorded hashes. The held-out fidelity
+worksheets contain eight cases and zero completed ratings, so perceptual
+improvement remains unmeasured.
+
+The pinned V13 run processed all 45 staged covers. It associated 10 of 43
+printed titles and two of 16 held-out printed titles. Neither of the two
+covers without printed title text produced a false title association.
+The corpus supplied zero independent typeface labels and yielded zero
+accepted title-face identifications. The 500-cover target remains open.
+The generated benchmark included the correct face in its reranked top
+five for all 40 indexed examples and rejected all 16 unknown and eight
+blank examples. All seven transform
+cases passed after the artist fixture began checking its expected
+Orbitron match and the absence of an album-title region. The multilingual
+runner now stops before scoring when Pillow lacks RAQM text shaping.
+
+Review reproduced two persistence bugs. Repeating a multi-field override
+created a duplicate revision because PostgreSQL JSONB reordered its keys.
+The repository now compares both values in schema order. Two concurrent
+feedback requests also exceeded the rolling hourly cap. Migration 0011
+serializes submissions per account before it checks the quota. The
+two-session PostgreSQL regression ended at 10 reports after the fix.

@@ -89,6 +89,18 @@ to analyze the image or retain derived data. The MusicBrainz CC0 core data
 license excludes the artwork. A separately authorized copy can be staged
 with the existing hash-pinned artwork grant.
 
+An exact-edition check for Ben Wendel’s *All One* found a front image on
+[the digital release](https://musicbrainz.org/release/5d8256c5-24ef-46cb-8914-b63a820bfd55/cover-art).
+The documented front endpoint redirected to original image 35511619485.
+[Archive file metadata](https://archive.org/metadata/mbid-5d8256c5-24ef-46cb-8914-b63a820bfd55)
+identifies that original as a PNG with SHA-1
+`72552054ea6b1f0058994113437c60132d0285e2`. The copyright holder approved
+[the Commons copy](https://commons.wikimedia.org/w/index.php?title=File:All_One_Ben_Wendel_Album_Cover.jpg&oldid=1003678052)
+under CC BY-SA 4.0. That JPEG has SHA-1
+`5ee29bfe608c168f3cb167d3eefa827f4edd631c`. The release index can corroborate
+the cover edition. The Commons record licenses its specific copy. The
+Archive image was left outside the analysis.
+
 Fonts In Use and Font Meme remain manual-review sources. Do not infer an API,
 automated extraction permission, or a right to retain source page content.
 Every imported attribution still needs a source URL, evidence summary, exact

@@ -1055,3 +1055,31 @@ The targeted Chromium and WebKit rerun passed all 32 playback cases
 with profile fixtures, including the cue-boundary upgrade and both
 album revisit paths. The independent 98% precision gate and held-out
 perceptual fidelity remain open. [Playback verification](implementation.md#resolver-replay-isolation)
+
+### Dense microtext on a new cover
+
+The pinned worker was exercised on the digital cover for Ben Wendel’s
+[*High Heart*](https://music.apple.com/us/album/high-heart/1527425008).
+[Edition Records](https://editionrecords.com/releases/ben-wendel-high-heart/)
+credits Oli Bentley at Split for the artwork and gives no typeface name.
+The operator enrolled the album with no authored typography claims.
+The acquisition CLI downloaded the
+[licensed Commons JPEG](https://commons.wikimedia.org/w/index.php?title=File:High_Heart_Ben_Wendel_Album_Cover.jpg&oldid=1126245219)
+and verified SHA-256 `316adb437ddd5b606c527c5b31333c45122650147747ea09532eff6de891000f`.
+
+On the full cover V21 returned zero credited lettering regions in
+44.658 seconds and the resolver chose a neutral album title. The album
+title is printed in the opening code tag in very small type. A manual
+upscaled crop of that line let the pinned English Tesseract pack read
+the words, with word confidences of 92.74 for the token containing
+“High” and 14.71 for the token containing “Heart” and adjacent markup.
+This is a detection and transcription probe. It supplies no font label
+or evidence for relaxing the title association threshold.
+
+Chromium at 1440 px and WebKit at 390 px resolved the same edition by
+the verified artwork hash through the local player. The cover palette
+applied and the title rendered in DM Sans without horizontal overflow.
+The typography inspector labeled the local visual direction
+“Artwork-inspired.” The profile supplied no typeface or variable axes.
+This was a visual smoke check with local test audio, outside the locked
+100-cover benchmark.

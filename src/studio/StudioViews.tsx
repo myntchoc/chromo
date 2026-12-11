@@ -825,9 +825,9 @@ export function PlaylistLibrary({
       {playlist?.origin?.provider === "spotify" && getToken && sessionId && import.meta.env.VITE_CHROMO_PREVIEW === "1" &&
         <button type="button" onClick={() => {
           const origin = playlist.origin;
-          if (!origin) return;
-          void startSpotifyPlayback(origin.id, sessionId, getToken).catch(() => setRefreshMessage("Spotify playback consent could not open."));
-        }}>Connect Spotify playback</button>}
+          if (origin?.provider !== "spotify") return;
+          void startSpotifyPlayback(origin, sessionId, getToken).catch(() => setRefreshMessage("Spotify playback consent could not open."));
+        }}>Connect Spotify Premium playback</button>}
       {firstLocal && <StudioLink to={playerPath(firstLocal.id)} navigate={navigate} className="studio-button demo-primary">Play available</StudioLink>}
       <StudioLink to="/player" navigate={navigate} className={firstLocal ? "studio-button" : "studio-button demo-primary"}>{playlist ? "Try demo" : "Open player"}</StudioLink>
       {refreshOrigin && getToken && onRefresh && <button type="button" aria-disabled={refreshing || undefined}

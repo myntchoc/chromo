@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { spotifyGrant } from "../../shared/playlists";
+import { type PlaylistLink, playlistOriginUrl, spotifyGrant } from "../../shared/playlists";
 import { readSessionToken } from "../session-token";
 import { prepareSpotifyImport, trustedSpotifyAuthorization } from "./spotify-authorization";
 
 type ReadToken = () => Promise<string | null>;
+type SpotifyOrigin = Extract<PlaylistLink, { provider: "spotify" }>;
 const storageKey = "chromo-spotify-playback";
 const playbackStatePrefix = "P_";
 const transactionSchema = z.object({
   playlistId: z.string().regex(/^[A-Za-z0-9]{22}$/),
+  resource: z.literal("album").optional(),
   sessionId: z.string(),
   state: z.string(),
   verifier: spotifyGrant.shape.verifier,
@@ -27,8 +29,8 @@ async function spotifyPost(path: string, body: object, getToken: ReadToken, sign
   return response.json() as Promise<unknown>;
 }
 
-export async function startSpotifyPlayback(playlistId: string, sessionId: string, getToken: ReadToken) {
-  const { transaction, challenge } = await prepareSpotifyImport(playlistId, sessionId);
+export async function startSpotifyPlayback(origin: SpotifyOrigin, sessionId: string, getToken: ReadToken) {
+  const { transaction, challenge } = await prepareSpotifyImport(origin.id, sessionId, undefined, origin.resource);
   const state = playbackStatePrefix + transaction.state.slice(playbackStatePrefix.length);
   const response = await spotifyPost("/api/playlists/spotify/authorize",
     { state, challenge, resource: "playback" }, getToken, AbortSignal.timeout(8000));
@@ -116,7 +118,7 @@ function spotifyTrackLink(uri: string) {
   return id ? `https://open.spotify.com/track/${id}` : undefined;
 }
 
-function SpotifyPlayerView({ accessToken, playlistId }: { accessToken: string; playlistId: string }) {
+function SpotifyPlayerView({ accessToken, origin }: { accessToken: string; origin: SpotifyOrigin }) {
   const player = useRef<SpotifyPlayer>(null);
   const pending = useRef(false);
   const started = useRef(false);
@@ -180,7 +182,7 @@ function SpotifyPlayerView({ accessToken, playlistId }: { accessToken: string; p
       const response = await fetch(url, {
         method: "PUT", redirect: "error", signal: AbortSignal.timeout(8000),
         headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
-        body: JSON.stringify({ context_uri: `spotify:playlist:${playlistId}`, offset: { position: 0 } }),
+        body: JSON.stringify({ context_uri: `spotify:${origin.resource ?? "playlist"}:${origin.id}`, offset: { position: 0 } }),
       });
       if (!response.ok) {
         setFeedback(`Spotify could not start playback (HTTP ${response.status}).`);
@@ -210,7 +212,7 @@ function SpotifyPlayerView({ accessToken, playlistId }: { accessToken: string; p
       <button type="button" className="demo-primary" disabled={!deviceId} onClick={() => { void play(); }}>
         {state && !state.paused ? "Pause" : "Play"}
       </button>
-      <a href={spotifyTrackLink(track?.uri ?? "") ?? `https://open.spotify.com/playlist/${playlistId}`}>
+      <a href={spotifyTrackLink(track?.uri ?? "") ?? playlistOriginUrl(origin)}>
         <img src="/marks/spotify-white.png" width="70" alt="Open on Spotify" />
       </a>
     </div>
@@ -220,7 +222,7 @@ function SpotifyPlayerView({ accessToken, playlistId }: { accessToken: string; p
 
 export function SpotifyPlaybackReturn({ sessionId, getToken }: { sessionId?: string; getToken?: ReadToken }) {
   const [callback] = useState(() => new URLSearchParams(window.location.search));
-  const [playback, setPlayback] = useState<{ accessToken: string; playlistId: string }>();
+  const [playback, setPlayback] = useState<{ accessToken: string; origin: SpotifyOrigin }>();
   const [feedback, setFeedback] = useState("");
   const [connecting, setConnecting] = useState(false);
   const pending = useRef<AbortController>(null);
@@ -248,7 +250,9 @@ export function SpotifyPlaybackReturn({ sessionId, getToken }: { sessionId?: str
         "/api/playlists/spotify/playback-token", grant, getToken,
         AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
       ));
-      if (!controller.signal.aborted) setPlayback({ ...token, playlistId: transaction.playlistId });
+      if (!controller.signal.aborted) {
+        setPlayback({ ...token, origin: { provider: "spotify", id: transaction.playlistId, resource: transaction.resource } });
+      }
     } catch (error) {
       if (!controller.signal.aborted) setFeedback(error instanceof Error ? error.message : "Spotify authorization failed.");
     } finally {

@@ -12,7 +12,7 @@ identifier work are tracked in the
 
 | Acceptance area | Current evidence |
 | --- | --- |
-| Real-cover recognition | 45 licensed covers across five manifests. V12 associated 10/43 printed titles, including 2/16 held-out titles. V13 role-scoped recognition is unevaluated. The target is 500 releases. |
+| Real-cover recognition | 45 licensed covers across five manifests. V12 associated 10/43 printed titles, including 2/16 held-out titles. The combined evaluator validates all five manifests together. Staging verified 10 covers before Wikimedia throttled the requests. Full V13 corpus evidence remains open. The target is 500 releases. |
 | Typeface accuracy | The licensed covers lack independent typeface labels. The real-cover recall, match precision and rejection targets remain unevaluated. Controlled results and their caveats are in the [recognition study](#recognition-study). |
 | Review and rendering | The review has 48 cases and 101 local PNGs, including 48 selected player title specimens. Desktop and mobile Chromium and WebKit passed image loading, filter and keyboard checks. The 12 masked licensed player captures cover three albums and had zero measured horizontal clipping. |
 | Playback upgrades | Chromium and WebKit passed the delayed catalog font and delayed artwork regressions across four viewport sizes. The player kept the current lyric stable and applied the upgrade on the next cue. All 16 checks passed again after integrating CHROMO-02. A follow-up passed in both engines on desktop and mobile with a resolved profile that still had pending recognition. The regression also covers keeping that profile through a transient refresh failure. Pending profile responses bypass the HTTP cache. |

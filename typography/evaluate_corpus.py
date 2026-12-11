@@ -186,12 +186,23 @@ def summarize(results):
     }
 
 
-def run(manifest, artwork_root, registry_root, output, stage=False):
-    document = json.loads(manifest.read_bytes())
-    if document["version"] != 1:
+def load_corpus(manifests):
+    documents = [json.loads(manifest.read_bytes()) for manifest in manifests]
+    if any(document["version"] != 1 for document in documents):
         raise ValueError("Unsupported corpus manifest version")
-    cases = document["cases"]
+    cases = [case for document in documents for case in document["cases"]]
     validate_cases(cases)
+    if len(documents) == 1:
+        return documents[0]
+    return {
+        "version": 1, "cases": cases,
+        "componentSha256": [digest(canonical(document)) for document in documents],
+    }
+
+
+def run(manifest, artwork_root, registry_root, output, stage=False, include=()):
+    document = load_corpus((manifest, *include))
+    cases = document["cases"]
     if not os.environ.get("TYPOGRAPHY_TESSDATA_DIR"):
         raise ValueError("Use the pinned TYPOGRAPHY_TESSDATA_DIR for an auditable evaluation")
     registry = json.loads((registry_root / "registry.json").read_bytes())
@@ -215,6 +226,8 @@ def run(manifest, artwork_root, registry_root, output, stage=False):
     report = {"model": result["model"], "catalogVersion": result["catalogVersion"], "manifestSha256": digest(canonical(document)),
               "splits": {split: summarize([case for case in reports if case["split"] == split]) for split in SPLITS},
               "pooledDescriptive": summarize(reports), "cases": reports}
+    if "componentSha256" in document:
+        report["componentSha256"] = document["componentSha256"]
     output.parent.mkdir(parents=True, exist_ok=True)
     write_atomic(output, canonical(report))
     return report
@@ -227,6 +240,7 @@ if __name__ == "__main__":
     parser.add_argument("registry", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--stage", action="store_true", help="Fetch reviewed originals and verify their pinned bytes before evaluation")
+    parser.add_argument("--include", action="append", default=[], type=Path, help="Add an audited manifest to the same evaluation")
     args = parser.parse_args()
-    report = run(args.manifest, args.artwork, args.registry, args.output, args.stage)
+    report = run(args.manifest, args.artwork, args.registry, args.output, args.stage, args.include)
     print(json.dumps(report["splits"], indent=2))

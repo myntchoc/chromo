@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from catalog import digest
-from evaluate_corpus import run, stage_assets, summarize, validate_cases
+from evaluate_corpus import load_corpus, run, stage_assets, summarize, validate_cases
 
 
 def cover(id, group="artist", split="held-out"):
@@ -114,6 +114,22 @@ class CorpusTest(unittest.TestCase):
             opener.return_value.open.return_value.__enter__.return_value.read.return_value = b"good"
             stage_assets([case], root)
             self.assertEqual(file.read_bytes(), b"good")
+
+    def test_combined_manifests_cannot_split_one_artist_across_cohorts(self):
+        first, second = cover("one"), cover("two", split="development")
+        second["artwork"]["sha256"] = "b" * 64
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            held_out, development = root / "held-out.json", root / "development.json"
+            held_out.write_text(json.dumps({"version": 1, "cases": [first]}))
+            development.write_text(json.dumps({"version": 1, "cases": [second]}))
+            with self.assertRaisesRegex(ValueError, "crosses dataset splits"):
+                load_corpus((held_out, development))
+            second["group"] = "another"
+            development.write_text(json.dumps({"version": 1, "cases": [second]}))
+            combined = load_corpus((held_out, development))
+            self.assertEqual(combined["cases"], [first, second])
+            self.assertEqual(len(combined["componentSha256"]), 2)
 
     def test_local_evaluation_checks_the_declared_byte_count_before_ocr(self):
         case = cover("one")

@@ -444,3 +444,29 @@ The integration test verifies that a tracking URL and a declared reprint do
 not raise confidence, an independent checked source can support a probable
 attribution, and a probable attribution cannot serve a font as the verified
 original.
+
+## Combined licensed corpus evaluation
+
+The evaluator accepts the five licensed manifests in one invocation. It checks
+artist groups, exact image hashes, and file names across the combined corpus
+before reading artwork or running OCR. A combined report records the hash of
+each input manifest alongside its combined hash.
+
+```sh
+python typography/evaluate_corpus.py typography/corpus-independent.json \
+  /tmp/chromo-corpus-artwork /tmp/chromo-catalog /tmp/chromo-corpus-report.json \
+  --include typography/corpus-sain-pilot.json \
+  --include typography/corpus-sain-expansion-1.json \
+  --include typography/corpus-sain-expansion-2.json \
+  --include typography/corpus-sain-expansion-3.json
+```
+
+The combined manifests passed validation for all 45 covers. The run still
+needs all pinned assets and the pinned OCR data. Wikimedia returned HTTP 429
+during staging and again during a paced resume. Ten covers were hash-verified
+locally. The full real-cover OCR gate remains open. None of the 45 manifest
+cases has an independently documented typeface label, so the cohort cannot
+establish typeface precision or rejection accuracy.
+
+The Python suite passed 51 tests and 33 subtests, including a regression that
+rejects artist-group leakage across manifests before recognition.

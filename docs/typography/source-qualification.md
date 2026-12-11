@@ -191,6 +191,30 @@ They do not contribute images to the real-cover cohort.
 [University of Chicago exhibition checklist](https://www.lib.uchicago.edu/media/documents/exrad-checklist.pdf#page=8) ·
 [Letterform Archive rights policy](https://letterformarchive.org/image-rights-reproduction/)
 
+### Wikimedia structured typeface metadata
+
+Wikidata's [typeface property P2739](https://www.wikidata.org/wiki/Property:P2739)
+can name a face directly or qualify a specific image or inscription. The
+[structured records are CC0](https://www.wikidata.org/wiki/Wikidata:Licensing).
+A statement could supply a lead for documentary review. The linked cover's
+license, the exact release, the title role, and the cited source still
+require their own evidence.
+
+A bounded public [Wikidata query](https://www.wikidata.org/wiki/Wikidata:SPARQL_query_service)
+checked subjects declared as album covers (Q1333350) by instance or creative
+work form. It searched direct P2739 statements and P2739 qualifiers on
+image and inscription statements. The endpoint returned HTTP 200 with no
+rows in this scope.
+
+The [Wikibase read API](https://www.mediawiki.org/wiki/Wikibase/API)
+also resolved all 100 exact file names in the locked corpus to Commons
+MediaInfo entities. Every entity had a structured licensing statement.
+Across these records there were zero P2739 statements, qualifiers, or
+reference snaks. This is a result for the inspected snapshot and fields.
+No labels or claims were added. The authenticated
+[Commons SPARQL service](https://commons.wikimedia.org/wiki/Commons:SPARQL_query_service/en)
+was outside this check.
+
 ### Typeface evidence embedded in original production files
 
 The CC0 booklet for Kimiko Ishizaka's *Open Goldberg Variations* includes

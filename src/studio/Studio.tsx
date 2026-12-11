@@ -11,6 +11,7 @@ import type { LocalTrack, PlaybackTrack } from "../visualizer/playback";
 import { Player } from "../visualizer/Player";
 import { useLyricAccess } from "../visualizer/remote-lyrics";
 import type { SongOptions } from "../visualizer/source-options";
+import { useTypographyProfile } from "../visualizer/typography";
 import { createUnisonCache } from "../visualizer/unison-cache";
 import { LocalAudio } from "./LocalAudio";
 import { StudioLink } from "./navigation";
@@ -73,6 +74,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const youtubePath = (index: number) => `/player?youtube=${index}&list=${library?.key}`;
   const youtubePlayback = pathname === "/player" && youtubeRoute && library && parameters.get("list") === library.key
     ? youtubePlaybackFor(library, youtubeRow) : undefined;
+  const youtubeAlbumProfile = useTypographyProfile(youtubePlayback?.albumReference);
   const nextYoutube = youtubePlayback ? youtubePlaybackFor(library, youtubeRow + 1) : undefined;
   const demo = youtubeRoute ? undefined : trackId ? demoTracks.find((sample) => sample.id === trackId) : demoTracks[0];
   const paired = useMemo(() => Object.values(library?.files ?? {}), [library?.files]);
@@ -249,7 +251,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
     </header>
     <div ref={page} id="studio-content" tabIndex={-1}>
       {pathname === "/player" ? youtubePlayback ? <YouTubePlayer
-        key={`${library?.key}:${youtubeRow}`} playback={youtubePlayback} getToken={getToken}
+        key={`${library?.key}:${youtubeRow}`} playback={youtubePlayback} albumProfile={youtubeAlbumProfile} getToken={getToken}
         preferences={preferences} sourceSettingsReady={settings.ready}
         positionKey={`${library?.key}:${youtubeRow}:${youtubePlayback.id}`} positions={youtubePositions}
         lyricsEnabled={youtubeLyricsLibrary === library?.key}

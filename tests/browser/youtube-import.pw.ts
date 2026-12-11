@@ -1,14 +1,16 @@
 import { expect, test } from "@playwright/test";
 import { defaultPreferences } from "../../shared/contracts";
 import { youtubeReadScope } from "../../shared/playlists";
+import { neutralDirection } from "../../shared/typography";
 
 test("only plays an eligible YouTube video in its visible native player", async ({ page, context }) => {
   const origin = "http://127.0.0.1:4188";
-  const playlistId = "PLpublicFixture1234";
+  const playlistId = "OLAK5uy_m5n8aTO9Pq_okaD4q_Ww5I2pvg2B3cTOA";
   const eligible = { source: "youtube", id: "A1b2C3d4E5f", title: "Embeddable recording", channel: "Fixture artist - Topic",
     durationMs: 225_000, availability: "listed", youtubeVideo: { embedAllowed: true } };
   const embed = `https://www.youtube-nocookie.com/embed/${eligible.id}`;
   let embedRequests = 0;
+  const typographyLookups: string[] = [];
   await context.route(/^https?:/, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -54,6 +56,17 @@ test("only plays an eligible YouTube video in its visible native player", async 
       return route.fulfill({ contentType: "text/html", body: "<button>Play video</button>" });
     }
     if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/api/typography/profile") {
+      const lookup = url.searchParams.get("id") ?? "";
+      typographyLookups.push(lookup);
+      return route.fulfill({ json: { profile: lookup === playlistId ? {
+        id: "fixture-profile", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
+        resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: null, modelVersion: null,
+        edition: { key: "fixture.youtube-release", title: "Reviewed edition", artist: "Fixture artist",
+          edition: "Original", artworkHash: null, references: [{ provider: "youtube", id: playlistId }], evidence: "Browser fixture." },
+        direction: neutralDirection, recognition: null, roles: {},
+      } : null } });
+    }
     if (url.pathname === "/api/playlists/capabilities") {
       return route.fulfill({ json: { spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false } });
     }
@@ -92,6 +105,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(player.getByRole("button", { name: "Look up synced lyrics" })).toHaveCount(0);
   await expect(player.getByRole("link", { name: "Open on YouTube (new tab)" })).toHaveAttribute("href", `https://www.youtube.com/watch?v=${eligible.id}`);
   await expect(page.locator("audio")).toHaveCount(0);
+  await expect(player.getByText("Reviewed edition", { exact: true })).toBeVisible();
   const timeline = player.getByRole("slider", { name: "Playback position" });
   await expect(timeline).toHaveAttribute("aria-valuetext", "0:01 of 3:05");
   await player.getByRole("button", { name: "Pause", exact: true }).click();
@@ -103,6 +117,8 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await page.evaluate(() => window.dispatchEvent(new Event("fixture-ended")));
   await expect(page).toHaveURL(/\/player\?youtube=1/);
   await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
+  await expect(page.getByText("Reviewed edition", { exact: true })).toBeVisible();
+  expect(typographyLookups).toEqual([playlistId]);
   await expect(page.locator("html")).toHaveAttribute("data-fixture-clock", "Second recording");
   await expect(page.getByRole("button", { name: "Next playlist track" })).toHaveCount(0);
   await page.getByRole("link", { name: "Library", exact: true }).click();
@@ -123,6 +139,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   let sdkRequests = 0;
   let embeds = 0;
   const requestedReadingFonts: string[] = [];
+  const requestedProfiles: string[] = [];
   await page.clock.install();
 
   await context.route(/^https?:/, async (route) => {
@@ -200,6 +217,10 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
       ], untimedAnnotations: [{
         id: "translation-1", text: "清晨的陽光", language: "zh-Hant-TW", lane: { kind: "translation", id: "zh-translation" },
       }] } } });
+    }
+    if (url.pathname === "/api/typography/profile") {
+      requestedProfiles.push(url.searchParams.get("id") ?? "");
+      return route.fulfill({ json: { profile: null } });
     }
     if (url.pathname === "/api/typography/font") {
       const id = url.searchParams.get("id");
@@ -281,6 +302,8 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await movePlayer(8);
   await expect(current).toHaveText("Later test cue");
   expect(lookups).toBe(1);
+  expect(requestedProfiles).toContain(playlistId);
+  expect(requestedProfiles).toContain(videoId);
   expect(sdkRequests).toBe(3);
   expect(embeds).toBe(recoveredEmbeds);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("fixture-clock-error", { detail: 150 })));

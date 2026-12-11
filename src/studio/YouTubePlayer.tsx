@@ -3,10 +3,10 @@ import type { Preferences } from "../../shared/contracts";
 import { lyricLookupRequest, lrclibLookupResponse, type LyricLookupRequest } from "../../shared/lyric-lookup";
 import { type Lyrics, lyricsTier, lyricsWithDisplayEnds } from "../../shared/lyric-timeline";
 import { playlistEntryUrl } from "../../shared/playlists";
-import { playlistTypographyReference } from "../../shared/playlist-typography";
+import { playlistTypographyReference, youtubeAlbumTypographyReference } from "../../shared/playlist-typography";
 import type { ImportedLibrary } from "./StudioViews";
 import { ListeningPage, NowPlayingHeader, PlaybackTimeline } from "../visualizer/Player";
-import type { ReleaseReference } from "../../shared/typography";
+import type { AlbumTypographyProfile, ReleaseReference } from "../../shared/typography";
 import { readSessionToken } from "../session-token";
 import { LyricStage } from "../visualizer/LyricStage";
 import { LyricTranscript } from "../visualizer/LyricTranscript";
@@ -74,6 +74,8 @@ export type YouTubePlayback = {
   artist?: string;
   sourceUrl: string;
   typographyReference: ReleaseReference | undefined;
+  albumReference?: ReleaseReference;
+  album?: string;
   recording?: LyricLookupRequest;
   live: boolean;
 };
@@ -86,12 +88,12 @@ export function youtubePlaybackFor(imported: ImportedLibrary | null, index: numb
   const sourceUrl = playlistEntryUrl(item, origin);
   if (!sourceUrl) return;
   const artist = item.artist ?? item.channel?.match(/^(.+) - Topic$/)?.[1];
-  const album = item.album ?? (origin?.provider === "youtube" && /^OLAK5uy_[\w-]{33}$/.test(origin.id) && artist
-    ? title.replace(/^Album - /, "") : undefined);
+  const albumReference = youtubeAlbumTypographyReference(origin);
+  const album = item.album ?? (albumReference && artist ? title.replace(/^Album - /, "") : undefined);
   const recording = origin?.provider === "youtube" && !imported.youtubeAuthorized && !item.youtubeVideo.broadcast
     ? lyricLookupRequest.safeParse({ title: item.title, artist, album, durationMs: item.durationMs }).data
     : undefined;
-  return { id: item.id, title: item.title, artist, sourceUrl, live: item.youtubeVideo.broadcast === "live",
+  return { id: item.id, title: item.title, artist, album, albumReference, sourceUrl, live: item.youtubeVideo.broadcast === "live",
     typographyReference: playlistTypographyReference(item), recording };
 }
 
@@ -115,17 +117,18 @@ function systemAccessibility() {
   };
 }
 
-export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsReady, previous, next, onEnded, lyricsEnabled, enableQueueLyrics, positionKey, positions }: {
-  playback: YouTubePlayback; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
+export function YouTubePlayer({ playback, albumProfile, getToken, preferences, sourceSettingsReady, previous, next, onEnded, lyricsEnabled, enableQueueLyrics, positionKey, positions }: {
+  playback: YouTubePlayback; albumProfile?: AlbumTypographyProfile | null; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
   previous?: () => void; next?: () => void; onEnded?: () => void;
   lyricsEnabled: boolean; enableQueueLyrics: () => void;
   positionKey: string; positions: Map<string, number>;
 }) {
   const { id, title, recording, sourceUrl, typographyReference, live } = playback;
-  const profile = useTypographyProfile(typographyReference);
+  const trackProfile = useTypographyProfile(!playback.albumReference || albumProfile === null ? typographyReference : undefined);
+  const profile = albumProfile ?? trackProfile;
   const preference = useTypographyPreference(profile?.edition.key, "album-title", getToken);
   const font = useSelectedFont(preference.value?.fontId);
-  const album = recording?.album ?? profile?.edition.title ?? "";
+  const album = profile?.edition.title ?? playback.album ?? "";
   const selected = useMemo(() => typographyPresentation(profile, "album-title", undefined, preference.value, font),
     [font, preference.value, profile]);
   const { family } = useTypographyFont(selected.font, album);

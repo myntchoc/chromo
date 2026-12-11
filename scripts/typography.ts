@@ -374,18 +374,23 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
     if (!job?.lease) return;
     const lease = and(eq(typographyJobs.id, job.id), eq(typographyJobs.lease, job.lease));
     const start = performance.now();
+    const currentJob = sql`${typographyJobId(job.catalogVersion, job.roleScope)} = ${job.id}`;
+    const currentGrant = retainsArtworkRecognition(sql`${job.artworkHash}`);
     let temporary: string | undefined;
     try {
       const rows = await db.execute(sql`
-        select release, artwork_grant from typography_editions e
-        where e.key = ${job.editionKey} and e.active
-          and e.release->>'artworkHash' = ${job.artworkHash} and e.artwork_grant->>'sha256' = ${job.artworkHash}
+        select release, artwork_grant, ${currentJob} as current_job from typography_editions e
+        where e.key = ${job.editionKey} and ${currentGrant}
       `);
       const resultRows = z.union([z.object({ rows: z.array(z.unknown()) }).transform((result) => result.rows),
         z.array(z.unknown())]).parse(rows);
-      const input = z.object({ release: edition, artwork_grant: grant }).safeParse(resultRows[0]);
+      const input = z.object({ release: edition, artwork_grant: grant, current_job: z.boolean() }).safeParse(resultRows[0]);
       if (!input.success) {
         await db.update(typographyJobs).set({ status: "restricted", lease: null, updatedAt: new Date() }).where(lease);
+        continue;
+      }
+      if (!input.data.current_job) {
+        await db.update(typographyJobs).set({ status: "stale", lease: null, updatedAt: new Date() }).where(lease);
         continue;
       }
       const { release, artwork_grant: artwork } = input.data;
@@ -405,13 +410,14 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
       if (result.artworkHash !== job.artworkHash || result.catalogVersion !== job.catalogVersion || result.model !== modelVersion) {
         throw new Error("Analysis returned a different input version");
       }
-      const canRetain = sql`exists (
-        select 1 from typography_editions e
-        where e.key = ${job.editionKey} and ${retainsArtworkRecognition(sql`${job.artworkHash}`)}
-      )`;
+      const disposition = sql`coalesce((
+        select case when not ${currentGrant} then 'restricted'
+          when ${currentJob} then 'completed' else 'stale' end
+        from typography_editions e where e.key = ${job.editionKey}
+      ), 'restricted')`;
       const [updated] = await db.update(typographyJobs).set({
-        status: sql`case when ${canRetain} then 'completed' else 'restricted' end`,
-        result: sql`case when ${canRetain} then ${JSON.stringify(result)}::jsonb else null end`,
+        status: disposition,
+        result: sql`case when ${disposition} = 'completed' then ${JSON.stringify(result)}::jsonb else null end`,
         lease: null, updatedAt: new Date(),
       }).where(lease).returning({ status: typographyJobs.status });
       if (updated?.status === "completed") log({ event: "typography_analysis_completed", job: job.id,

@@ -927,7 +927,7 @@ it("reactivates stale role work when reviewed knowledge is withdrawn", async () 
   }
 });
 
-it("passes the queued role scope and discards OCR after an in-flight grant withdrawal", async () => {
+it("passes queued roles and discards OCR when its inputs or grant change", async () => {
   const key = "role-scope.worker-artist";
   const root = await mkdtemp(join(tmpdir(), "chromo-role-worker-"));
   const artworkRoot = join(root, "artwork");
@@ -976,6 +976,16 @@ process.stdout.write(JSON.stringify({ model: "${typographyModelVersion}", catalo
       result: { model: typographyModelVersion, catalogVersion: catalog, artworkHash, regions: [] },
     });
 
+    const revisedRelease = { ...release, artist: "Revised Artist" };
+    const reset = () => db.update(typographyJobs).set({ status: "pending", attempts: 0, availableAt: new Date(0), result: null })
+      .where(eq(typographyJobs.editionKey, key));
+    await reset();
+    await db.update(typographyEditions).set({ release: revisedRelease }).where(eq(typographyEditions.key, key));
+    await consumeTypography(db, catalogRoot, catalog, artworkRoot, 1);
+    expect((await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key)))[0])
+      .toMatchObject({ status: "stale", result: null, lease: null });
+    await db.update(typographyEditions).set({ release }).where(eq(typographyEditions.key, key));
+
     await writeFile(worker, `#!/usr/bin/env node
 const { existsSync, writeFileSync } = require("node:fs");
 writeFileSync(${JSON.stringify(started)}, "");
@@ -987,15 +997,22 @@ const latch = setInterval(() => {
   }))});
 }, 15);
 `, { mode: 0o755 });
-    await db.update(typographyJobs).set({ status: "pending", availableAt: new Date(0), result: null })
-      .where(eq(typographyJobs.editionKey, key));
-    consuming = consumeTypography(db, catalogRoot, catalog, artworkRoot, 1);
-    await vi.waitFor(() => readFile(started), { timeout: 3_000 });
-    await db.update(typographyEditions).set({ artworkGrant: null }).where(eq(typographyEditions.key, key));
-    await writeFile(releaseWorker, "");
-    await consuming;
-    const [revoked] = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
-    expect(revoked).toMatchObject({ status: "restricted", result: null, lease: null });
+    for (const [change, status] of [
+      [{ release: revisedRelease }, "stale"],
+      [{ artworkGrant: null }, "restricted"],
+    ] as const) {
+      await reset();
+      consuming = consumeTypography(db, catalogRoot, catalog, artworkRoot, 1);
+      await vi.waitFor(() => readFile(started), { timeout: 3_000 });
+      await db.update(typographyEditions).set(change).where(eq(typographyEditions.key, key));
+      await writeFile(releaseWorker, "");
+      await consuming;
+      const [updated] = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
+      expect(updated).toMatchObject({ status, result: null, lease: null });
+      await db.update(typographyEditions).set({ release }).where(eq(typographyEditions.key, key));
+      await rm(started);
+      await rm(releaseWorker);
+    }
   } finally {
     if (consuming) {
       await writeFile(releaseWorker, "");

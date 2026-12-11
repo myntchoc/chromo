@@ -973,3 +973,10 @@ mobile, and compact viewports. It exercised fresh lookups for reviewed and
 OCR-derived profiles and a delayed upgrade during playback. The browser
 checks use simulated API responses. The route integration separately
 verifies the cache policy for a reviewed attribution.
+
+The recognition worker checks the current job identity before reading the
+artwork file and again before saving. Changes to the queued title, artist,
+or OCR language settings invalidate the old identity. A regression changes
+the artist before OCR and again during OCR. Both runs leave the old job
+stale with no saved result. The same test verifies that withdrawal during
+OCR still leaves the job restricted and empty.

@@ -155,3 +155,15 @@ export const typographyFeedback = pgTable("typography_feedback", {
   report: jsonb().$type<TypographyFeedback>().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index("typography_feedback_owner").on(table.owner, table.createdAt)]);
+
+export const typographyProviderWindows = pgTable("typography_provider_windows", {
+  providerId: text("provider_id").primaryKey(),
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+  lastRequestAt: timestamp("last_request_at", { withTimezone: true }).notNull(),
+  requests: integer().notNull(),
+});
+
+export const typographyDiscoveryMisses = pgTable("typography_discovery_misses", {
+  key: text().primaryKey(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+}, (table) => [index("typography_discovery_misses_expiry").on(table.expiresAt)]);

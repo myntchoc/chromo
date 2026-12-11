@@ -17,13 +17,13 @@ model or add another database or job queue.
 
 | Phase | Existing behavior | Remaining work |
 | --- | --- | --- |
-| 7A Providers | Code-defined source registry, reviewed access policies, typed discovery outcomes, bounded calls, retry backoff and an injected rate-limit gate. Mock tests cover success, failures, timeout, review bypass, conflict and disabled access. | A permitted live metadata adapter, a rate gate shared across processes and live verification. No external adapter is enabled. |
+| 7A Providers | Code-defined source registry, reviewed access policies, typed discovery outcomes, bounded calls, retry backoff and an injected rate-limit gate. Mock tests cover success, failures, timeout, review bypass, conflict and disabled access. | A permitted live metadata adapter, deployment configuration and live verification. No external adapter is enabled. |
 | 7B Identity | Operator imports link Spotify, Apple, YouTube, artwork hashes, and canonical MusicBrainz/Discogs release identifiers, validated UPC/EANs and local-audio hashes to a distinct edition key. Hash-bound local metadata accepts track title, ISRC, disc/track numbers and duration. The profile API can require several references to agree on the active edition. | Automated metadata disambiguation, persisted resolution evidence and conflict status. MusicBrainz release-group IDs are metadata only and cannot resolve an edition by themselves. |
 | 7C Acquisition | Reviewed imports require source type, retrieval date, evidence summary, lettering treatment, access and retention status, and a review mechanism/date. Provider results require equivalent provenance and stay proposed. | A separately moderated community submission path and a legitimately sourced evaluation cohort. |
 | 7D Evidence | Imports preserve immutable claim rows, increment revisions and link superseded claims. Official or documented identity stays verified even when the cover treatment is modified; rendering authorization remains separate. | Independent-source checks, family alias normalization, richer conflict resolution, role/edition scope enforcement, and withdrawal invalidation tests. |
 | 7E Substitutes | Edition manifests can record a reviewed substitute for the album title or artist name. The resolver requires a matching verified attribution, licensed catalog delivery, and glyph coverage. The inspector shows the original family and stored reason. Licensed variants of the same catalog family take precedence over reviewed cross-family substitutes. | Measure human fidelity on independent covers. |
 | 7F Resolution | Profile reads reuse completed recognition per role. A reviewed album-title attribution skips new title work without blocking an unresolved artist-name role. New jobs cover the exact set of missing roles; legacy jobs cover both. Personal overrides stay separate. Chromium and WebKit verify a late catalog lyric font applies on the next cue without interrupting local audio. | Verify other upgrade paths and the warm-cache discovery guarantee. |
-| 7G Persistence | Editions, references, versioned knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. Withdrawing an artwork analysis grant restricts queued and completed jobs and clears derived recognition results, including when a profile read finds the artwork hash and grant removed. Profile reads requeue a stale role scope when a reviewed claim is withdrawn. | Persist discovery misses across runs, wire a production request budget and shared rate gate, audit source policies, and expand invalidation for knowledge and substitute changes. |
+| 7G Persistence | Editions, references, versioned knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. Withdrawing an artwork analysis grant restricts queued and completed jobs and clears derived recognition results, including when a profile read finds the artwork hash and grant removed. Profile reads requeue a stale role scope when a reviewed claim is withdrawn. | Configure shared provider limits for approved adapters, audit source policies, and expand invalidation for knowledge and substitute changes. |
 | 7H Corrections | The inspector accepts factual corrections with HTTPS evidence links and visual feedback. Operators can list factual corrections and claim history, withdraw a reviewed claim, or restore a historical review as a new revision. Decisions can reference a matching correction. | Add a moderation workflow for accepting new source evidence and expand the original-versus-rendered explanation to other roles. |
 | 7I Evaluation | A 45-cover, five-manifest licensed OCR set and masked player comparisons are available. | Independent typeface labels and held-out knowledge cases, cohort metrics, all ten end-to-end scenarios, hosted rehearsal and an honest production-readiness report. |
 
@@ -82,9 +82,8 @@ interval. Runtime adapters implement health and optional discovery methods.
 The runner blocks unreviewed or disabled providers, returns only proposed
 claims, preserves conflicting claims, and bounds provider work. A provider
 with a request interval must be given a rate-limit gate before it can run.
-Chromo does not yet have a shared gate or a live metadata adapter, so this
-contract currently prevents those calls instead of approximating service
-limits with a per-process counter.
+The database now has a shared gate. External adapters remain disabled pending
+configuration and live verification.
 
 ## Claim provenance and revision slice
 
@@ -324,3 +323,21 @@ Once recognition completes, the resolved response can be cached for 45
 seconds. The database integration test exercises both responses through the
 profile endpoint so the 12-second playback refresh cannot be hidden by the
 old 45-second cache lifetime.
+
+## Shared discovery controls
+
+Migration `0008` adds a provider request counter and a cache for confirmed
+misses. The database gate reserves each attempt atomically. It applies both
+the minimum interval and the provider's configured hourly budget, using UTC
+hour boundaries. Retries also require a reservation. A rejected reservation
+does not call the adapter.
+
+Batches that use the database miss store share confirmed misses until expiry.
+The store retains a hash of the provider policy and edition input, plus the
+expiry time. It stores no source response and skips retention when the policy
+prohibits it. Provider errors do not create miss records.
+
+The isolated database tests verify requests across independent batches,
+minimum intervals, cancellation, cache expiry, and concurrent admission.
+This covers the storage and control path with fixture adapters. Hosted
+configuration and live adapter verification remain open.

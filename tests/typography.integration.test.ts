@@ -16,6 +16,8 @@ import {
 } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { typographyJobId, typographyModelVersion } from "../server/db/typography-job";
+import { typographyDiscoveryMissStore, typographyProviderRateGate } from "../server/db/typography-provider-state";
+import { createTypographyDiscoveryBatch, type TypographyKnowledgeProvider } from "../server/typography-knowledge-providers";
 import type { Env } from "../server/env";
 import { userId } from "../shared/contracts";
 import { type AlbumTypographyProfile, type KnowledgeClaim, type ReleaseEdition, neutralDirection, preferredFontHash, profileResponse, renderingFont, typographyRoles } from "../shared/typography";
@@ -76,6 +78,48 @@ beforeAll(async () => {
   ]);
 });
 afterAll(() => engine.close());
+
+it("shares discovery budgets and confirmed misses across batches", async () => {
+  const discover = vi.fn(async () => ({ status: "none" as const }));
+  const adapter: TypographyKnowledgeProvider = {
+    id: "shared-budget-fixture", capabilities: ["attribution-discovery", "source-provenance"],
+    access: { mode: "approved-api", enabled: true, policyReviewed: true, retention: "metadata-only",
+      requestTimeoutMs: 5_000, maxRetries: 0 },
+    async health() { return { state: "available", checkedAt: "2026-12-11T00:00:00Z" }; },
+    discover,
+  };
+  const batch = () => createTypographyDiscoveryBatch({
+    requestLimit: 4, missTtlMs: 60_000, rateLimitGate: typographyProviderRateGate(db, 1),
+    missStore: typographyDiscoveryMissStore(db),
+  });
+  await expect(batch()(adapter, release)).resolves.toEqual({ status: "none" });
+  await expect(batch()(adapter, release)).resolves.toEqual({ status: "none" });
+  expect(discover).toHaveBeenCalledTimes(1);
+  const other = { ...release, key: "field-notes.other" };
+  await expect(batch()(adapter, other)).resolves.toEqual({ status: "blocked", reason: "provider-rate-limit" });
+  expect(discover).toHaveBeenCalledTimes(1);
+
+  await db.execute(sql`update typography_provider_windows set window_start = window_start - interval '1 hour'
+    where provider_id = ${adapter.id}`);
+  await db.execute(sql`update typography_discovery_misses set expires_at = now() - interval '1 second'`);
+  const concurrent = await Promise.all([batch()(adapter, release), batch()(adapter, other)]);
+  expect(concurrent).toEqual(expect.arrayContaining([
+    { status: "none" }, { status: "blocked", reason: "provider-rate-limit" },
+  ]));
+  expect(discover).toHaveBeenCalledTimes(2);
+});
+
+it("enforces the provider interval across independent gate instances", async () => {
+  const signal = new AbortController().signal;
+  const providerId = "shared-interval-fixture";
+  const first = typographyProviderRateGate(db, 10);
+  const second = typographyProviderRateGate(db, 10);
+  expect(await first(providerId, 60_000, signal)).toBe(true);
+  expect(await second(providerId, 60_000, signal)).toBe(false);
+  const canceled = new AbortController();
+  canceled.abort();
+  expect(await second(providerId, 0, canceled.signal)).toBe(false);
+});
 
 it("preserves completed jobs from before the role-scope migration", async () => {
   const root = await mkdtemp(join(tmpdir(), "chromo-legacy-migrations-"));

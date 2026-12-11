@@ -57,6 +57,13 @@
       "when": 1796925960118,
       "tag": "0007_typography_job_role_scopes",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796956585368,
+      "tag": "0008_typography_provider_state",
+      "breakpoints": true
     }
   ]
 }

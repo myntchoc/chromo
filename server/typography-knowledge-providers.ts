@@ -30,7 +30,7 @@ export type TypographyKnowledgeProvider = {
 };
 
 export type DiscoveryOutcome =
-  | { status: "blocked"; reason: "access-policy" | "unsupported-capability" | "rate-limiter-unavailable" | "request-budget" }
+  | { status: "blocked"; reason: "access-policy" | "unsupported-capability" | "rate-limiter-unavailable" | "provider-rate-limit" | "request-budget" }
   | { status: "none" }
   | { status: "matches"; claims: KnowledgeClaim[] }
   | { status: "conflicting"; claims: KnowledgeClaim[] }
@@ -105,10 +105,8 @@ export async function discoverTypography(
     try {
       const outcome = await withProviderTimeout(provider.access.requestTimeoutMs, async (signal) => {
         if (options.budget && options.budget.remaining <= 0) return { kind: "budget" } as const;
-        if (minimumIntervalMs) {
-          if (!rateLimitGate || !await rateLimitGate(provider.id, minimumIntervalMs, signal)) {
-            return { kind: "blocked" } as const;
-          }
+        if (rateLimitGate && !await rateLimitGate(provider.id, minimumIntervalMs, signal)) {
+          return { kind: "blocked" } as const;
         }
         if (signal.aborted) throw new ProviderTimeoutError();
         if (options.budget) {
@@ -117,7 +115,7 @@ export async function discoverTypography(
         }
         return { kind: "result", value: await discover(release, { signal }) } as const;
       });
-      if (outcome.kind === "blocked") return { status: "blocked", reason: "rate-limiter-unavailable" };
+      if (outcome.kind === "blocked") return { status: "blocked", reason: "provider-rate-limit" };
       if (outcome.kind === "budget") return { status: "blocked", reason: "request-budget" };
       const raw = outcome.value;
       const parsed = providerDiscoveryResult.safeParse(raw);
@@ -170,12 +168,18 @@ export function createTypographyKnowledgeProviderRegistry<T extends TypographyKn
   };
 }
 
+export type DiscoveryMissStore = {
+  has(key: string): Promise<boolean>;
+  save(key: string, ttlMs: number): Promise<void>;
+};
+
 export function createTypographyDiscoveryBatch({
-  requestLimit, missTtlMs, rateLimitGate, now = Date.now,
+  requestLimit, missTtlMs, rateLimitGate, missStore, now = Date.now,
 }: {
   requestLimit: number;
   missTtlMs: number;
   rateLimitGate?: ProviderRateLimitGate;
+  missStore?: DiscoveryMissStore;
   now?: () => number;
 }) {
   if (!Number.isSafeInteger(requestLimit) || requestLimit < 0 ||
@@ -185,15 +189,27 @@ export function createTypographyDiscoveryBatch({
   const budget = { remaining: requestLimit };
   const misses = new Map<string, number>();
   return async (provider: TypographyKnowledgeProvider, release: ReleaseEdition): Promise<DiscoveryOutcome> => {
-    const cacheKey = JSON.stringify([provider.id, provider.access, provider.capabilities, release.key, release.title, release.artist, release.edition, release.artworkHash, release.references]);
-    if (allowsAutomaticDiscovery(provider.access) && provider.discover &&
-        provider.capabilities.includes("attribution-discovery") && (misses.get(cacheKey) ?? 0) > now()) {
-      return { status: "none" };
+    const cacheAllowed = missTtlMs > 0 && validatedProvider(provider).success &&
+      allowsAutomaticDiscovery(provider.access) && provider.access.retention !== "none" &&
+      provider.capabilities.includes("attribution-discovery") && Boolean(provider.discover);
+    const cacheKey = JSON.stringify([provider.id, provider.access, provider.capabilities, missTtlMs, release]);
+    if (cacheAllowed) {
+      try {
+        const cached = missStore ? await missStore.has(cacheKey) : (misses.get(cacheKey) ?? 0) > now();
+        if (cached) return { status: "none" };
+      } catch {
+        return { status: "failed", reason: "provider-error" };
+      }
+      misses.delete(cacheKey);
     }
-    misses.delete(cacheKey);
     const outcome = await discoverTypography(provider, release, { budget, rateLimitGate });
-    if (outcome.status === "none" && missTtlMs > 0 && provider.access.retention !== "none") {
-      misses.set(cacheKey, now() + missTtlMs);
+    if (outcome.status === "none" && cacheAllowed) {
+      try {
+        if (missStore) await missStore.save(cacheKey, missTtlMs);
+        else misses.set(cacheKey, now() + missTtlMs);
+      } catch {
+        return { status: "failed", reason: "provider-error" };
+      }
     }
     return outcome;
   };

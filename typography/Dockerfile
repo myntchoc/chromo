@@ -24,6 +24,7 @@ COPY shared ./shared/
 COPY drizzle ./drizzle/
 USER node
 RUN --network=none probe=$(mktemp -d) \
+    && PYTHONPATH=typography /opt/typography/bin/python -c 'from secondary_ocr import engine; engine()' \
     && node node_modules/tsx/dist/cli.mjs scripts/typography.ts "local:$probe" inspect apple 0 \
     && rm -rf -- "$probe"
 ENTRYPOINT ["node", "node_modules/tsx/dist/cli.mjs", "scripts/typography.ts"]

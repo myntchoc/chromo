@@ -86,7 +86,7 @@ export const recognition = z.object({
     orientation: z.number().min(-180).max(180),
     perspective: z.object({ rightHeightRatio: z.number().min(.59).max(1.7), supportingGlyphs: z.int().min(5).max(40) }).optional(),
     role: z.enum(["album-title", "artist-name", "ambiguous", "other"]),
-    association: z.enum(["title-fragment", "title-fragment-crop", "shared-ocr-line", "contrast-recovery", "sharpening-recovery", "fuzzy-title-recovery", "stripe-recovery"]).optional(),
+    association: z.enum(["title-fragment", "title-fragment-crop", "shared-ocr-line", "contrast-recovery", "sharpening-recovery", "fuzzy-title-recovery", "stripe-recovery", "secondary-ocr"]).optional(),
     classification: z.enum(["unclassified", "typeface-like", "unresolved-lettering", "connected-lettering"]),
     scripts: z.array(z.string().length(4)).max(32),
     candidates: z.array(candidate).max(12), match: fontId.nullable(),

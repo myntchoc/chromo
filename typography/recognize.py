@@ -20,9 +20,10 @@ from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageOps, features
 
 from catalog import ASSET_ID, UnusableSpecimen, canonical, digest, read_local, specimen_face, specimen_mask, specimen_rasterizer, write_atomic
 from ocr_models import language_names, verify_packs
+from secondary_ocr import read_regions as read_secondary_regions
 
-MODEL = "tesseract-glyph-shape-v18"
-DESCRIPTOR_VERSION = MODEL
+MODEL = "tesseract-ppocr-glyph-shape-v19"
+DESCRIPTOR_VERSION = "tesseract-glyph-shape-v18"
 MAX_ARTWORK_BYTES = 16 * 1024 * 1024
 MAX_PIXELS = 12_000_000
 MAX_REGIONS = 12
@@ -853,6 +854,14 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng", 
     lines = detect_lines(image, languages, title, artist, roles)
     fragments = title_fragments(lines, title, artist) if "album-title" in roles else set()
     has_exact_title = any(role_of(line.text, title, artist) == "album-title" for line in lines)
+    pinned_packs = os.environ.get("TYPOGRAPHY_TESSDATA_DIR")
+    if pinned_packs and "album-title" in roles and not fragments and not has_exact_title and len(text_key(title)) >= 3:
+        alternatives = [DetectedLine(text, confidence, bounds, image, association="secondary-ocr")
+                        for text, confidence, bounds in read_secondary_regions(image)
+                        if role_of(text, title, artist) == "album-title"]
+        if len(alternatives) == 1:
+            lines = [*alternatives, *lines]
+            has_exact_title = True
     recovered = unique_title_recovery(lines, title, artist) if "album-title" in roles and not fragments and not has_exact_title else None
     for index, line in enumerate(lines):
         text = line.text
@@ -886,13 +895,13 @@ def analyze(record, source_root, registry_root, title, artist, languages="eng", 
                 suspicious = joined >= 2.6 and joined > closest + 1.0
                 region["classification"] = "connected-lettering" if suspicious else "unresolved-lettering"
                 region["candidates"] = candidates
-                region["match"] = None if suspicious else select_match(candidates)
+                region["match"] = None if suspicious or line.association == "secondary-ocr" else select_match(candidates)
                 if region["match"]:
                     region["classification"] = "typeface-like"
         regions.append(region)
 
-    model = MODEL if os.environ.get("TYPOGRAPHY_TESSDATA_DIR") else MODEL + "-system-packs"
-    return {"model": model, "catalogVersion": registry["version"], "artworkHash": record["sha256"], "regions": regions}
+    model = MODEL if pinned_packs else "tesseract-glyph-shape-v18-system-packs"
+    return {"model": model, "catalogVersion": registry["version"], "artworkHash": record["sha256"], "regions": regions[:MAX_REGIONS]}
 
 
 if __name__ == "__main__":

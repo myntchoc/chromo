@@ -192,7 +192,14 @@ network policy, and the chosen Neon credentials. The included Dockerfile is
 for the worker. Build with `docker build -f typography/Dockerfile .`. The
 build installs the [pinned Tesseract pack set](../../typography/ocr-models.json)
 and verifies each download against the lock file. The worker checks the requested
-packs at job time and fails the job if it cannot load one. Run
+packs at job time and fails the job if it cannot load one. If Tesseract
+finds no album title, the worker tries one offline pass with the pinned
+RapidOCR PP-OCRv6 models. Only a unique region that reads the release title
+can supply additional title evidence. That pass can inform case and licensed
+styling, and abstains from exact typeface identification. The image checks the
+wheel's model hashes with networking disabled. See the [model license and
+attribution notice](https://github.com/RapidAI/RapidOCR/blob/v3.10.1/python/MODEL_LICENSES.md).
+Run
 `process` with the same arguments as the CLI, a read-only artwork volume,
 resource limits and an isolated development database first. The image build
 also runs the CLI as the container user against a temporary PGlite database

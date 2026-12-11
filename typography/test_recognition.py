@@ -248,6 +248,41 @@ class RecognitionTest(unittest.TestCase):
                                 and entry["match"] is None and not entry["candidates"] for entry in result["regions"]))
             rank.assert_not_called()
 
+    def test_secondary_ocr_requires_one_exact_title_and_leaves_identity_unverified(self):
+        from recognize import analyze
+
+        image = Image.new("RGB", (300, 300))
+        bounds = [30, 20, 270, 55]
+        title_read = ("REVIEWED TITLE", .98, bounds)
+        rival_read = ("ANOTHER TITLE", .99, bounds)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "registry.json").write_text('{"version":"fixture","fonts":{}}')
+            with (patch.dict("os.environ", {"TYPOGRAPHY_TESSDATA_DIR": "fixture"}),
+                  patch("recognize.approved_artwork", return_value=image),
+                  patch("recognize.detect_lines", return_value=[]) as primary,
+                  patch("recognize.read_secondary_regions", return_value=[rival_read, title_read]) as secondary,
+                  patch("recognize.observed_mask", return_value=Image.new("L", (120, 24), 255)),
+                  patch("recognize.rank_candidates", return_value=[]),
+                  patch("recognize.select_match", return_value="fixture.regular") as match):
+                result = analyze({"sha256": "fixture"}, root, root, "Reviewed Title", "Fixture Artist")
+                [region] = result["regions"]
+                self.assertEqual(region["association"], "secondary-ocr")
+                self.assertEqual(region["text"], "REVIEWED TITLE")
+                self.assertIsNone(region["match"])
+                match.assert_not_called()
+
+                secondary.return_value = [title_read, title_read]
+                ambiguous = analyze({"sha256": "fixture"}, root, root, "Reviewed Title", "Fixture Artist")
+                self.assertEqual(ambiguous["regions"], [])
+
+                secondary.reset_mock()
+                match.return_value = None
+                primary.return_value = [DetectedLine("REVIEWED TITLE", .98, bounds, image)]
+                original = analyze({"sha256": "fixture"}, root, root, "Reviewed Title", "Fixture Artist")
+                self.assertEqual(original["regions"][0]["text"], "REVIEWED TITLE")
+                secondary.assert_not_called()
+
     def test_artist_scoped_analysis_keeps_artist_font_evidence_without_title_regions(self):
         from recognize import analyze
 

@@ -357,6 +357,8 @@ const releaseObservation = z.strictObject({
   artwork: stagedArtwork.optional(),
 });
 
+const awaitingObservedArtwork = { state: "awaiting-approved-artwork" };
+
 export async function observeReleases(db: Db, path: string) {
   const folder = dirname(resolve(path));
   const observations = z.array(releaseObservation).min(1).max(100).parse(
@@ -394,35 +396,44 @@ export async function observeReleases(db: Db, path: string) {
         await lockTypographyEdition(tx, existingKey);
         const [existing] = await tx.select().from(typographyEditions).where(eq(typographyEditions.key, existingKey));
         const normalize = (value: string) => value.normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
+        const knownAliases = new Set(known.map(({ alias }) => alias));
+        const firstArtwork = existing?.artworkGrant?.state === awaitingObservedArtwork.state &&
+          existing.release.artworkHash === null && reference.provider !== "artwork" && knownAliases.has(canonical)
+          ? artwork : undefined;
         if (!existing?.active || normalize(existing.release.title) !== normalize(title) ||
           normalize(existing.release.artist) !== normalize(artist) ||
-          (artwork && artwork.sha256 !== existing.release.artworkHash)) {
+          (artwork && !firstArtwork && artwork.sha256 !== existing.release.artworkHash)) {
           return { key: existingKey, status: "conflict" as const };
         }
 
-        const knownAliases = new Set(known.map(({ alias }) => alias));
         const fresh = [...aliases].filter(([alias]) => !knownAliases.has(alias));
-        if (!fresh.length) return { key: existingKey, status: "existing" as const };
+        if (!fresh.length && !firstArtwork) return { key: existingKey, status: "existing" as const };
         // Artwork hashes and barcodes can be shared across separate editions.
         const exactKnown = known.some(({ alias }) => !alias.startsWith("artwork:"));
         if (!exactKnown) return { key: existingKey, status: "conflict" as const };
 
-        const inserted = await tx.insert(typographyReferences).values(fresh.map(([alias]) => ({
-          key: alias, editionKey: existingKey,
-        }))).onConflictDoNothing().returning({ key: typographyReferences.key });
-        if (inserted.length !== fresh.length) throw new Error("Release reference changed during enrollment");
+        if (fresh.length) {
+          const inserted = await tx.insert(typographyReferences).values(fresh.map(([alias]) => ({
+            key: alias, editionKey: existingKey,
+          }))).onConflictDoNothing().returning({ key: typographyReferences.key });
+          if (inserted.length !== fresh.length) throw new Error("Release reference changed during enrollment");
+        }
         const merged = edition.parse({
           ...existing.release,
+          artworkHash: firstArtwork?.sha256 ?? existing.release.artworkHash,
           references: [...existing.release.references, ...fresh.map(([, ref]) => ref)],
           referenceEvidence: [...existing.release.referenceEvidence ?? [], ...fresh.map(([, ref]) => ({
             reference: ref, source: provenance,
           }))],
         });
-        await tx.update(typographyEditions).set({ release: merged }).where(eq(typographyEditions.key, existingKey));
-        return { key: existingKey, status: "linked" as const };
+        await tx.update(typographyEditions).set({
+          release: merged,
+          ...(firstArtwork ? { artworkGrant: firstArtwork } : {}),
+        }).where(eq(typographyEditions.key, existingKey));
+        return { key: existingKey, status: firstArtwork ? "artwork-attached" as const : "linked" as const };
       }
 
-      await tx.insert(typographyEditions).values({ key, release, artworkGrant: artwork });
+      await tx.insert(typographyEditions).values({ key, release, artworkGrant: artwork ?? awaitingObservedArtwork });
       const inserted = await tx.insert(typographyReferences).values([...aliases.keys()].map((alias) => ({
         key: alias, editionKey: key,
       }))).onConflictDoNothing().returning({ key: typographyReferences.key });

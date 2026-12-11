@@ -67,9 +67,11 @@ Wikimedia Commons by listing its direct original URL and license in
 `artwork.acquisition`. Supply the individual license evidence and a pinned
 SHA-256 in the grant. A hash mismatch rejects the download. A
 provider album reference and its artwork document different facts. A playback
-video ID does not establish an album edition. Repeated observations keep the
-existing edition. Conflicts and inactive records stay unchanged. The operator
-`import` command continues to own reviewed evidence and grant changes.
+video ID does not establish an album edition. A new metadata-only observation
+can receive its first approved cover later through the same exact edition
+reference. Replaying it keeps the edition key and cover. Conflicts and
+inactive records stay unchanged. Use the operator `import` command to update
+or revoke existing grants, or to add a first grant to an older metadata record.
 The `ingest-licensed-credits` command accepts a permitted local export with
 the dataset and permission source recorded. It applies only to exact enrolled
 references. It stores proposed evidence and leaves reviewed claims unchanged.

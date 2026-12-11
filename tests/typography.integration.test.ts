@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { acceptTypographyCorrection, claimTypography, consumeTypography, enqueueTypography, importRelease, listTypographyClaimHistory, listTypographyCorrections, rejectTypographyCorrection, reviseTypographyClaim } from "../scripts/typography";
+import { acceptTypographyCorrection, claimTypography, consumeTypography, enqueueTypography, importRelease, listTypographyClaimHistory, listTypographyCorrections, observeReleases, rejectTypographyCorrection, reviseTypographyClaim } from "../scripts/typography";
 import { handleApi, type ApiServices } from "../server/api";
 import { createRepository } from "../server/db/repository";
 import {
@@ -79,6 +79,56 @@ beforeAll(async () => {
   ]);
 });
 afterAll(() => engine.close());
+
+it("attaches a first approved cover to the exact observed edition without restoring a revoked grant", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "chromo-observed-artwork-"));
+  const observations = join(folder, "observations.json");
+  const manifest = join(folder, "reviewed.json");
+  const reference = { provider: "spotify", id: "artworkobserved" } as const;
+  const key = `observed.${createHash("sha256").update(`spotify:${reference.id}`).digest("hex")}`;
+  const metadata = { reference, title: "Observed album", artist: "Observed artist",
+    provenance: "https://example.org/observed-album" };
+  const cover = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVQIW2NgAAIAAAoAAZ8XbfsAAAAASUVORK5CYII=", "base64");
+  const sha256 = createHash("sha256").update(cover).digest("hex");
+  const grant = { source: "owned", analyze: true, retainDerived: true, sha256,
+    file: "cover.png", evidence: metadata.provenance };
+  const observe = async (value: object) => {
+    await writeFile(observations, JSON.stringify([value]));
+    return observeReleases(db, observations);
+  };
+
+  try {
+    await writeFile(join(folder, grant.file), cover);
+    await expect(observe(metadata)).resolves.toMatchObject([{ key, status: "enrolled" }]);
+    await expect(repo.profile(reference)).resolves.toMatchObject({ edition: { key, artworkHash: null } });
+
+    await expect(observe({ ...metadata, artwork: { ...grant, sha256: withheld } }))
+      .rejects.toThrow("Artwork no longer matches its approved hash");
+    await expect(observe({ ...metadata, title: "A different album", artwork: grant }))
+      .resolves.toMatchObject([{ key, status: "conflict" }]);
+    await expect(observe({ ...metadata, reference: { provider: "apple", id: "1234567890" },
+      corroborating: [reference], artwork: grant })).resolves.toMatchObject([{ key, status: "conflict" }]);
+    await expect(observe({ ...metadata, artwork: grant })).resolves.toMatchObject([{ key, status: "artwork-attached" }]);
+    await expect(observe({ ...metadata, artwork: grant })).resolves.toMatchObject([{ key, status: "existing" }]);
+    await expect(repo.profile(reference)).resolves.toMatchObject({ edition: { key, artworkHash: sha256 } });
+    const jobs = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
+    expect(jobs).toMatchObject([{ artworkHash: sha256, status: "pending" }]);
+
+    await writeFile(manifest, JSON.stringify({
+      release: { key, title: metadata.title, artist: metadata.artist, edition: "Reviewed edition",
+        artworkHash: null, references: [reference], evidence: metadata.provenance },
+      knowledge: [], lettering: [],
+    }));
+    await importRelease(db, manifest);
+    await expect(observe({ ...metadata, artwork: grant })).resolves.toMatchObject([{ key, status: "conflict" }]);
+    await expect(repo.profile(reference)).resolves.toMatchObject({ edition: { key, artworkHash: null } });
+    const revoked = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
+    expect(revoked).toMatchObject([{ status: "restricted", result: null }]);
+  } finally {
+    await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
+    await rm(folder, { recursive: true, force: true });
+  }
+});
 
 it("shares discovery budgets and confirmed misses across batches", async () => {
   const discover = vi.fn(async () => ({ status: "none" as const }));

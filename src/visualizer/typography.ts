@@ -19,6 +19,7 @@ const faces = new Map<string, { promise: Promise<FontFace>; users: number }>();
 export const typographyAsset = (hash: string) => `/api/typography/asset?hash=${hash}`;
 export const typographyLabels = {
   "verified-original": "Verified original",
+  "same-family-variant": "Licensed variant of the original family",
   "knowledge-based-substitute": "Reviewed substitute",
   "visual-match": "Visual approximation",
   "authorized-lettering": "Custom lettering",
@@ -249,6 +250,7 @@ export function typographyPresentation(
     },
     lettering: personal ? undefined : roleProfile?.lettering,
     substitute: personal ? undefined : roleProfile?.substitute,
+    sameFamilyOriginal: personal ? undefined : roleProfile?.sameFamilyOriginal,
     font: personal && font ? font : roleProfile?.font,
     axes: personal ? undefined : roleProfile?.axes,
   };

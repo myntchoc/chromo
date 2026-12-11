@@ -292,6 +292,22 @@ it("renders only a covered and authorized reviewed substitute for the attributed
       } }],
     }));
     await importRelease(db, path);
+    await db.update(typographyCatalog).set({ entry: sql`entry || '{"familyId":"fixture-original"}'::jsonb` })
+      .where(eq(typographyCatalog.key, "closed.regular"));
+    const related = { family: "Fixture Family", variant: "Medium", classification: "display", familyId: "fixture-original",
+      weight: 500, italic: false, scripts: ["Latn"], languages: ["en"], coverage: [[32, 126]], axes: [] };
+    await db.insert(typographyCatalog).values([
+      { key: "related.medium", entry: related, catalogVersion: catalog, renderHash: asset, noticeHash: notice },
+      { key: "related.italic", entry: { ...related, weight: 400, italic: true }, catalogVersion: catalog, renderHash: asset, noticeHash: notice },
+      { key: "related.uncovered", entry: { ...related, weight: 400, coverage: [[65, 65]] },
+        catalogVersion: catalog, renderHash: asset, noticeHash: notice },
+    ]);
+    const familyMatch = await repo.profile(reference);
+    expect(familyMatch?.roles["album-title"]).toMatchObject({
+      method: "same-family-variant", identification: { status: "verified", fontId: "closed.regular" },
+      font: { id: "related.medium" }, sameFamilyOriginal: { family: "Fixture Family", variant: "Regular" },
+    });
+    await db.delete(typographyCatalog).where(inArray(typographyCatalog.key, ["related.medium", "related.italic", "related.uncovered"]));
     const selected = await repo.profile(reference);
     expect(selected?.roles["album-title"]).toMatchObject({
       method: "knowledge-based-substitute", identification: { status: "verified", fontId: "closed.regular" },
@@ -319,6 +335,9 @@ it("renders only a covered and authorized reviewed substitute for the attributed
     expect(noAttribution?.roles["album-title"]?.substitute).toBeUndefined();
     expect(noAttribution?.roles["album-title"]?.identification).toBeUndefined();
   } finally {
+    await db.delete(typographyCatalog).where(inArray(typographyCatalog.key, ["related.medium", "related.italic", "related.uncovered"]));
+    await db.update(typographyCatalog).set({ entry: sql`entry - 'familyId'` })
+      .where(eq(typographyCatalog.key, "closed.regular"));
     await db.update(typographyCatalog).set({ entry: sql`entry || '{"coverage":[[32,126]]}'::jsonb`, active: true })
       .where(eq(typographyCatalog.key, "open.regular"));
     await db.delete(typographyEditions).where(eq(typographyEditions.key, key));

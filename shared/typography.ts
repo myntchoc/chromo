@@ -193,8 +193,9 @@ export const profileResponse = z.object({
   resolverVersion: z.string(), modelVersion: z.string().nullable(), catalogVersion: assetHash.nullable(),
   schemaVersion: z.literal(1), resolvedAt: z.iso.datetime(), status: z.enum(["provisional", "resolved"]),
   roles: z.partialRecord(typographyRole, z.object({
-    method: z.enum(["verified-original", "knowledge-based-substitute", "visual-match", "authorized-lettering", "procedural", "neutral-fallback"]),
+    method: z.enum(["verified-original", "same-family-variant", "knowledge-based-substitute", "visual-match", "authorized-lettering", "procedural", "neutral-fallback"]),
     font: renderingFont.optional(), lettering: letteringAsset.optional(), substitute: reviewedSubstitute.optional(),
+    sameFamilyOriginal: z.object({ family: label, variant: label }).optional(),
     identification: z.object({ status: z.enum(["verified", "probable", "conflicting"]),
       fontId: fontId.optional(), claims: z.array(knowledgeClaim) }).optional(),
     axes: axes.optional(), alternatives: z.array(catalogFont).max(12),

@@ -67,6 +67,7 @@ export function TypographyInspector({ text, profile, titleRole = "album-title", 
     </div>
     <p>{loaded.failed ? "Reading fallback" : display.label}
       {loaded.family && display.font ? ` · ${display.font.family} ${display.font.variant}` : ""}</p>
+    {display.sameFamilyOriginal && <p>Original typeface: {display.sameFamilyOriginal.family} {display.sameFamilyOriginal.variant}</p>}
     {display.substitute && <>
       <p>Original typeface: {display.substitute.originalFamily}</p>
       {loaded.family && <p>{display.substitute.reason}</p>}

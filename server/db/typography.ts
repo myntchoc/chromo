@@ -7,7 +7,7 @@ import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
   type ReleaseEdition, type ReleaseReference, type RenderingFont, type TypographyFeedback, type TypographyOverride,
-  type TypographyRole, assetHash, catalogFont, fontCovers, hasConflictingTypefaceClaims, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyRecognitionRoles, typographyRoles,
+  type TypographyRole, assetHash, catalogFont, fontCovers, fontId, hasConflictingTypefaceClaims, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyRecognitionRoles, typographyRoles,
 } from "../../shared/typography";
 import {
   profiles, typographyAssets, typographyCatalog, typographyEditions, typographyFeedback,
@@ -37,6 +37,26 @@ function authorizedFont(catalog: Catalog, id: string) {
   if (!row?.renderHash || !row.noticeHash) return;
   const font = renderingFont.safeParse({ ...row.entry, id, hash: row.renderHash, notice: row.noticeHash });
   return font.success ? font.data : undefined;
+}
+
+const familyVariantMetadata = renderingFont.pick({ family: true, variant: true, weight: true, italic: true })
+  .extend({ familyId: fontId });
+
+function sameFamilyVariant(catalog: Catalog, id: string, text: string) {
+  const original = familyVariantMetadata.safeParse(catalog.find((row) => row.key === id)?.entry);
+  if (!original.success) return;
+  const { familyId, family, variant, italic, weight } = original.data;
+  const candidates = catalog.flatMap((row) => {
+    if (row.key === id || row.entry.familyId !== familyId) return [];
+    const font = authorizedFont([row], row.key);
+    return font && fontCovers(font, text) ? [font] : [];
+  });
+  candidates.sort((first, second) =>
+    Number(first.italic !== italic) - Number(second.italic !== italic) ||
+    Math.abs(first.weight - weight) - Math.abs(second.weight - weight) ||
+    first.id.localeCompare(second.id));
+  const font = candidates[0];
+  if (font) return { font, sameFamilyOriginal: { family, variant } };
 }
 
 type RoleProfile = NonNullable<AlbumTypographyProfile["roles"][TypographyRole]>;
@@ -73,9 +93,13 @@ function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Cat
     return { method: "verified-original", font: verified, identification, alternatives };
   }
   if (asset) return { method: "authorized-lettering", lettering: asset, identification, alternatives };
-  const substitute = identification?.status === "verified" && hasReviewedOriginalTypeface(claims, role)
+  const reviewedOriginal = identification?.status === "verified" && hasReviewedOriginalTypeface(claims, role)
+    ? identification.fontId : undefined;
+  const sibling = reviewedOriginal && text && sameFamilyVariant(catalog, reviewedOriginal, text.normalize("NFC"));
+  if (sibling) return { method: "same-family-variant", ...sibling, identification, alternatives };
+  const substitute = reviewedOriginal
     ? release.reviewedSubstitutes?.find((record) =>
-      record.role === role && record.originalFontId === identification.fontId)
+      record.role === role && record.originalFontId === reviewedOriginal)
     : undefined;
   const substituteFont = substitute && authorizedFont(catalog, substitute.substituteFontId);
   if (substituteFont && text && fontCovers(substituteFont, text.normalize("NFC"))) {
@@ -213,9 +237,20 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
         ...release.reviewedSubstitutes?.map(({ substituteFontId }) => substituteFontId) ?? [],
         ...analysis?.regions.flatMap(({ candidates }) => candidates.map(({ fontId }) => fontId)) ?? [],
       ])];
+      const originalIds = claims.filter(({ role, status, tier }) =>
+        (role === "album-title" || role === "artist-name") && status === "reviewed" &&
+        (tier === "official" || tier === "documented")).map(({ fontId }) => fontId);
+      const siblingFamilies = db.select({ familyId: sql<string>`${typographyCatalog.entry}->>'familyId'` })
+        .from(typographyCatalog).where(and(
+          eq(typographyCatalog.active, true), eq(typographyCatalog.catalogVersion, catalogVersion ?? ""),
+          inArray(typographyCatalog.key, originalIds),
+        ));
       const catalog = ids.length && catalogVersion ? await db.select().from(typographyCatalog).where(and(
         eq(typographyCatalog.active, true), eq(typographyCatalog.catalogVersion, catalogVersion),
-        inArray(typographyCatalog.key, ids),
+        or(inArray(typographyCatalog.key, ids), originalIds.length ? and(
+          sql`${typographyCatalog.renderHash} is not null`,
+          inArray(sql<string>`${typographyCatalog.entry}->>'familyId'`, siblingFamilies),
+        ) : undefined),
       )) : [];
       let inspired: RenderingFont | undefined;
       if (release.direction && catalogVersion) {
@@ -235,7 +270,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       }
       const snapshot = {
         schemaVersion: 1, status: analysis || Object.values(roles).some((role) =>
-          role.method === "verified-original" || role.method === "authorized-lettering" || role.method === "knowledge-based-substitute") ? "resolved" : "provisional",
+          ["verified-original", "same-family-variant", "authorized-lettering", "knowledge-based-substitute"].includes(role.method)) ? "resolved" : "provisional",
         edition: release, resolverVersion, catalogVersion, modelVersion: analysis?.model ?? null,
         roles, direction: release.direction ?? neutralDirection, recognition: grant?.publishEvidence === true ? analysis : null,
       } satisfies Omit<AlbumTypographyProfile, "id" | "resolvedAt">;

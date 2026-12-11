@@ -30,7 +30,7 @@ export type TypographyKnowledgeProvider = {
 };
 
 export type DiscoveryOutcome =
-  | { status: "blocked"; reason: "access-policy" | "unsupported-capability" | "rate-limiter-unavailable" }
+  | { status: "blocked"; reason: "access-policy" | "unsupported-capability" | "rate-limiter-unavailable" | "request-budget" }
   | { status: "none" }
   | { status: "matches"; claims: KnowledgeClaim[] }
   | { status: "conflicting"; claims: KnowledgeClaim[] }
@@ -43,6 +43,7 @@ export type ProviderRateLimitGate = (
 type DiscoveryOptions = {
   rateLimitGate?: ProviderRateLimitGate;
   wait?: (milliseconds: number) => Promise<void>;
+  budget?: { remaining: number };
 };
 
 const defaultWait = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
@@ -103,14 +104,21 @@ export async function discoverTypography(
   for (let attempt = 0; attempt <= provider.access.maxRetries; attempt += 1) {
     try {
       const outcome = await withProviderTimeout(provider.access.requestTimeoutMs, async (signal) => {
+        if (options.budget && options.budget.remaining <= 0) return { kind: "budget" } as const;
         if (minimumIntervalMs) {
           if (!rateLimitGate || !await rateLimitGate(provider.id, minimumIntervalMs, signal)) {
             return { kind: "blocked" } as const;
           }
         }
+        if (signal.aborted) throw new ProviderTimeoutError();
+        if (options.budget) {
+          if (options.budget.remaining <= 0) return { kind: "budget" } as const;
+          options.budget.remaining -= 1;
+        }
         return { kind: "result", value: await discover(release, { signal }) } as const;
       });
       if (outcome.kind === "blocked") return { status: "blocked", reason: "rate-limiter-unavailable" };
+      if (outcome.kind === "budget") return { status: "blocked", reason: "request-budget" };
       const raw = outcome.value;
       const parsed = providerDiscoveryResult.safeParse(raw);
       if (!parsed.success || (parsed.data.status !== "none" && !claimsAreProposed(parsed.data.claims))) {
@@ -159,5 +167,34 @@ export function createTypographyKnowledgeProviderRegistry<T extends TypographyKn
   return {
     get(id: string) { return byId.get(id); },
     list() { return [...byId.values()]; },
+  };
+}
+
+export function createTypographyDiscoveryBatch({
+  requestLimit, missTtlMs, rateLimitGate, now = Date.now,
+}: {
+  requestLimit: number;
+  missTtlMs: number;
+  rateLimitGate?: ProviderRateLimitGate;
+  now?: () => number;
+}) {
+  if (!Number.isSafeInteger(requestLimit) || requestLimit < 0 ||
+      !Number.isSafeInteger(missTtlMs) || missTtlMs < 0) {
+    throw new RangeError("Discovery request limit and miss TTL must be nonnegative integers");
+  }
+  const budget = { remaining: requestLimit };
+  const misses = new Map<string, number>();
+  return async (provider: TypographyKnowledgeProvider, release: ReleaseEdition): Promise<DiscoveryOutcome> => {
+    const cacheKey = JSON.stringify([provider.id, provider.access, provider.capabilities, release.key, release.title, release.artist, release.edition, release.artworkHash, release.references]);
+    if (allowsAutomaticDiscovery(provider.access) && provider.discover &&
+        provider.capabilities.includes("attribution-discovery") && (misses.get(cacheKey) ?? 0) > now()) {
+      return { status: "none" };
+    }
+    misses.delete(cacheKey);
+    const outcome = await discoverTypography(provider, release, { budget, rateLimitGate });
+    if (outcome.status === "none" && missTtlMs > 0 && provider.access.retention !== "none") {
+      misses.set(cacheKey, now() + missTtlMs);
+    }
+    return outcome;
   };
 }

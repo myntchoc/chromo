@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { edition, importedKnowledgeClaim } from "../shared/typography";
 import {
-  checkTypographyProviderHealth, createTypographyKnowledgeProviderRegistry, discoverTypography,
+  checkTypographyProviderHealth, createTypographyDiscoveryBatch, createTypographyKnowledgeProviderRegistry, discoverTypography,
   type TypographyKnowledgeProvider,
 } from "../server/typography-knowledge-providers";
 import {
@@ -159,6 +159,46 @@ describe("typography knowledge provider policy", () => {
     expect(result).toEqual({ status: "none" });
     expect(attempts).toBe(2);
     expect(wait).toHaveBeenCalledWith(250);
+  });
+
+  it("reuses permitted edition misses until expiry and charges subsequent requests", async () => {
+    let now = 1;
+    const run = createTypographyDiscoveryBatch({ requestLimit: 2, missTtlMs: 10, now: () => now });
+    const discover = vi.fn(async () => ({ status: "none" as const }));
+    const adapter = provider({ discover });
+    await expect(run(adapter, release)).resolves.toEqual({ status: "none" });
+    await expect(run(adapter, release)).resolves.toEqual({ status: "none" });
+    expect(discover).toHaveBeenCalledTimes(1);
+    now += 10;
+    await expect(run(adapter, release)).resolves.toEqual({ status: "none" });
+    expect(discover).toHaveBeenCalledTimes(2);
+    await expect(run(adapter, { ...release, key: "fixture.alternate" })).resolves.toEqual({
+      status: "blocked", reason: "request-budget",
+    });
+  });
+
+  it("shares the attempt cap across concurrent discoveries and never caches errors", async () => {
+    const rateLimitGate = async () => true;
+    const run = createTypographyDiscoveryBatch({ requestLimit: 2, missTtlMs: 1_000, rateLimitGate });
+    const discover = vi.fn(async () => { throw new Error("temporary outage"); });
+    const adapter = provider({ discover, access: { ...provider().access, minimumIntervalMs: 1 } });
+    const outcomes = await Promise.all([run(adapter, release), run(adapter, release), run(adapter, release)]);
+    expect(outcomes).toContainEqual({ status: "blocked", reason: "request-budget" });
+    expect(outcomes.filter(({ status }) => status === "failed")).toHaveLength(2);
+    expect(discover).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not start an adapter if its rate gate opens after timeout", async () => {
+    let allow: ((allowed: boolean) => void) | undefined;
+    const rateLimitGate = () => new Promise<boolean>((resolve) => { allow = resolve; });
+    const run = createTypographyDiscoveryBatch({ requestLimit: 1, missTtlMs: 0, rateLimitGate });
+    const discover = vi.fn(async () => ({ status: "none" as const }));
+    const adapter = provider({ discover, access: { ...provider().access, minimumIntervalMs: 1 } });
+    await expect(run(adapter, release)).resolves.toEqual({ status: "failed", reason: "timeout" });
+    expect(allow).toBeDefined();
+    allow?.(true);
+    await Promise.resolve();
+    expect(discover).not.toHaveBeenCalled();
   });
 
   it("adds providers by registration without changing the resolver", () => {

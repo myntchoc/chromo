@@ -6,14 +6,14 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isDeepStrictEqual, promisify } from "node:util";
 import { PGlite } from "@electric-sql/pglite";
 import { neon } from "@neondatabase/serverless";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { drizzle as neonDrizzle } from "drizzle-orm/neon-http";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { drizzle as pgliteDrizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
 import { assetHash, edition, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, recognition, releaseReference, renderingFont, sourceBackedKnowledgeClaim, typographyRecognitionRoles, type KnowledgeClaim } from "../shared/typography";
-import { typographyAssets, typographyEditions, typographyJobs, typographyKnowledge } from "../server/db/schema";
+import { typographyAssets, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
 import { parseDatabaseEnv } from "../server/env";
@@ -411,9 +411,18 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
   }
 }
 
+export async function listTypographyCorrections(db: Db, releaseKey: string, limit: number) {
+  return db.select({
+    id: typographyFeedback.id, report: typographyFeedback.report, createdAt: typographyFeedback.createdAt,
+  }).from(typographyFeedback).where(sql`
+    ${typographyFeedback.report}->>'release' = ${releaseKey}
+    and ${typographyFeedback.report}->>'kind' = 'factual-correction'
+  `).orderBy(desc(typographyFeedback.createdAt), desc(typographyFeedback.id)).limit(limit);
+}
+
 async function main() {
   const [workspace, action, source, extra, budget] = process.argv.slice(2);
-  if (!workspace || !action || !source) throw new Error("Use: typography.ts local:<database-dir>|neon import|publish|process|inspect <source> [artwork-root] [job-limit]");
+  if (!workspace || !action || !source) throw new Error("Use: typography.ts local:<database-dir>|neon import|publish|process|inspect|corrections <source> [extra] [job-limit]");
   if (action === "process" && !process.env.TYPOGRAPHY_TESSDATA_DIR) {
     throw new Error("Set TYPOGRAPHY_TESSDATA_DIR to the installed pinned OCR packs before processing");
   }
@@ -429,6 +438,11 @@ async function main() {
     if (local) await migrate(pgliteDrizzle(local), { migrationsFolder: "drizzle" });
     if (action === "publish") await publishCatalog(db, resolve(source));
     else if (action === "import") await importRelease(db, resolve(source));
+    else if (action === "corrections") {
+      const releaseKey = fontId.parse(source);
+      const limit = z.int().min(1).max(100).parse(extra === undefined ? 25 : Number(extra));
+      log({ corrections: await listTypographyCorrections(db, releaseKey, limit) });
+    }
     else if (action === "inspect" && extra) {
       const reference = releaseReference.parse({ provider: source, id: extra });
       log({ profile: await typographyRepository(db).profile(reference) });

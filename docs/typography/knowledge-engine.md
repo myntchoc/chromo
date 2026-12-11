@@ -17,14 +17,14 @@ model or add another database or job queue.
 
 | Phase | Existing behavior | Remaining work |
 | --- | --- | --- |
-| 7A Providers | Code-defined source registry, reviewed access policies, typed discovery outcomes, bounded calls, retry backoff and an injected rate-limit gate. Mock tests cover success, failures, timeout, review bypass, conflict and disabled access. | A permitted live metadata adapter, shared rate-limit implementation, request budget, and live verification. No external adapter is enabled. |
+| 7A Providers | Code-defined source registry, reviewed access policies, typed discovery outcomes, bounded calls, retry backoff and an injected rate-limit gate. Mock tests cover success, failures, timeout, review bypass, conflict and disabled access. | A permitted live metadata adapter, a rate gate shared across processes and live verification. No external adapter is enabled. |
 | 7B Identity | Operator imports link Spotify, Apple, YouTube, artwork hashes, and canonical MusicBrainz/Discogs release identifiers, validated UPC/EANs and local-audio hashes to a distinct edition key. Hash-bound local metadata accepts track title, ISRC, disc/track numbers and duration. | Automated metadata disambiguation, persisted resolution evidence and conflict status. MusicBrainz release-group IDs are metadata only and cannot resolve an edition by themselves. |
 | 7C Acquisition | Reviewed imports require source type, retrieval date, evidence summary, lettering treatment, access and retention status, and a review mechanism/date. Provider results require equivalent provenance and stay proposed. | A separately moderated community submission path and a legitimately sourced evaluation cohort. |
 | 7D Evidence | Imports preserve immutable claim rows, increment revisions and link superseded claims. Official or documented identity stays verified even when the cover treatment is modified; rendering authorization remains separate. | Independent-source checks, family alias normalization, richer conflict resolution, role/edition scope enforcement, and withdrawal invalidation tests. |
 | 7E Substitutes | The resolver serves an authorized documented original, custom lettering or visual candidate. | Reviewed original-to-substitute relationships, a stored reason, license checks, coverage checks, and measurable human comparison. |
 | 7F Resolution | Profile reads reuse completed recognition per role. A reviewed album-title attribution skips new title work without blocking an unresolved artist-name role. New jobs cover the exact set of missing roles; legacy jobs cover both. Personal overrides stay separate. | Safe profile upgrades at playback boundaries and warm-cache discovery guarantees remain open. |
-| 7G Persistence | Editions, references, versioned knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. Withdrawing an artwork analysis grant restricts queued and completed jobs and clears derived recognition results, including when a profile read finds the artwork hash and grant removed. Profile reads requeue a stale role scope when a reviewed claim is withdrawn. | Negative discovery caching, provider request budgets, a complete source policy audit, and broader invalidation coverage for knowledge and substitute changes. |
-| 7H Corrections | The inspector exposes evidence and accepts rate-limited visual feedback and personal overrides. | Inaccurate-attribution reports, evidence submissions, moderation, audit and rollback, plus a clear original-versus-rendered substitute explanation. |
+| 7G Persistence | Editions, references, versioned knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. Withdrawing an artwork analysis grant restricts queued and completed jobs and clears derived recognition results, including when a profile read finds the artwork hash and grant removed. Profile reads requeue a stale role scope when a reviewed claim is withdrawn. | Persist discovery misses across runs, wire a production request budget and shared rate gate, audit source policies, and expand invalidation for knowledge and substitute changes. |
+| 7H Corrections | The inspector accepts factual corrections with HTTPS evidence links and visual feedback. Operators can list factual corrections by release without exposing account IDs in command output. | Record moderation decisions and link accepted evidence to reviewed revisions. Add rollback and explain original versus rendered substitutes. |
 | 7I Evaluation | A 45-cover, five-manifest licensed OCR set and masked player comparisons are available. | Independent typeface labels and held-out knowledge cases, cohort metrics, all ten end-to-end scenarios, hosted rehearsal and an honest production-readiness report. |
 
 ## Reproduced branch baseline
@@ -167,3 +167,25 @@ at `/Users/mynt/.codex/visualizations/2026/12/10/01a25f91-495e-7342-b114-47cae8b
 The role-scoped recognizer supports album-title and artist-name only. It has not
 been measured on an independent cohort; legacy v12 statistics do not establish
 v13 accuracy, typeface identification, or production readiness.
+
+## Discovery batches and correction review
+
+A discovery batch caps adapter attempts across releases and retries. It
+reuses a confirmed miss until its TTL expires when the provider permits
+metadata retention. Errors are not cached as misses. The batch shares its
+budget within one process and accepts an injected rate gate. Its cache and
+budget end with the batch. External adapters remain disabled.
+
+Operators can read submitted factual corrections for one edition. The command
+returns report IDs, timestamps, and evidence links. Reports do not alter
+shared knowledge. A source still needs human review before an operator imports
+it as an attribution revision.
+
+```sh
+npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db corrections field-notes.first 25
+```
+
+Provider tests cover miss expiry, concurrent request caps, and a rate gate
+that opens after timeout. A database integration test submits a correction,
+retrieves its evidence by edition, and checks that the reviewed attribution
+still resolves.

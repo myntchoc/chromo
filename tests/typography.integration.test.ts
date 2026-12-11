@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { claimTypography, consumeTypography, enqueueTypography, importRelease } from "../scripts/typography";
+import { claimTypography, consumeTypography, enqueueTypography, importRelease, listTypographyCorrections } from "../scripts/typography";
 import { handleApi, type ApiServices } from "../server/api";
 import { createRepository } from "../server/db/repository";
 import {
@@ -649,9 +649,16 @@ it("keeps factual reports separate from reviewed knowledge", async () => {
   try {
     const response = await request("feedback", {
       method: "POST", headers: { authorization: "Bearer user_alice", "content-type": "application/json" },
-      body: JSON.stringify({ release: release.key, role: "album-title", kind: "factual-correction", text: "Designer confirmed a different typeface." }),
+      body: JSON.stringify({ release: release.key, role: "album-title", kind: "factual-correction", text: "Designer confirmed a different typeface.", evidence: "https://foundry.example/correction" }),
     });
     expect(response.status).toBe(201);
+    const corrections = await listTypographyCorrections(db, release.key, 25);
+    expect(corrections).toHaveLength(1);
+    expect(corrections[0]?.report).toMatchObject({
+      kind: "factual-correction", role: "album-title", evidence: "https://foundry.example/correction",
+    });
+    expect(corrections[0]).not.toHaveProperty("owner");
+    await expect(listTypographyCorrections(db, "unrelated.release", 25)).resolves.toEqual([]);
     const profile = profileBody.parse(await (await request("profile?provider=apple&id=a123")).json()).profile;
     expect(profile.roles["album-title"]?.identification?.fontId).toBe("closed.regular");
   } finally { warn.mockRestore(); }

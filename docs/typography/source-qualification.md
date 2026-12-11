@@ -146,6 +146,8 @@ They do not contribute images to the real-cover cohort.
 | Frànçois & The Atlas Mountains, *Solide Mirage*, 2017 standard release | Jérémy Landes documents the commissioned type family. The physical sleeve photographed in Tatiana Defraine's art-school portfolio shows abstract artwork. Published sources describe type use in the album leaflet. The evidence does not establish the exact face or variant of a front-cover title for the digital release. |
 | Various Artists, *After Russia*, 2023, Apple Music 1661771305 | The foundry describes Loos modified by Tuman alongside Nib and Nieuk in the cover and website. That collective credit leaves the front-cover roles and variants unresolved. No artwork processing grant was located. |
 | YACHT, *New Release*, 2024, Apple Music 1757663183 | The band describes a hand-drawn red album title over yellow lettering set in ITC Machine. Tile Spacer Mono is credited to the song titles. The front therefore has two distinct title treatments. The artist's release page identifies the artwork as all rights reserved. The case stays outside the visual corpus. |
+| Silampukau, *Dosa, Kota, & Kenangan*, original 2015 cover | A published cover study interviewed illustrator Redi Murti and reports Talbot Type's Kessel 105 Bold for the album title and custom lettering for the band logo. Talbot Type lists Bold as a distinct variant. The original CD preceded the 2022 Portside LP. The journal's CC BY-SA notice does not establish a separate grant for the cover, and the catalog does not contain Kessel 105. |
+| HoliznaCC0, *Power Pop!* | The artist dedicates the recordings to the public domain. Bandcamp documents that the album footer reports the license shared by its tracks. The footer therefore supplies no separate cover grant. No independently documented lettering was located. |
 | Behind the Covers Album Cover Design Index | The publisher counts 504 cover stories as of December 10, 2026 and offers a machine-readable aggregate of designer, photographer and decade counts. The aggregate has no role-specific source-font labels or image grants. The site describes its image use as editorial. |
 
 [Primary Foundry](https://primary-foundry.com/typefaces/technodelic/) ·
@@ -158,6 +160,11 @@ They do not contribute images to the real-cover cohort.
 [YACHT's artwork and type credits](https://yacht.substack.com/p/announcing-new-release) ·
 [YACHT's release rights](https://yacht.bandcamp.com/album/new-release) ·
 [YACHT's digital edition](https://music.apple.com/us/album/new-release/1757663183) ·
+[Silampukau cover study and typography analysis](https://journal3.um.ac.id/index.php/fs/article/download/2996/2478/7360#page=8) ·
+[Talbot Type variant list](https://www.talbottype.co.uk/typefaces/kessel-105/) ·
+[Silampukau release history](https://synchronizeradio.com/baca/album-debut-silampukau-dosa-kota-kenangan-dirilis-dalam-format-piringan-hitam) ·
+[Power Pop! release](https://holiznacc0.bandcamp.com/album/power-pop) ·
+[Bandcamp track licensing](https://get.bandcamp.help/en/articles/15263459-how-do-i-change-the-license-on-my-music) ·
 [Album Cover Design Index](https://www.behindthecovers.com/research/album-cover-design-index)
 
 ### Typeface evidence embedded in original production files

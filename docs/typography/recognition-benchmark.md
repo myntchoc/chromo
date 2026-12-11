@@ -229,13 +229,16 @@ python typography/diagnose_corpus.py /tmp/candidate.json /tmp/comparison.json \
 | A. V13 with 21 faces | 11/45 | 7/45 | 0/100 |
 | B. V13 with 4,201 faces | 11/45 | 7/45 | 0/100 |
 | C. V21 with 4,201 faces | 27/45 | 10/45 | 0/100 |
+| C. V22 with 4,201 faces | 27/45 | 11/45 | 0/100 |
 
-The held-out split contained 16 confirmed printed titles. V21 associated
-6 of them and returned candidates for 2. The corpus still has no
+The held-out split contained 16 confirmed printed titles. V21 and V22
+both associated 6 of them and returned candidates for 2. The V22 replay
+raised confident association from 25/45 to 26/45 overall. Neither run
+associated a title on either of the two known title-absent covers. The corpus still has no
 independently labeled in-catalog title face, so it cannot establish
 recognition precision or top-five accuracy.
 
-D resolved all 100 profiles. Of the album-title roles, 70 used the neutral
+D resolved all 100 profiles with V21. Of the album-title roles, 70 used the neutral
 fallback, 28 used cover-inspired styling, and 2 used a licensed visual
 substitute. The endpoint returned four distinct WOFF2 files totaling
 297,392 bytes across the checked roles. Each asset passed its SHA-256
@@ -246,6 +249,9 @@ After recognition completed, local first profile reads had a median of
 13 ms and a p95 of 28 ms. Repeated reads had a median of 11 ms and a p95
 of 21 ms. These are PGlite endpoint measurements. The four-worker
 recognition replay had a median of 29.524 s and a p95 of 49.873 s.
+The V22 recognition-only replay had a median of 16.218 s and a p95 of
+25.099 s. The runs were collected separately. These measurements do not
+isolate the effect of the recognition change on latency.
 
 The documentary gate remains inconclusive. Two accepted development
 editions agreed with independent labels, giving a 34.24% lower endpoint
@@ -272,6 +278,11 @@ results included an album-title read below 0.80 confidence.
 | *@.com* | 0.911 | 0.911 | 12 → 12 |
 | *Y Gorwel Porffor* | 0.803 | 0.803 | 12 → 12 |
 | *Yn Fyw / Live* | 0.594 | 0.594 | 0 → 0 |
+
+The full replay also differed from the stored V21 output on two
+unreviewed cases, *@.com* and *Soprano*. A fresh V21 control reproduced
+the V22 regions for both covers. Those differences are not counted as
+improvements from the new retry logic.
 
 The two recoveries are development cases. *Yn Fyw / Live* is held out
 and its result was unchanged. None of the five produced an exact

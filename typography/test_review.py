@@ -41,7 +41,7 @@ class ReviewTest(unittest.TestCase):
     def test_review_distinguishes_documented_evidence_rendering_and_conflicts(self):
         claim = {"fontId": "arial", "tier": "documented", "status": "reviewed",
                  "source": "https://example.org/interview", "note": "Family only & modified."}
-        role = {"method": "neutral-fallback", "identification": {
+        role = {"method": "neutral-fallback", "originalDelivery": "no-delivery-asset", "identification": {
             "status": "verified", "fontId": "arial", "claims": [claim],
         }}
         profile = {"edition": {"edition": "Original UK", "key": "album.uk"},
@@ -54,6 +54,7 @@ class ReviewTest(unittest.TestCase):
         facets, markup = article("Album", "Licensed", [], profile, [], "")
         self.assertEqual(facets["method"], ["neutral-fallback"])
         self.assertEqual(facets["knowledge"], ["Conflicting evidence", "Documented original", "Verified attribution"])
+        self.assertEqual(facets["delivery"], ["Authorized original delivery unavailable"])
         self.assertIn("Original UK", markup)
         self.assertIn('href="https://example.org/interview"', markup)
         self.assertIn("Family only &amp; modified.", markup)

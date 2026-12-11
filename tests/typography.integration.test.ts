@@ -542,6 +542,7 @@ it("keeps restricted verified identification and font delivery independent", asy
   const title = profileBody.parse(body).profile.roles["album-title"];
   expect(title?.identification?.status).toBe("verified");
   expect(title?.identification?.fontId).toBe("closed.regular");
+  expect(title?.originalDelivery).toBe("no-delivery-asset");
   expect(title?.font).toBeUndefined();
   expect(title?.method).toBe("neutral-fallback");
   expect(await request("font?id=closed.regular")).toHaveProperty("status", 404);

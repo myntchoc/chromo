@@ -78,11 +78,12 @@ const proceduralClasses = {
   glass: "sans", foil: "engraved", distressed: "serif", halftone: "monospace", iridescent: "display",
 } satisfies Record<NonNullable<ReleaseEdition["direction"]>["material"], string>;
 
-function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Catalog, recognition: Recognition | null,
+function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Catalog, catalogVersion: string | null, recognition: Recognition | null,
   claims: KnowledgeClaim[], lettering: LetteringAsset[], inspired?: RenderingFont): RoleProfile {
   const identification = identificationFor(claims.filter((claim) => claim.role === role));
-  const verified = identification?.status === "verified" && identification.fontId
-    ? authorizedFont(catalog, identification.fontId) : undefined;
+  const original = identification?.status === "verified" ? identification.fontId : undefined;
+  const originalEntry = original ? catalog.find(({ key }) => key === original) : undefined;
+  const verified = original ? authorizedFont(catalog, original) : undefined;
   const asset = lettering.find((item) => item.role === role && (
     (role === "album-title" && item.text === release.title) || (role === "artist-name" && item.text === release.artist)
   ));
@@ -93,30 +94,40 @@ function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Cat
     return font ? [catalogFont.parse(font)] : [];
   }).slice(0, 12);
   const text = role === "album-title" ? release.title : role === "artist-name" ? release.artist : undefined;
-  if (verified && (!text || fontCovers(verified, text.normalize("NFC")))) {
-    return { method: "verified-original", font: verified, identification, alternatives };
+  let originalDelivery: RoleProfile["originalDelivery"];
+  if (original) {
+    if (!catalogVersion) originalDelivery = "catalog-unavailable";
+    else if (!originalEntry) originalDelivery = "not-in-catalog";
+    else if (!originalEntry.renderHash || !originalEntry.noticeHash) originalDelivery = "no-delivery-asset";
+    else if (!verified) originalDelivery = "invalid-asset-metadata";
+    else if (text && !fontCovers(verified, text.normalize("NFC"))) originalDelivery = "missing-glyphs";
+    else originalDelivery = "available";
   }
-  if (asset) return { method: "authorized-lettering", lettering: asset, identification, alternatives };
+  const evidence = { identification, alternatives, originalDelivery };
+  if (verified && originalDelivery === "available") {
+    return { method: "verified-original", font: verified, ...evidence };
+  }
+  if (asset) return { method: "authorized-lettering", lettering: asset, ...evidence };
   const reviewedOriginal = identification?.status === "verified" && hasReviewedOriginalTypeface(claims, role)
     ? identification.fontId : undefined;
   const sibling = reviewedOriginal && text && sameFamilyVariant(catalog, reviewedOriginal, text.normalize("NFC"));
-  if (sibling) return { method: "same-family-variant", ...sibling, identification, alternatives };
+  if (sibling) return { method: "same-family-variant", ...sibling, ...evidence };
   const substitute = reviewedOriginal
     ? release.reviewedSubstitutes?.find((record) =>
       record.role === role && record.originalFontId === reviewedOriginal)
     : undefined;
   const substituteFont = substitute && authorizedFont(catalog, substitute.substituteFontId);
   if (substituteFont && text && fontCovers(substituteFont, text.normalize("NFC"))) {
-    return { method: "knowledge-based-substitute", font: substituteFont, substitute, identification, alternatives };
+    return { method: "knowledge-based-substitute", font: substituteFont, substitute, ...evidence };
   }
   const matches = new Set(regions.flatMap((region) => region.match ? [region.match] : []));
   const match = matches.size === 1 ? regions.find((region) => region.match)?.match : undefined;
   const font = match ? authorizedFont(catalog, match) : undefined;
   const axes = match ? regions.flatMap((region) => region.candidates).find((candidate) => candidate.fontId === match)?.axes : undefined;
-  if (font) return { method: "visual-match", font, axes, identification, alternatives };
+  if (font) return { method: "visual-match", font, axes, ...evidence };
   const procedural = release.direction && ["album-title", "artist-name", "track-title"].includes(role);
   return { method: procedural ? "procedural" : "neutral-fallback",
-    font: procedural && role !== "artist-name" ? inspired : undefined, identification, alternatives };
+    font: procedural && role !== "artist-name" ? inspired : undefined, ...evidence };
 }
 
 export function neonTypographyRepository(url: string) {
@@ -270,7 +281,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       }
       const roles: AlbumTypographyProfile["roles"] = {};
       for (const role of typographyRoles) {
-        roles[role] = roleProfile(role, release, catalog, analysis, claims, lettering, inspired);
+        roles[role] = roleProfile(role, release, catalog, catalogVersion, analysis, claims, lettering, inspired);
       }
       const snapshot = {
         schemaVersion: 1, status: analysis || Object.values(roles).some((role) =>

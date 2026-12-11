@@ -16,10 +16,19 @@ from review_specimens import approved_specimen, player_specimens, specimen_catal
 FILTERS = {
     "method": "Resolution",
     "knowledge": "Attribution evidence",
+    "delivery": "Original font delivery",
     "confidence": "OCR confidence",
     "script": "Script",
     "classification": "Lettering",
     "outcome": "Outcome",
+}
+DELIVERY_LABELS = {
+    "available": "Original authorized for delivery",
+    "catalog-unavailable": "Active catalog unavailable",
+    "not-in-catalog": "Original absent from active catalog",
+    "no-delivery-asset": "Authorized original delivery unavailable",
+    "invalid-asset-metadata": "Original delivery metadata invalid",
+    "missing-glyphs": "Original lacks required glyphs",
 }
 NO_PROFILE = "Profile not captured"
 PLAYER_VIEWS = [(device, version) for device in ("desktop", "mobile") for version in ("before", "after")]
@@ -93,7 +102,7 @@ def evidence(regions, images):
 
 
 def profile_knowledge(profile):
-    facets, roles = set(), []
+    facets, delivery_facets, roles = set(), set(), []
     for key, role in profile["roles"].items():
         identification = role.get("identification", {})
         claims = identification.get("claims", [])
@@ -126,6 +135,9 @@ def profile_knowledge(profile):
             resolution.extend([substitute["originalFamily"], substitute["reason"]])
         if status:
             resolution.append(f"Attribution {status}")
+        if delivery := DELIVERY_LABELS.get(role.get("originalDelivery")):
+            resolution.append(delivery)
+            delivery_facets.add(delivery)
         rendered = " · ".join(map(escape, resolution))
         sources = f"<ul>{''.join(evidence_rows)}</ul>" if evidence_rows else ""
         roles.append(f"<li><strong>{escape(key.replace('-', ' ').capitalize())}</strong> · {rendered}{sources}</li>")
@@ -133,7 +145,7 @@ def profile_knowledge(profile):
     details = (f"<details><summary>Resolved edition and role decisions</summary>"
                f"<p>{escape(edition['edition'])} · {escape(edition['key'])}</p>"
                f"<ul>{''.join(roles)}</ul></details>")
-    return sorted(facets) or ["No reviewed attribution shown"], details
+    return sorted(facets) or ["No reviewed attribution shown"], sorted(delivery_facets) or ["Delivery status unavailable"], details
 
 
 def article(title, origin, regions, profile, defects, content, images=None):
@@ -141,10 +153,11 @@ def article(title, origin, regions, profile, defects, content, images=None):
     score = max((region["ocrConfidence"] for region in titles), default=None)
     role = profile["roles"].get("album-title", {}) if profile else {}
     method = role.get("method", NO_PROFILE)
-    knowledge, profile_details = profile_knowledge(profile) if profile else ([NO_PROFILE], "")
+    knowledge, delivery, profile_details = profile_knowledge(profile) if profile else ([NO_PROFILE], [NO_PROFILE], "")
     facets = {
         "method": [method],
         "knowledge": knowledge,
+        "delivery": delivery,
         "confidence": ["Absent" if score is None else "High (≥80%)" if score >= CONFIDENT_TITLE_OCR else "Below 80%"],
         "script": sorted({script for row in titles for script in row["scripts"]}) or ["Unidentified"],
         "classification": sorted({row["classification"] for row in titles}) or ["No title region"],

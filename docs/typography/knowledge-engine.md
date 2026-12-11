@@ -609,6 +609,13 @@ decision for the exact reviewed edition.
 The report contains 49 cases and 101 images. The browser check exercises
 every displayed filter choice and keyboard disclosure on desktop and mobile.
 A regression covers conflicting evidence and rejects non-HTTPS citation
-links. Real conflicting and ambiguous edition examples, explicit original
-license status where authority is unavailable, and independent human
+links. Real conflicting and ambiguous edition examples and independent human
 fidelity ratings remain open.
+
+Profiles now record original font delivery separately from attribution and
+the chosen rendering. The report distinguishes a missing catalog entry,
+unavailable delivery assets, invalid delivery metadata, and a glyph coverage
+gap. BRAT shows a documented original family absent from the active 21-face
+catalog. Older snapshots may lack delivery status. Catalog availability
+describes Chromo's delivery decision and does not establish third-party
+license terms.

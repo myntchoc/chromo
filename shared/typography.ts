@@ -227,6 +227,7 @@ export const profileResponse = z.object({
   roles: z.partialRecord(typographyRole, z.object({
     method: z.enum(["verified-original", "same-family-variant", "knowledge-based-substitute", "visual-match", "authorized-lettering", "procedural", "neutral-fallback"]),
     font: renderingFont.optional(), lettering: letteringAsset.optional(), substitute: reviewedSubstitute.optional(),
+    originalDelivery: z.enum(["available", "catalog-unavailable", "not-in-catalog", "no-delivery-asset", "invalid-asset-metadata", "missing-glyphs"]).optional(),
     sameFamilyOriginal: z.object({ family: label, variant: label }).optional(),
     identification: z.object({ status: z.enum(["verified", "probable", "conflicting", "proposed"]),
       fontId: fontId.optional(), claims: z.array(knowledgeClaim) }).optional(),

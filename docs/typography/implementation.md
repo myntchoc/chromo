@@ -1018,3 +1018,8 @@ and zero accepted title matches. The held-out split had zero labels among
 The connected Cloudflare account returned no matching Chromo Pages project.
 Hosted verification still needs the correct account or a preview URL and
 an isolated managed Neon target.
+
+Rejected edition inspections now read active reference mappings directly
+when explaining the outcome. That diagnostic read does not resolve
+individual profiles or enqueue recognition. The local BRAT conflict and
+unmapped-reference inspections still returned their expected results.

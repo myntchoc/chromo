@@ -13,7 +13,7 @@ import { drizzle as pgliteDrizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
 import { assetHash, claimAcceptanceDecision, claimRevisionDecision, correctionRejection, edition, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, recognition, releaseReference, renderingFont, sourceBackedKnowledgeClaim, typographyRecognitionRoles, type KnowledgeClaim } from "../shared/typography";
-import { typographyAssets, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge } from "../server/db/schema";
+import { typographyAssets, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge, typographyReferences } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { purgeUnauthorizedTypography, retainsArtworkRecognition, typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
 import { readLatestMusicBrainzEvidence, typographyDiscoveryMissStore, typographyMusicBrainzEvidenceStore, typographyProviderRateGate } from "../server/db/typography-provider-state";
@@ -662,9 +662,12 @@ async function main() {
       const profile = await repository.profile(reference, references.slice(1));
       if (references.length === 1 || profile) log({ profile });
       else {
-        const editionKeys = await Promise.all(references.map(async (item) =>
-          (await repository.profile(item))?.edition.key ?? null));
-        log({ profile, editionLookup: references.map((item, index) => ({ ...item, editionKey: editionKeys[index] })) });
+        const keys = references.map(({ provider, id }) => `${provider}:${id}`);
+        const mappings = await db.select({ key: typographyReferences.key, editionKey: typographyReferences.editionKey })
+          .from(typographyReferences).innerJoin(typographyEditions, eq(typographyReferences.editionKey, typographyEditions.key))
+          .where(and(eq(typographyEditions.active, true), inArray(typographyReferences.key, keys)));
+        const editionKeys = new Map(mappings.map(({ key, editionKey }) => [key, editionKey]));
+        log({ profile, editionLookup: references.map((item) => ({ ...item, editionKey: editionKeys.get(`${item.provider}:${item.id}`) ?? null })) });
       }
     }
     else if (action === "process" && extra) {

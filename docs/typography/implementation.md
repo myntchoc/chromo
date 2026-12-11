@@ -835,3 +835,13 @@ The profile API sends `Cache-Control: no-store` for pending recognition
 and for resolved profiles derived from OCR. This applies even when the
 grant permits derived rendering but withholds the raw OCR evidence. Warm
 lookups can still reuse the persisted profile while the grant remains valid.
+
+The player also skips its cross-album memory cache for pending and
+OCR-derived profiles. Returning to a cover requests a fresh profile, so a
+withdrawn result does not reappear from the old entry. Chromium and WebKit
+passed the album-return and next-cue upgrade regressions at all four viewport
+sizes. Those playback tests use simulated profile responses.
+
+The generated review report passed separately on Chromium and WebKit at
+desktop and mobile sizes. Each run checked 48 cases, decoded 101 images, and
+verified the filters, keyboard controls, and layout width.

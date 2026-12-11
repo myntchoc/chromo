@@ -48,7 +48,10 @@ export function useTypographyProfile(reference: ReleaseReference | undefined) {
   const key = reference ? new URLSearchParams(reference).toString() : undefined;
   const [loaded, setLoaded] = useState<{ key: string; value: AlbumTypographyProfile | null }>();
   useEffect(() => {
-    if (!key) return;
+    if (!key) {
+      setLoaded(undefined);
+      return;
+    }
     const controller = new AbortController();
     const cached = profiles.get(key);
     let latest = cached && cached.expires > Date.now() ? cached.value : undefined;
@@ -68,10 +71,14 @@ export function useTypographyProfile(reference: ReleaseReference | undefined) {
         const { profile } = profilePayload.parse(await typographyJson(`profile?${lookupKey}`, signal));
         if (controller.signal.aborted) return;
         latest = profile;
-        profiles.set(lookupKey, { value: profile, expires: Date.now() + (profile?.status === "resolved" && !shouldRefreshProfile(profile) ? 45_000 : 10_000) });
-        if (profiles.size > 32) {
-          const oldest = profiles.keys().next().value;
-          if (oldest) profiles.delete(oldest);
+        if (profile?.modelVersion || profile?.recognitionPending) {
+          profiles.delete(lookupKey);
+        } else {
+          profiles.set(lookupKey, { value: profile, expires: Date.now() + (profile?.status === "resolved" ? 45_000 : 10_000) });
+          if (profiles.size > 32) {
+            const oldest = profiles.keys().next().value;
+            if (oldest) profiles.delete(oldest);
+          }
         }
         setLoaded({ key: lookupKey, value: profile });
       } catch {
@@ -84,6 +91,7 @@ export function useTypographyProfile(reference: ReleaseReference | undefined) {
       setLoaded({ key, value: latest });
       scheduleRefresh(key);
     } else {
+      setLoaded(undefined);
       void update(key);
     }
     return () => { controller.abort(); clearTimeout(timer); };

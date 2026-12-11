@@ -252,9 +252,9 @@ documentary font labels are separate from the imported release metadata.
 *Substance*, *Cabin Fever*, and *Dévorantes* each returned the independently
 identified edition with neutral rendering. All three abstained from a
 verified typeface. The scoring inputs declare the expected edition keys
-and leave product font identifiers unassessed. The existing development
-records still returned two accepted family matches with a lower bound
-of 0.34237195288961925.
+and leave product font identifiers unassessed. The development replay resolved four of four expected editions, including
+the added expanded BRAT coverage case. It still returned two accepted
+family matches with a lower bound of 0.34237195288961925.
 
 Run from the repository root with the pinned Node and Python dependencies.
 

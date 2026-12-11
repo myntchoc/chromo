@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from catalog import canonical, write_atomic
-from evaluate_corpus import validate_cases
+from evaluate_corpus import SPLITS, summarize_scope, validate_cases
 from recognize import (
     MIN_MARGIN, MIN_MATCH, analyze, approved_artwork, detect_lines, index_catalog, observed_mask,
     original_bounds, rank_candidates, role_of, text_key,
@@ -121,18 +121,47 @@ def build_evidence(report, artwork=None, registry=None, *, annotated_titles=Fals
     }
 
 
+def compare_reports(baseline, candidate):
+    for key in ("manifestSha256", "componentSha256", "roles"):
+        if baseline.get(key) != candidate.get(key):
+            raise ValueError(f"Matched comparison requires the same {key}")
+    initial, current = baseline["cases"], candidate["cases"]
+    validate_cases(initial)
+    validate_cases(current)
+
+    def inputs(cases):
+        return {case["id"]: {key: value for key, value in case.items() if key not in ("regions", "durationMs")}
+                for case in cases}
+
+    if inputs(initial) != inputs(current):
+        raise ValueError("Matched comparison requires identical case inputs and labels")
+
+    def metrics(report):
+        cases, roles = report["cases"], report["roles"]
+        return {"model": report["model"], "catalogVersion": report["catalogVersion"],
+                "pooled": summarize_scope(cases, roles),
+                "splits": {split: summarize_scope([case for case in cases if case["split"] == split], roles) for split in SPLITS}}
+
+    prior = {case["id"]: case["regions"] for case in initial}
+    return {"caseCount": len(current), "baseline": metrics(baseline), "candidate": metrics(candidate),
+            "changedCases": sorted(case["id"] for case in current if case["regions"] != prior[case["id"]])}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--artwork", type=Path)
     parser.add_argument("--registry", type=Path)
+    parser.add_argument("--baseline", type=Path, help="Compare against a report from the same audited cases and roles")
     parser.add_argument("--annotated-titles", action="store_true", help="Rank independently annotated single title boxes on tuning splits")
     args = parser.parse_args()
     if (args.artwork is None) != (args.registry is None):
         parser.error("Provide artwork and registry together to trace tuning cases")
     report = json.loads(args.report.read_bytes())
     evidence = build_evidence(report, args.artwork, args.registry, annotated_titles=args.annotated_titles)
+    if args.baseline:
+        evidence["comparison"] = compare_reports(json.loads(args.baseline.read_bytes()), report)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     write_atomic(args.output, canonical(evidence))
 

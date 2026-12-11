@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from catalog import digest
-from diagnose_corpus import build_evidence
+from diagnose_corpus import build_evidence, compare_reports
 from evaluate_corpus import load_corpus, run, stage_assets, summarize, validate_cases
 
 
@@ -79,6 +79,19 @@ class CorpusTest(unittest.TestCase):
         self.assertEqual(measures["acceptedTitleMatches"], 2)
         self.assertEqual((measures["independentLabelCoverage"]["hits"], measures["independentLabelCoverage"]["total"]), (2, 3))
         self.assertEqual(measures["noTitleFalseAssociations"]["hits"], 0)
+
+    def test_matched_comparison_recomputes_scores_and_rejects_changed_case_inputs(self):
+        case = cover("one")
+        baseline = {"model": "v21", "catalogVersion": "catalog", "manifestSha256": "manifest", "roles": ["album-title"],
+                    "cases": [dict(case, regions=[], durationMs=500)]}
+        candidate = {**baseline, "model": "v22", "cases": [dict(case, regions=[region("MORNING LIGHT")], durationMs=1000)]}
+        report = compare_reports(baseline, candidate)
+        self.assertEqual(report["changedCases"], ["one"])
+        self.assertEqual(report["baseline"]["pooled"]["confidentTitleAssociation"]["hits"], 0)
+        self.assertEqual(report["candidate"]["splits"]["held-out"]["confidentTitleAssociation"]["hits"], 1)
+        candidate["cases"][0]["printedTitle"] = "ALTERED LABEL"
+        with self.assertRaisesRegex(ValueError, "identical case inputs and labels"):
+            compare_reports(baseline, candidate)
 
     def test_reports_shortlist_and_reranking_ranks_without_removing_missed_titles(self):
         label = {"kind": "indexed", "fontId": "archivo.regular", "evidence": "Designer attribution"}

@@ -215,6 +215,15 @@ and release-group assignments. B and C shared the exact 4,201-face catalog.
 D ran the same cases through the application worker and profile endpoint
 with the C catalog and recognition model.
 
+Compare two saved recognition reports with the same audited inputs.
+The diagnostic checks the manifest, artwork locks, roles, and scoring
+labels, then recomputes metrics by split and lists changed cases.
+
+```sh
+python typography/diagnose_corpus.py /tmp/candidate.json /tmp/comparison.json \
+  --baseline /tmp/baseline.json
+```
+
 | Configuration | Associated printed titles | Printed titles with candidates | Accepted exact title matches |
 | --- | ---: | ---: | ---: |
 | A. V13 with 21 faces | 11/45 | 7/45 | 0/100 |
@@ -267,8 +276,8 @@ results included an album-title read below 0.80 confidence.
 The two recoveries are development cases. *Yn Fyw / Live* is held out
 and its result was unchanged. None of the five produced an exact
 typeface match. Both recovered cases changed from neutral rendering to
-cover-inspired uppercase in fresh local profiles. Chromium and WebKit
-rendered *Ave Maria* in uppercase with the default font and no horizontal
-overflow with local test audio. Confidence values are OCR engine scores. This targeted
-replay leaves the matched 100-cover benchmark and the independent
-98% attribution gate as previously reported.
+cover-inspired uppercase in fresh local profiles. Paired V21 and V22
+captures in Chromium (1440 px) and WebKit (390 px) verified that both
+titles changed from metadata case to uppercase with the same default
+font. All eight renders fit their viewport. The browser comparison used
+local test audio. Confidence values are OCR engine scores.

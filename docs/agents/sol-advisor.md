@@ -19,7 +19,24 @@ Use the CodeGraph index for code discovery, RTK for supported command output, Co
 | Audit | One fresh Sol High reviewer | The primary implements and verifies. Independent evidence is warranted for shared playback, visual fidelity or sensitive changes. |
 | Full | One Terra implementer and one fresh Sol High reviewer | Exceptional cross-system or high-risk work with both an independent implementation packet and review benefit. |
 
-Standalone read-only pstack exploration can use its Luna Medium role preference. Reuse existing discovery during routed delivery. Keep reviewer prompts fresh and narrowly scoped. Check actual role, pin and sandbox before accepting a verdict. Require enforced read-only isolation for reviews involving credentials, private provider data or production state. Where policy permits behavioral read-only review, compare the exact repository and artifact state before and after, and disclose the effective permissions.
+Standalone read-only pstack exploration can use its Luna Medium role preference.
+Reuse existing discovery during routed delivery. Keep reviewer prompts fresh and
+narrowly scoped.
+
+### Review after a writable turn
+
+For audit and full, v0.7.2 records a review handoff after implementation and primary
+verification. When the primary emits `REVIEW HANDOFF: READ-ONLY REQUIRED`, select
+**Read Only** in the Desktop permissions control for the same chat and send
+“Continue the pending review using the checkpoint.” Keep the draft diff and
+verification evidence available. If the control is unavailable or runtime evidence
+does not confirm read-only, the review stays pending.
+
+The primary checks the effective parent permission before spawning, then checks
+the actual reviewer role, Sol High pin, read-only sandbox and unchanged artifact
+before accepting a verdict. The reviewer inherits permissions from the current
+primary turn. If a correction is required, resume a writable turn, reverify and
+repeat the read-only handoff with a fresh reviewer.
 
 ## What to verify
 

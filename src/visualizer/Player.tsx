@@ -91,13 +91,14 @@ export function NowPlayingHeader({ title, artist, cover, mascot }: {
   </header>;
 }
 
-export function Player({ track, options, changeOptions, preferences, stepTrack, nextLocal, getToken, lyricAccess, sourceSettingsReady = true, cache, themeView, openSettings, recordingChoices, embeddedMediaReader, artworks }: {
+export function Player({ track, options, changeOptions, preferences, stepTrack, nextLocal, localPositions, getToken, lyricAccess, sourceSettingsReady = true, cache, themeView, openSettings, recordingChoices, embeddedMediaReader, artworks }: {
   track: PlaybackTrack;
   options: SongOptions;
   changeOptions: ChangeSourceOptions;
   preferences: Preferences;
   stepTrack?: (amount: number) => void;
   nextLocal?: { id: string; open: () => void };
+  localPositions: Map<string, number>;
   getToken?: () => Promise<string | null>;
   lyricAccess: LyricAccess;
   sourceSettingsReady?: boolean;
@@ -133,7 +134,7 @@ export function Player({ track, options, changeOptions, preferences, stepTrack, 
       preferences={preferences} stepTrack={stepTrack} getToken={getToken} lyricAccess={lyricAccess} sourceSettingsReady={sourceSettingsReady}
       embeddedMediaReader={embeddedMediaReader} artworks={artworks}
       cache={cache} inspecting={open} setInspecting={themeView?.navigate ?? setInspecting} openSettings={openSettings}
-      recordingChoices={recordingChoices} audioRef={audioRef} meter={meter} autoplay={autoplay}
+      recordingChoices={recordingChoices} audioRef={audioRef} meter={meter} autoplay={autoplay} localPositions={localPositions}
       onEnded={nextLocal ? () => {
         continueAt.current = nextLocal.id;
         nextLocal.open();
@@ -141,7 +142,7 @@ export function Player({ track, options, changeOptions, preferences, stepTrack, 
   </ListeningPage>;
 }
 
-function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady, cache, inspecting, setInspecting, openSettings, recordingChoices, embeddedMediaReader, artworks, audioRef, meter, autoplay, onEnded }: {
+function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady, cache, inspecting, setInspecting, openSettings, recordingChoices, embeddedMediaReader, artworks, audioRef, meter, autoplay, onEnded, localPositions }: {
   track: PlaybackTrack;
   options: SongOptions;
   changeOptions: ChangeSourceOptions;
@@ -161,6 +162,7 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   meter: RefObject<ReturnType<typeof audioMeter> | null>;
   autoplay: boolean;
   onEnded?: () => void;
+  localPositions: Map<string, number>;
 }) {
   const [autoStart] = useState(autoplay);
   const playerRef = useRef<HTMLElement>(null);
@@ -376,6 +378,7 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
     deviceMotion.addEventListener("change", applyDeviceMotion);
     const analyser = meter.current;
     let frame: number | undefined;
+    const savedPosition = track.kind === "local" && !autoStart ? localPositions.get(track.id) : undefined;
     function sync(media: HTMLAudioElement) {
       setPosition(media.currentTime);
     }
@@ -429,6 +432,7 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
         setReady(false);
         return;
       }
+      if (savedPosition && savedPosition < seconds) audio.currentTime = savedPosition;
       setDuration(seconds);
       setReady(true);
     };
@@ -456,6 +460,10 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
     });
     return () => {
       active = false;
+      if (track.kind === "local") {
+        if (audio.ended) localPositions.delete(track.id);
+        else if (Number.isFinite(audio.currentTime) && audio.currentTime > 0) localPositions.set(track.id, audio.currentTime);
+      }
       stopClock();
       deviceMotion.removeEventListener("change", applyDeviceMotion);
       audio.removeEventListener("play", starting);
@@ -474,7 +482,7 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
       audio.load();
       URL.revokeObjectURL(source);
     };
-  }, [audioRef, autoStart, meter, track]);
+  }, [audioRef, autoStart, localPositions, meter, track]);
 
   useEffect(() => {
     if (!hasPlaybackMascot) return;

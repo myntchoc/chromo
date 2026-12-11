@@ -19,7 +19,7 @@ import { typographyPresentation, useLyricRoleFonts, useReadingFonts, useSelected
 import { atLyricBoundary } from "../visualizer/sources";
 import { maxTimingOffsetMs } from "../visualizer/source-options";
 
-type YouTubeClock = { getCurrentTime(): number; getPlayerState(): number; playVideo(): void; pauseVideo(): void; destroy(): void };
+type YouTubeClock = { getCurrentTime(): number; getPlayerState(): number; seekTo(seconds: number, allowSeekAhead: boolean): void; playVideo(): void; pauseVideo(): void; destroy(): void };
 type YouTubeAPI = {
   Player: new (iframe: HTMLIFrameElement, options: {
     events: {
@@ -114,10 +114,11 @@ function systemAccessibility() {
   };
 }
 
-export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsReady, previous, next, onEnded, lyricsEnabled, enableQueueLyrics }: {
+export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsReady, previous, next, onEnded, lyricsEnabled, enableQueueLyrics, positionKey, positions }: {
   playback: YouTubePlayback; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
   previous?: () => void; next?: () => void; onEnded?: () => void;
   lyricsEnabled: boolean; enableQueueLyrics: () => void;
+  positionKey: string; positions: Map<string, number>;
 }) {
   const { id, title, recording, sourceUrl, typographyReference } = playback;
   const profile = useTypographyProfile(typographyReference);
@@ -204,6 +205,9 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
     let clock: YouTubeClock | undefined;
     let ready = false;
     let played = false;
+    let ended = false;
+    let lastPosition = 0;
+    let resumeAt = positions.get(positionKey);
     let attempted = false;
     let visibility: IntersectionObserver | undefined;
     let playerErrored = false;
@@ -240,6 +244,7 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
         connecting = false;
         setPlaybackFeedback("");
       }
+      lastPosition = seconds;
       setPosition(seconds * 1000);
     }
 
@@ -296,9 +301,16 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
             if (disposed || frame.current !== target) return;
             if (data === 1) {
               played = true;
+              ended = false;
+              if (resumeAt !== undefined) {
+                const seconds = resumeAt;
+                resumeAt = undefined;
+                clock?.seekTo(seconds, true);
+              }
               setPlaybackFeedback("");
             } else if (data === 0 && played) {
               played = false;
+              ended = true;
               endAction.current?.();
             }
           },
@@ -325,13 +337,15 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
     document.addEventListener("visibilitychange", pauseWhenHidden);
     return () => {
       disposed = true;
+      if (ended) positions.delete(positionKey);
+      else if (lastPosition > 0) positions.set(positionKey, lastPosition);
       visibility?.disconnect();
       document.removeEventListener("visibilitychange", pauseWhenHidden);
       retryTiming.current = undefined;
       stopSampling();
       clock?.destroy();
     };
-  }, []);
+  }, [positionKey, positions]);
 
   const findLyrics = useCallback(async () => {
     if (!canLookUp || !recording || !getToken || request.current) return;

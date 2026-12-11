@@ -16,6 +16,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
       return route.fulfill({ contentType: "application/javascript", body: `
         window.YT = { Player: class {
           constructor(frame, { events }) {
+            this.frame = frame;
             this.end = () => events.onStateChange({ data: 0 });
             window.addEventListener("fixture-ended", this.end);
             this.playVideo = () => {
@@ -24,8 +25,13 @@ test("only plays an eligible YouTube video in its visible native player", async 
             };
             queueMicrotask(events.onReady);
           }
-          getCurrentTime() { return 1 }
+          getCurrentTime() {
+            document.documentElement.dataset.fixtureClock = this.frame.title;
+            return 1;
+          }
+          seekTo(position) { document.documentElement.dataset.fixtureResumed = String(position) }
           getPlayerState() { return 1 }
+          pauseVideo() {}
           destroy() { window.removeEventListener("fixture-ended", this.end) }
         } };
         window.onYouTubeIframeAPIReady?.();
@@ -80,10 +86,13 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await page.evaluate(() => window.dispatchEvent(new Event("fixture-ended")));
   await expect(page).toHaveURL(/\/player\?youtube=1/);
   await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-fixture-clock", "Second recording");
   await expect(page.getByRole("button", { name: "Next playlist track" })).toHaveCount(0);
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await expect(iframe).toHaveCount(0);
   await expect(open).toBeVisible();
+  await page.getByRole("link", { name: "Play Second recording, entry 2" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-fixture-resumed", "1");
 });
 
 

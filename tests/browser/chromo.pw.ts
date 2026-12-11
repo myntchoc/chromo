@@ -945,7 +945,12 @@ test("local audio advances naturally through the library after one Play click", 
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Second local track" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
-  await expect.poll(() => page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0.1);
+  const position = () => page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.currentTime);
+  await expect.poll(position).toBeGreaterThan(0.1);
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.getByRole("link", { name: "Second local track", exact: true }).click();
+  await expect(page.locator("audio")).toHaveJSProperty("paused", true);
+  await expect.poll(position).toBeGreaterThan(0.1);
 });
 
 test("Library reopens local recordings with their own lyrics and timing offset", async ({ page }) => {

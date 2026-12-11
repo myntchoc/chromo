@@ -7,6 +7,10 @@ import math
 import os
 import re
 import time
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import nullcontext
+from functools import partial
+from multiprocessing import get_context
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 from urllib.request import Request, build_opener
@@ -16,7 +20,7 @@ from PIL import Image, ImageOps
 from bootstrap import NoRedirect
 from catalog import ASSET_ID, canonical, digest, read_local, write_atomic
 from ocr_models import language_names
-from recognize import MAX_ARTWORK_BYTES, analyze
+from recognize import MAX_ARTWORK_BYTES, analyze, index_catalog
 
 SPLITS = ("development", "calibration", "held-out")
 RECOGNITION_ROLES = ("album-title", "artist-name")
@@ -234,10 +238,18 @@ def load_corpus(manifests):
     }
 
 
-def run(manifest, artwork_root, registry_root, output, stage=False, include=(), roles=RECOGNITION_ROLES):
+def evaluate_case(case, artwork_root, registry_root, roles):
+    start = time.monotonic()
+    result = analyze(case["artwork"], artwork_root, registry_root, case["title"], case["artist"], case["languages"], roles)
+    return result, round((time.monotonic() - start) * 1000)
+
+
+def run(manifest, artwork_root, registry_root, output, stage=False, include=(), roles=RECOGNITION_ROLES, workers=1):
     roles = tuple(roles)
     if not roles or len(set(roles)) != len(roles) or any(role not in RECOGNITION_ROLES for role in roles):
         raise ValueError("Select distinct supported recognition roles")
+    if workers < 1:
+        raise ValueError("Select at least one recognition worker")
     document = load_corpus((manifest, *include))
     cases = document["cases"]
     if not os.environ.get("TYPOGRAPHY_TESSDATA_DIR"):
@@ -256,23 +268,28 @@ def run(manifest, artwork_root, registry_root, output, stage=False, include=(), 
                 raise ValueError(f"Local corpus artwork differs from its lock: {artwork['file']}")
     reports = []
     model = None
-    for case in cases:
-        start = time.monotonic()
-        result = analyze(case["artwork"], artwork_root, registry_root, case["title"], case["artist"], case["languages"], roles)
-        if result["catalogVersion"] != registry["version"]:
-            raise ValueError(f"Catalog version changed during evaluation: {case['id']}")
-        if model is None:
-            model = result["model"]
-        elif result["model"] != model:
-            raise ValueError(f"Recognition model changed during evaluation: {case['id']}")
-        if result["artworkHash"] != case["artwork"]["sha256"]:
-            raise ValueError(f"Recognition returned a different artwork hash: {case['id']}")
-        if any(region["role"] not in roles for region in result["regions"]):
-            raise ValueError(f"Recognition returned a role outside the requested scope: {case['id']}")
-        reports.append(dict(case, regions=result["regions"], durationMs=round((time.monotonic() - start) * 1000)))
-        print(case["id"], len(result["regions"]), flush=True)
+    count = min(workers, len(cases))
+    evaluate = partial(evaluate_case, artwork_root=artwork_root, registry_root=registry_root, roles=roles)
+    if count > 1:
+        index_catalog(registry_root, registry)
+    pool = ProcessPoolExecutor(count, mp_context=get_context("spawn")) if count > 1 else nullcontext()
+    with pool as executor:
+        outputs = executor.map(evaluate, cases) if executor else map(evaluate, cases)
+        for case, (result, elapsed_ms) in zip(cases, outputs, strict=True):
+            if result["catalogVersion"] != registry["version"]:
+                raise ValueError(f"Catalog version changed during evaluation: {case['id']}")
+            if model is None:
+                model = result["model"]
+            elif result["model"] != model:
+                raise ValueError(f"Recognition model changed during evaluation: {case['id']}")
+            if result["artworkHash"] != case["artwork"]["sha256"]:
+                raise ValueError(f"Recognition returned a different artwork hash: {case['id']}")
+            if any(region["role"] not in roles for region in result["regions"]):
+                raise ValueError(f"Recognition returned a role outside the requested scope: {case['id']}")
+            reports.append(dict(case, regions=result["regions"], durationMs=elapsed_ms))
+            print(case["id"], len(result["regions"]), flush=True)
     report = {"model": model, "catalogVersion": registry["version"], "manifestSha256": digest(canonical(document)),
-              "roles": roles,
+              "roles": roles, "recognitionWorkers": count,
               "splits": {split: summarize_scope([case for case in reports if case["split"] == split], roles) for split in SPLITS},
               "pooledDescriptive": summarize_scope(reports, roles), "cases": reports}
     if "componentSha256" in document:
@@ -291,6 +308,7 @@ if __name__ == "__main__":
     parser.add_argument("--stage", action="store_true", help="Fetch reviewed originals and verify their pinned bytes before evaluation")
     parser.add_argument("--include", action="append", default=[], type=Path, help="Add an audited manifest to the same evaluation")
     parser.add_argument("--roles", nargs="+", choices=RECOGNITION_ROLES, default=RECOGNITION_ROLES)
+    parser.add_argument("--workers", type=int, default=1, help="Number of offline recognition processes")
     args = parser.parse_args()
-    report = run(args.manifest, args.artwork, args.registry, args.output, args.stage, args.include, args.roles)
+    report = run(args.manifest, args.artwork, args.registry, args.output, args.stage, args.include, args.roles, args.workers)
     print(json.dumps(report["splits"], indent=2))

@@ -268,6 +268,13 @@ environment so the prepared bytes match the manifest. Omit `--stage` for existin
 local assets. When a source rate limits staging, retain the verified files and
 resume after it allows new requests.
 
+For a larger locked cohort, use `--include` for each additional manifest
+and `--workers 4` to run up to four offline recognition processes. The
+evaluator verifies all artwork and prepares the shared index before starting
+the processes. The report keeps manifest order and records the actual worker
+count. Compare latency only with the same worker count and comparable host
+load. Cold index construction is a separate measurement.
+
 Record the displayed title and its boxes before running recognition. Put each
 artist or related set of editions in one split and keep held-out groups out of
 threshold selection. Count each exact image once. Check visually for resizes

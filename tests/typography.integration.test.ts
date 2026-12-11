@@ -158,12 +158,13 @@ it("reuses persisted MusicBrainz ambiguity without creating reviewed references"
   await expect(repo.profile({ provider: "musicbrainz-release", id: firstId })).resolves.toBeNull();
 });
 
-it("retries MusicBrainz after an outage but reuses a confirmed empty result", async () => {
+it("retries MusicBrainz after failed responses but reuses a confirmed empty result", async () => {
   const input: ReleaseEdition = { ...release, key: "musicbrainz.cache-recovery",
     references: [{ provider: "barcode", id: "4006381333931" }] };
   const fetcher = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
-    .mockResolvedValueOnce(Response.json({ count: 0, releases: [] }));
+    .mockResolvedValueOnce(Response.json({ count: 1, offset: 1, releases: [] }))
+    .mockResolvedValueOnce(Response.json({ count: 0, offset: 0, releases: [] }));
   const lookup = () => lookupMusicBrainzRelease(input, {
     access: { mode: "noncommercial", contact: "https://example.com/contact" },
     rateLimitGate: async () => true,
@@ -171,9 +172,10 @@ it("retries MusicBrainz after an outage but reuses a confirmed empty result", as
     fetcher,
   });
   await expect(lookup()).resolves.toEqual({ status: "failed", reason: "request-failed" });
+  await expect(lookup()).resolves.toEqual({ status: "failed", reason: "invalid-response" });
   await expect(lookup()).resolves.toEqual({ status: "none" });
   await expect(lookup()).resolves.toEqual({ status: "none" });
-  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(fetcher).toHaveBeenCalledTimes(3);
 });
 
 it("preserves completed jobs from before the role-scope migration", async () => {

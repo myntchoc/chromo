@@ -11,6 +11,7 @@ const releaseId = z.string().transform((id, context) => {
 });
 const searchResults = z.object({
   count: z.int().nonnegative(),
+  offset: z.literal(0).default(0),
   releases: z.array(z.object({
     id: releaseId,
     title: z.string().min(1).max(500),
@@ -71,7 +72,7 @@ export async function lookupMusicBrainzRelease(
   const barcodes = [...new Set(edition.references.flatMap((ref) => ref.provider === "barcode" ? [ref.id] : []))];
   const [barcode] = barcodes;
   if (!barcode || barcodes.length !== 1) return { status: "blocked", reason: "missing-barcode" };
-  const fingerprint = JSON.stringify(["musicbrainz-release-search-v2", access.data.mode, edition.key, barcode,
+  const fingerprint = JSON.stringify(["musicbrainz-release-search-v3", access.data.mode, edition.key, barcode,
     normalized(edition.title), normalized(edition.artist), edition.edition, edition.artworkHash]);
   try {
     const known = await options.evidenceStore?.read(fingerprint);

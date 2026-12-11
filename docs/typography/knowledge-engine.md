@@ -806,3 +806,9 @@ A database-backed MusicBrainz regression simulates a 503, a successful
 empty retry, and a repeated lookup. The first response produces no cached
 miss. The successful retry stores the miss and the third lookup reuses it.
 The test uses a simulated provider response and the real miss store.
+
+MusicBrainz lookup now rejects responses explicitly marked as a later page.
+The operator requests the first page, so a later page cannot establish a
+miss or a unique candidate. The lookup cache version was bumped to exclude
+observations from the older validation rules. The integration test checks
+that a simulated later-page response does not cache a miss.

@@ -923,32 +923,63 @@ test("local file tags fill recording fields while preserving listener edits offl
   await expect(page.locator(".demo-now-playing").getByText("Listener artist", { exact: true })).toBeVisible();
 });
 
-test("local audio advances naturally through the library after one Play click", async ({ page }) => {
+test("local audio advances through three album designs and timed lyrics after one Play", async ({ page }) => {
   const original = Buffer.from(await demoAudio(50).arrayBuffer());
-  const sampleBytes = original.readUInt32LE(28) * 2;
+  const sampleBytes = original.readUInt32LE(28) * 4;
   const shortRecording = original.subarray(0, 44 + sampleBytes);
   shortRecording.writeUInt32LE(shortRecording.length - 8, 4);
   shortRecording.writeUInt32LE(sampleBytes, 40);
-  const audio = { name: "original-demo.wav", mimeType: "audio/wav", buffer: shortRecording };
+  const recordings = [
+    { title: "First local track", album: "Violet", color: "#bc00f4", theme: "afterimage" },
+    { title: "Second local track", album: "Copper", color: "#f5ddaf", theme: "paper-sun" },
+    { title: "Third local track", album: "Indigo", color: "#1b2b50", theme: "blue-hour" },
+  ];
+  const library = page.getByRole("link", { name: "Library", exact: true });
 
   await page.goto("/local-audio");
-  for (const title of ["Second local track", "First local track"]) {
-    await page.getByLabel("Audio file", { exact: true }).setInputFiles(audio);
-    await page.getByLabel("Recording title", { exact: true }).fill(title);
+  for (const [index, { title, album, color }] of [...recordings].reverse().entries()) {
+    const cover = await coverPng(page, color);
+    await page.getByLabel("Audio file", { exact: true }).setInputFiles({
+      name: `${album}.wav`, mimeType: "audio/wav",
+      buffer: tagWave(shortRecording,
+        ["TIT2", Buffer.from(`\0${title}`)],
+        ["TALB", Buffer.from(`\0${album}`)],
+        ["APIC", Buffer.concat([Buffer.from("\0image/png\0\x03\0", "latin1"), cover])],
+        ["USLT", Buffer.from(`\0eng\0[00:00.00]${album} opening\n[00:01.00]${album} second line`)],
+      ),
+    });
+    await expect(page.getByLabel("Recording title", { exact: true })).toHaveValue(title);
     await page.getByRole("button", { name: "Open player" }).click();
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
-    if (title === "Second local track") {
-      await page.getByRole("link", { name: "Library", exact: true }).click();
+    if (index < recordings.length - 1) {
+      await library.click();
       await page.getByRole("link", { name: "Add local audio" }).click();
     }
   }
+
+  const sleeve = page.locator(".demo-sleeve");
+  const cover = sleeve.locator(".demo-now-playing .demo-cover img");
+  const activeLyric = page.locator(".lyric-active");
+  const displayedCovers = new Set<string>();
+  const stageColors = new Set<string>();
   await page.getByRole("button", { name: "Play", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Second local track" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  for (const { title, album, theme } of recordings) {
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+    await expect(sleeve).toHaveAttribute("data-theme", theme);
+    await expect(sleeve).toHaveAttribute("data-artwork-palette", "true");
+    await expect(cover).toBeVisible();
+    await expect(activeLyric).toHaveText(`${album} second line`);
+    displayedCovers.add(await cover.evaluate((image: HTMLImageElement) => image.currentSrc));
+    stageColors.add(await sleeve.evaluate((stage) => getComputedStyle(stage).backgroundColor));
+  }
+  expect(displayedCovers.size).toBe(recordings.length);
+  expect(stageColors.size).toBe(recordings.length);
+
   const position = () => page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.currentTime);
-  await expect.poll(position).toBeGreaterThan(0.1);
-  await page.getByRole("link", { name: "Library", exact: true }).click();
-  await page.getByRole("link", { name: "Second local track", exact: true }).click();
+  expect(await position()).toBeGreaterThanOrEqual(1);
+  await library.click();
+  await page.getByRole("link", { name: "Third local track", exact: true }).click();
   await expect(page.locator("audio")).toHaveJSProperty("paused", true);
   await expect.poll(position).toBeGreaterThan(0.1);
 });

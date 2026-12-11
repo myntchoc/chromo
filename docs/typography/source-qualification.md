@@ -190,6 +190,16 @@ evidence only for the booklet. Neither image was added to the locked
 [Producer's digital art](https://github.com/robertDouglass/opengoldbergvariations.org/blob/31c6c42b730570931d97faf96c2ef5643e1934eb/static/images/open-goldberg-variations-album-cover-700x700.jpg) ·
 [Microsoft variant record](https://learn.microsoft.com/en-us/typography/font-list/gill-sans-mt)
 
+Cover Art Archive lists the same primary front image SHA-1 for the
+32-track OGV001 digital edition and the two-CD OGV001 edition. In a local
+resolver check, those MusicBrainz IDs produced separate profiles. A request
+using both as corroborating release references returned no profile in either
+order. The Archive listing did not supply a separate cover license, and its
+primary image hash differs from the rights-qualified Commons file above.
+This check used metadata only.
+[Digital edition cover listing](https://coverartarchive.org/release/3c53507c-8a62-4c00-933f-d5bfda475b02) ·
+[Two-CD edition cover listing](https://coverartarchive.org/release/d86d3987-6d1d-42cb-9c1c-bbc0ac51f7db)
+
 This run used existing source records. The 100-cover aggregate is a
 convenience cohort with substantial Sain concentration. The remaining
 inventory can support repeatable rights screening and input locking in

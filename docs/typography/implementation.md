@@ -881,5 +881,11 @@ analysis, and the rehearsal used metadata only.
 
 The report includes both edition profiles and the evidence behind their
 references. With the expanded edition, it contains 50 cases. Chromium and WebKit passed
-on desktop and mobile. The report still needs a filter for lookup attempts
-that returned no edition. Hosted edition resolution remains unverified.
+on desktop and mobile. Hosted edition resolution remains unverified.
+
+The report now includes rejected edition lookups. The Edition lookup filter
+separates a conflict between known editions from a lookup containing an
+unmapped reference. Local inspections exercised both outcomes using BRAT
+track references. The combined lookups returned no profile, and the report
+lists what each reference resolved to on its own. The report now has 52
+cases, including the two rejected lookups.

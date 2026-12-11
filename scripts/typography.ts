@@ -644,7 +644,22 @@ async function main() {
     }
     else if (action === "inspect" && extra) {
       const reference = releaseReference.parse({ provider: source, id: extra });
-      log({ profile: await typographyRepository(db).profile(reference) });
+      const corroborating = process.argv.slice(6);
+      if (corroborating.length % 2 !== 0 || corroborating.length > 14) {
+        throw new Error("Inspect accepts up to eight provider and ID pairs");
+      }
+      const references = [reference];
+      for (let index = 0; index < corroborating.length; index += 2) {
+        references.push(releaseReference.parse({ provider: corroborating[index], id: corroborating[index + 1] }));
+      }
+      const repository = typographyRepository(db);
+      const profile = await repository.profile(reference, references.slice(1));
+      if (references.length === 1 || profile) log({ profile });
+      else {
+        const editionKeys = await Promise.all(references.map(async (item) =>
+          (await repository.profile(item))?.edition.key ?? null));
+        log({ profile, editionLookup: references.map((item, index) => ({ ...item, editionKey: editionKeys[index] })) });
+      }
     }
     else if (action === "process" && extra) {
       const limit = z.int().min(1).max(100).parse(budget === undefined ? 10 : Number(budget));

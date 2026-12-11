@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from catalog import canonical, digest
-from review import article, corpus_findings, image_path, licensed_cases, licensed_comparisons, licensed_reference, load_corpus_reports, read_json, render
+from review import article, corpus_findings, image_path, licensed_cases, licensed_comparisons, licensed_reference, load_corpus_reports, read_json, render, unresolved_edition_article
 
 
 class ReviewTest(unittest.TestCase):
@@ -59,6 +59,19 @@ class ReviewTest(unittest.TestCase):
         self.assertIn('href="https://example.org/interview"', markup)
         self.assertIn("Family only &amp; modified.", markup)
         self.assertNotIn('href="javascript:', markup)
+
+    def test_rejected_edition_lookup_distinguishes_conflicting_and_missing_references(self):
+        original = {"provider": "apple", "id": "1", "editionKey": "album.original"}
+        expanded = {"provider": "apple", "id": "2", "editionKey": "album.expanded"}
+        for reference, label in (
+            (expanded, "Conflicting edition references"),
+            (dict(expanded, editionKey=None), "Unresolved edition reference"),
+        ):
+            with self.subTest(label=label):
+                facets, markup = unresolved_edition_article({"profile": None, "editionLookup": [original, reference]})
+                self.assertEqual(facets["edition"], [label])
+                self.assertIn("The combined request returned no profile.", markup)
+                self.assertIn("album.original", markup)
 
     def test_corpus_annotations_are_bound_to_the_reviewed_manifest(self):
         manifest = read_json(Path(__file__).with_name("corpus-independent.json"))

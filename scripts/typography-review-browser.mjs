@@ -59,7 +59,7 @@ for (const browserType of [chromium, webkit]) {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
 
       const filters = page.getByRole("combobox");
-      assert.equal(await filters.count(), 7);
+      assert.equal(await filters.count(), 8);
       const visible = () => articles.filter({ visible: true }).count();
       for (const filter of await filters.all()) {
         const name = await filter.getAttribute("name");

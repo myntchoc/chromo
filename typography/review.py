@@ -17,6 +17,7 @@ FILTERS = {
     "method": "Resolution",
     "knowledge": "Attribution evidence",
     "delivery": "Original font delivery",
+    "edition": "Edition lookup",
     "confidence": "OCR confidence",
     "script": "Script",
     "classification": "Lettering",
@@ -149,7 +150,7 @@ def profile_knowledge(profile):
     return sorted(facets) or ["No reviewed attribution shown"], sorted(delivery_facets) or ["Delivery status unavailable"], details
 
 
-def article(title, origin, regions, profile, defects, content, images=None):
+def article(title, origin, regions, profile, defects, content, images=None, edition_lookup=None):
     titles = title_regions(regions)
     score = max((region["ocrConfidence"] for region in titles), default=None)
     role = profile["roles"].get("album-title", {}) if profile else {}
@@ -159,6 +160,7 @@ def article(title, origin, regions, profile, defects, content, images=None):
         "method": [method],
         "knowledge": knowledge,
         "delivery": delivery,
+        "edition": [edition_lookup or ("Resolved edition" if profile else "Lookup not captured")],
         "confidence": ["Absent" if score is None else "High (≥80%)" if score >= CONFIDENT_TITLE_OCR else "Below 80%"],
         "script": sorted({script for row in titles for script in row["scripts"]}) or ["Unidentified"],
         "classification": sorted({row["classification"] for row in titles}) or ["No title region"],
@@ -177,6 +179,23 @@ def article(title, origin, regions, profile, defects, content, images=None):
       <header><p class="origin">{escape(origin)}</p><h2 dir="auto">{escape(title)}</h2><p>{escape(method.replace('-', ' '))}</p></header>
       {content}{direction}{profile_details}{f'<ul class="findings">{findings}</ul>' if findings else ''}
       {evidence(regions, images or {})}</article>""")
+
+
+def unresolved_edition_article(inspection):
+    references = inspection["editionLookup"]
+    if inspection["profile"] is not None or not 2 <= len(references) <= 8:
+        raise ValueError("Expected an unsuccessful inspection with 2 to 8 edition references")
+    editions = {ref["editionKey"] for ref in references if ref["editionKey"] is not None}
+    if len(editions) > 1:
+        outcome = "Conflicting edition references"
+    elif any(ref["editionKey"] is None for ref in references):
+        outcome = "Unresolved edition reference"
+    else:
+        outcome = "Unresolved edition lookup"
+    rows = [f"<li>{escape(ref['provider'])} · {escape(ref['id'])} · "
+            f"{escape(ref['editionKey'] or 'No edition resolved')}</li>" for ref in references]
+    context = "<p>The combined request returned no profile.</p><ul>" + "".join(rows) + "</ul>"
+    return article(outcome, "Edition lookup inspection", [], None, [outcome], context, edition_lookup=outcome)
 
 
 def read_json(path):
@@ -306,7 +325,7 @@ def player_comparison(root, captures, licensed=False):
 
 
 def generate(root, recognition_path, corpus_path, profile_paths, additional_corpora=(), licensed_captures=(), catalog_roots=(),
-             generated_capture_path=None):
+             generated_capture_path=None, edition_inspections=()):
     recognition = read_json(recognition_path)
     manifest = Path(__file__).with_name("corpus-independent.json")
     cases, models = load_corpus_reports([(manifest, corpus_path), *additional_corpora])
@@ -378,6 +397,7 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
         if edition["artworkHash"] not in displayed_hashes:
             articles.append(article(edition["title"], "Persisted profile", [], profile, [],
                                     "<p>No benchmark cover or player comparison supplied.</p>"))
+    articles.extend(unresolved_edition_article(read_json(path)) for path in edition_inspections)
     model_description = ", ".join(dict.fromkeys([recognition["summary"]["model"], *models]))
     return render(articles, model_description)
 
@@ -408,8 +428,10 @@ if __name__ == "__main__":
                         help="Use this generated capture manifest instead of player-comparisons.json in the review root")
     parser.add_argument("--specimen-catalog", action="append", type=Path, default=[],
                         help="Use this catalog version for approved raster comparisons")
+    parser.add_argument("--edition-inspection", action="append", type=Path, default=[],
+                        help="Include an unresolved edition inspection from the typography CLI")
     args = parser.parse_intermixed_args()
     root = args.root.resolve(strict=True)
     write_atomic(root / "typography-review.html",
                  generate(root, args.recognition, args.corpus, args.profiles, args.additional_corpus,
-                          args.licensed_comparisons, args.specimen_catalog, args.generated_comparisons).encode())
+                          args.licensed_comparisons, args.specimen_catalog, args.generated_comparisons, args.edition_inspection).encode())

@@ -19,6 +19,7 @@ from ocr_models import language_names
 from recognize import MAX_ARTWORK_BYTES, analyze
 
 SPLITS = ("development", "calibration", "held-out")
+RECOGNITION_ROLES = ("album-title", "artist-name")
 LICENSES = {"CC0-1.0", "CC-BY-4.0", "CC-BY-SA-3.0", "CC-BY-SA-4.0"}
 MAX_PREPARATION_PIXELS = 20_000_000
 CONFIDENT_TITLE_OCR = .80
@@ -186,6 +187,19 @@ def summarize(results):
     }
 
 
+def summarize_scope(results, roles):
+    metrics = summarize(results) if "album-title" in roles else {
+        "releases": len(results),
+        "artistGroups": len({case["group"] for case in results}),
+    }
+    if "artist-name" in roles:
+        artist_regions = [[region for region in case["regions"] if region["role"] == "artist-name"] for case in results]
+        metrics["coversWithArtistAssociation"] = sum(bool(regions) for regions in artist_regions)
+        metrics["coversWithArtistCandidate"] = sum(any(region["candidates"] for region in regions) for regions in artist_regions)
+        metrics["coversWithArtistMatch"] = sum(any(region["match"] for region in regions) for regions in artist_regions)
+    return metrics
+
+
 def load_corpus(manifests):
     documents = [json.loads(manifest.read_bytes()) for manifest in manifests]
     if any(document["version"] != 1 for document in documents):
@@ -200,7 +214,10 @@ def load_corpus(manifests):
     }
 
 
-def run(manifest, artwork_root, registry_root, output, stage=False, include=()):
+def run(manifest, artwork_root, registry_root, output, stage=False, include=(), roles=RECOGNITION_ROLES):
+    roles = tuple(roles)
+    if not roles or len(set(roles)) != len(roles) or any(role not in RECOGNITION_ROLES for role in roles):
+        raise ValueError("Select distinct supported recognition roles")
     document = load_corpus((manifest, *include))
     cases = document["cases"]
     if not os.environ.get("TYPOGRAPHY_TESSDATA_DIR"):
@@ -208,7 +225,7 @@ def run(manifest, artwork_root, registry_root, output, stage=False, include=()):
     registry = json.loads((registry_root / "registry.json").read_bytes())
     for case in cases:
         label = case.get("typeface", {})
-        if label.get("kind") == "indexed" and label["fontId"] not in registry["fonts"]:
+        if "album-title" in roles and label.get("kind") == "indexed" and label["fontId"] not in registry["fonts"]:
             raise ValueError(f"Expected indexed variant is absent from the catalog: {case['id']}")
     if stage:
         stage_assets(cases, artwork_root)
@@ -220,12 +237,15 @@ def run(manifest, artwork_root, registry_root, output, stage=False, include=()):
     reports = []
     for case in cases:
         start = time.monotonic()
-        result = analyze(case["artwork"], artwork_root, registry_root, case["title"], case["artist"], case["languages"])
+        result = analyze(case["artwork"], artwork_root, registry_root, case["title"], case["artist"], case["languages"], roles)
+        if any(region["role"] not in roles for region in result["regions"]):
+            raise ValueError(f"Recognition returned a role outside the requested scope: {case['id']}")
         reports.append(dict(case, regions=result["regions"], durationMs=round((time.monotonic() - start) * 1000)))
         print(case["id"], len(result["regions"]), flush=True)
     report = {"model": result["model"], "catalogVersion": result["catalogVersion"], "manifestSha256": digest(canonical(document)),
-              "splits": {split: summarize([case for case in reports if case["split"] == split]) for split in SPLITS},
-              "pooledDescriptive": summarize(reports), "cases": reports}
+              "roles": roles,
+              "splits": {split: summarize_scope([case for case in reports if case["split"] == split], roles) for split in SPLITS},
+              "pooledDescriptive": summarize_scope(reports, roles), "cases": reports}
     if "componentSha256" in document:
         report["componentSha256"] = document["componentSha256"]
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -241,6 +261,7 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--stage", action="store_true", help="Fetch reviewed originals and verify their pinned bytes before evaluation")
     parser.add_argument("--include", action="append", default=[], type=Path, help="Add an audited manifest to the same evaluation")
+    parser.add_argument("--roles", nargs="+", choices=RECOGNITION_ROLES, default=RECOGNITION_ROLES)
     args = parser.parse_args()
-    report = run(args.manifest, args.artwork, args.registry, args.output, args.stage, args.include)
+    report = run(args.manifest, args.artwork, args.registry, args.output, args.stage, args.include, args.roles)
     print(json.dumps(report["splits"], indent=2))

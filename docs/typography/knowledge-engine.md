@@ -480,3 +480,18 @@ not measure a change from V12. Typeface precision had zero labeled
 observations. V13 also omits OCR regions outside its requested roles, so the
 transcription metric is not directly comparable with older reports that kept
 unassigned regions.
+
+## Artist-only OCR verification
+
+Run the combined evaluator with `--roles artist-name` to exercise the same
+scope as an artist-only background job. It records the requested roles,
+rejects regions outside that scope, and omits title metrics. The artist
+counts describe observed associations, candidate lists, and accepted
+matches. The manifests have no independent artist lettering labels.
+
+On the same ten staged covers, V13 associated artist text on two covers
+(`debut` and `frame`), returned candidates on one, and accepted no artist
+font match. The combined-role run associated artist text on the same two
+covers. The artist-only run returned zero title regions. This verifies
+scope on the staged set. It does not establish artist OCR recall or typeface
+accuracy. The Python suite passed 52 tests and 33 subtests.

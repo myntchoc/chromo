@@ -131,6 +131,30 @@ class CorpusTest(unittest.TestCase):
             self.assertEqual(combined["cases"], [first, second])
             self.assertEqual(len(combined["componentSha256"]), 2)
 
+    def test_artist_scope_excludes_title_measures_and_rejects_leaked_title_regions(self):
+        case = cover("one")
+        case["artwork"].update(bytes=4, sha256=digest(b"good"))
+        case["typeface"] = {"kind": "indexed", "fontId": "archivo.regular", "evidence": "Designer source"}
+        with tempfile.TemporaryDirectory() as temporary, patch.dict("os.environ", {"TYPOGRAPHY_TESSDATA_DIR": "/pinned"}):
+            root = Path(temporary)
+            (root / "one.png").write_bytes(b"good")
+            (root / "registry.json").write_text('{"fonts": {}}')
+            manifest, output = root / "corpus.json", root / "result.json"
+            manifest.write_text(json.dumps({"version": 1, "cases": [case]}))
+            with patch("evaluate_corpus.analyze") as analyze:
+                analyze.return_value = {"model": "fixture", "catalogVersion": "catalog", "regions": [
+                    region("Fixture Artist", role="artist-name", candidates=[{"fontId": "archivo.regular"}]),
+                ]}
+                report = run(manifest, root, root, output, roles=("artist-name",))
+                self.assertEqual(analyze.call_args.args[-1], ("artist-name",))
+                self.assertEqual(json.loads(output.read_text())["roles"], ["artist-name"])
+                self.assertEqual(report["pooledDescriptive"]["coversWithArtistAssociation"], 1)
+                self.assertEqual(report["pooledDescriptive"]["coversWithArtistCandidate"], 1)
+                self.assertNotIn("titleAssociation", report["pooledDescriptive"])
+                analyze.return_value["regions"].append(region("Leaked title"))
+                with self.assertRaisesRegex(ValueError, "outside the requested scope"):
+                    run(manifest, root, root, output, roles=("artist-name",))
+
     def test_local_evaluation_checks_the_declared_byte_count_before_ocr(self):
         case = cover("one")
         case["artwork"].update(bytes=5, sha256=digest(b"four"))

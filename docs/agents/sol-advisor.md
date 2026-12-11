@@ -48,10 +48,22 @@ repeat the read-only handoff with a fresh reviewer.
 
 When the checkout supplies them, use relevant scripts from `npm run typecheck`, `npm run lint`, `npm test`, `npm run db:check`, `npm run build`, `npm run test:pages`, and `npm run test:browser`. Use focused checks during iteration and appropriate regression checks before accepting. State which ran and what remains unverified.
 
-## Local installation and rollback
+## Local installation
 
-The separately versioned MIT adaptation is installed from a local marketplace named `sol-advisor-chromo`. The marketplace and plugin cache are user-level. The plugin is disabled by default and enabled in the trusted Chromo project's local `.codex/config.toml`. Its three exact companion TOMLs live under Chromo's local `.codex/agents/`. Those local files are excluded using Git's local exclude file. The historical routine template filename and installer selector `luna` are migration identifiers. The runtime role is `sol_advisor_terra_routine`, pinned to Terra Medium.
+Use the separately versioned MIT adaptation that declares the `sol-advisor-chromo` marketplace. The verified read-only handoff shipped in v0.7.2 at revision `d0c97d261d8ab935dcbd0a6ce8951d175ec67b3d`. Obtain that adaptation before proceeding. The upstream Sol Advisor checkout alone lacks the Chromo marketplace and companion configuration.
 
-Use the adaptation README and operations reference when upgrading. Verify in a disposable Codex home before reinstalling an update. For companion installation and task-specific checks, pass `--target-dir .codex/agents` from the Chromo root. The upstream verifier requires Python 3.11 or newer, jq, ripgrep and shasum.
+1. Back up the existing Codex settings and repository-local exclusions. Set `SOL_ADVISOR_MARKETPLACE` in your shell to the adaptation checkout. Run `codex plugin marketplace add "$SOL_ADVISOR_MARKETPLACE"` and `codex plugin add sol-advisor@sol-advisor-chromo`.
+2. Locate the installed plugin with `codex plugin list --json`. From the Chromo root, run its `scripts/install-agents.sh` with `--target-dir .codex/agents`. Confirm that all three companion definitions pass the installer's checks. The legacy installer selector `luna` refers to the routine template. Its installed runtime role is `sol_advisor_terra_routine`, pinned to Terra Medium.
+3. Enable the plugin only for the trusted Chromo checkout in its local Codex configuration. Keep that configuration and the companion TOMLs out of Git with local exclusions. Select Sol Medium and Standard for a fresh Chromo chat.
 
-To roll back, run `codex plugin remove sol-advisor@sol-advisor-chromo` and `codex plugin marketplace remove sol-advisor-chromo`. Remove the three installed companion TOMLs and the Chromo config only if they still match the installation, and remove the marked entries from Git's local exclude file. Keep any later local edits. The pre-install Codex config and Git exclude backups can be used for comparison. Restore a whole backup only if no unrelated changes have occurred since it was taken.
+Use the adaptation README and operations reference for upgrades. Verify an update in a disposable Codex home before installing it. The upstream verifier requires Python 3.11 or newer, jq, ripgrep and shasum.
+
+## Verify the integration
+
+1. In a fresh Chromo chat in Codex Desktop, type `$sol-advisor` and confirm the picker offers `sol-advisor:orchestration`. Select it and confirm the primary declares a route.
+2. Run bounded Terra and Luna checks on disposable inputs. Verify the actual model and effort for Terra's visual or routine role and Luna's standalone pstack exploration role. A failed pin leaves that check pending.
+3. For a full-route smoke, implement a reversible fixture from a writable turn and keep its diff and primary checks. Resume the same chat in Read Only through the handoff above. Test write denial against a disposable canary in the checkout. Confirm the reviewer's read-only permission, Sol High pin, and unchanged diff. The primary then accepts or blocks the verified result explicitly.
+
+## Roll back
+
+Disable the Chromo plugin entry. If the marketplace is dedicated to Chromo, run `codex plugin remove sol-advisor@sol-advisor-chromo` and `codex plugin marketplace remove sol-advisor-chromo`. Compare companion TOMLs, local settings and exclusions with the installation backups. Remove only the dedicated entries and unchanged installed files, and preserve later edits. Start a fresh chat and confirm that the Chromo skill is unavailable.

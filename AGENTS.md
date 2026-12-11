@@ -16,6 +16,11 @@ Use a single-context layout with `GLOSSARY.md` at the repository root and archit
 
 ## Local Codex tooling
 
+### OptMem
+
+When setting up OptMem, choosing a project or worktree memory scope, or checking
+its behavior in a fresh session, see the [OptMem guide](docs/agents/optmem.md).
+
 ### CodeGraph
 
 Register CodeGraph for Codex with `codegraph install --target=codex --location=global`. From the Chromo root, run `codegraph init --yes --local-only` to keep the index out of Git.

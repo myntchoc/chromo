@@ -1054,3 +1054,8 @@ playback observations for motion.
 The release check at `92e80f34` passed migration consistency, local Pages
 smoke and Git's merge simulation against remote main. The upstream
 CHROMO-02 pull request was still a blocked draft at the time of the check.
+
+A database-backed MusicBrainz regression simulates a 503, a successful
+empty retry, and a repeated lookup. The first response produces no cached
+miss. The successful retry stores the miss and the third lookup reuses it.
+The test uses a simulated provider response and the real miss store.

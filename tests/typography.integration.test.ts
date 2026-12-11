@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { claimTypography, consumeTypography, enqueueTypography, importRelease, listTypographyClaimHistory, listTypographyCorrections, reviseTypographyClaim } from "../scripts/typography";
+import { acceptTypographyCorrection, claimTypography, consumeTypography, enqueueTypography, importRelease, listTypographyClaimHistory, listTypographyCorrections, reviseTypographyClaim } from "../scripts/typography";
 import { handleApi, type ApiServices } from "../server/api";
 import { createRepository } from "../server/db/repository";
 import {
@@ -364,6 +364,66 @@ it("persists provenance-rich claim revisions without overwriting reviewed histor
       action: "restore", restoredRevision: firstClaim.id,
     });
   } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("publishes community evidence only after matching operator review", async () => {
+  const key = "community-review.fixture";
+  const reference = { provider: "spotify", id: "community-review-fixture" } as const;
+  const root = await mkdtemp(join(tmpdir(), "chromo-community-review-"));
+  const editionManifest = { ...release, key, artworkHash: null, references: [reference] };
+  const evidence = "https://foundry.example/reviewed-community-source";
+  const profilePath = `profile?provider=spotify&id=${reference.id}`;
+  await db.insert(typographyEditions).values({
+    key, release: editionManifest,
+  });
+  try {
+    await db.insert(typographyReferences).values({ key: `spotify:${reference.id}`, editionKey: key });
+    const submitted = await request("feedback", {
+      method: "POST", headers: { authorization: "Bearer user_community", "content-type": "application/json" },
+      body: JSON.stringify({ release: key, role: "album-title", kind: "factual-correction", text: "The foundry names the typeface.", evidence }),
+    });
+    expect(submitted.status).toBe(201);
+    const { id } = z.object({ id: z.uuid() }).parse(await submitted.json());
+    const before = profileBody.parse(await (await request(profilePath)).json()).profile;
+    expect(before.roles["album-title"]?.identification).toBeUndefined();
+    const review = {
+      editionKey: key, claimId: "submitted-cover-credit",
+      decision: { action: "accept", reportId: id, reviewerId: "private-fixture-reviewer",
+        reviewedOn: "2026-12-11", reason: "The cited foundry page describes this exact edition." },
+      claim: { role: "album-title", fontId: "open.regular", source: evidence, citedOn: "2026-12-11", retrievedOn: "2026-12-11",
+        sourceType: "foundry-publication", tier: "documented", customModification: false, letteringTreatment: "typeface",
+        evidenceSummary: "The foundry names the face for this exact edition.", permissionStatus: "reference-only",
+        retentionPolicy: "claim-metadata-only", note: "Reviewed evidence from a factual correction." },
+    } as const;
+    await expect(acceptTypographyCorrection(db, {
+      ...review, claim: { ...review.claim, role: "artist-name" },
+    })).rejects.toThrow(/same edition and role|this edition and role/);
+    await expect(acceptTypographyCorrection(db, {
+      ...review, claim: { ...review.claim, source: "https://foundry.example/other-edition" },
+    })).rejects.toThrow(/reviewed source/);
+    expect(await listTypographyClaimHistory(db, key, 25)).toEqual([]);
+
+    const revision = await acceptTypographyCorrection(db, review);
+    const after = profileBody.parse(await (await request(profilePath)).json()).profile;
+    expect(after.id).not.toBe(before.id);
+    expect(after.roles["album-title"]).toMatchObject({
+      method: "verified-original", identification: { status: "verified", fontId: "open.regular" },
+    });
+    expect(after.roles["album-title"]?.identification?.claims[0]?.decision).toBeUndefined();
+    expect(after.roles["album-title"]?.identification?.claims[0]?.reviewerId).toBeUndefined();
+    const [accepted] = await listTypographyClaimHistory(db, key, 25);
+    expect(accepted).toMatchObject({ id: revision, active: true, claim: { decision: review.decision, claimVersion: 1 } });
+    await expect(acceptTypographyCorrection(db, review)).rejects.toThrow(/already has an acceptance decision/);
+
+    const path = join(root, "edition.json");
+    await writeFile(path, JSON.stringify({ release: editionManifest }));
+    await importRelease(db, path);
+    const reimported = profileBody.parse(await (await request(profilePath)).json()).profile;
+    expect(reimported.id).toBe(after.id);
+  } finally {
+    await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
     await rm(root, { recursive: true, force: true });
   }
 });

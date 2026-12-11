@@ -98,10 +98,16 @@ const decisionDetails = {
   reason: z.string().trim().min(1).max(1000),
   reportId: z.uuid().optional(),
 };
-export const claimDecision = z.discriminatedUnion("action", [
+export const claimRevisionDecision = z.discriminatedUnion("action", [
   z.object({ action: z.literal("withdraw"), ...decisionDetails }).strict(),
   z.object({ action: z.literal("restore"), restoredRevision: knowledgeClaimId, ...decisionDetails }).strict(),
 ]);
+
+export const claimAcceptanceDecision = z.object({
+  action: z.literal("accept"), ...decisionDetails, reportId: z.uuid(),
+}).strict();
+
+const claimDecision = z.discriminatedUnion("action", [...claimRevisionDecision.options, claimAcceptanceDecision]);
 
 export const knowledgeClaim = z.object({
   role: typographyRole, fontId, variant: label.optional(), foundry: label.optional(), designer: label.optional(),

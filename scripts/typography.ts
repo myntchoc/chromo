@@ -12,7 +12,7 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { drizzle as pgliteDrizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
-import { assetHash, claimDecision, edition, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, recognition, releaseReference, renderingFont, sourceBackedKnowledgeClaim, typographyRecognitionRoles, type KnowledgeClaim } from "../shared/typography";
+import { assetHash, claimAcceptanceDecision, claimRevisionDecision, edition, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, recognition, releaseReference, renderingFont, sourceBackedKnowledgeClaim, typographyRecognitionRoles, type KnowledgeClaim } from "../shared/typography";
 import { typographyAssets, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
@@ -137,6 +137,10 @@ async function runPython(command: string, args: string[]) {
     { timeout: 50_000, maxBuffer: 512 * 1024 });
 }
 
+function claimLineage(id: string) {
+  return id.slice(0, id.lastIndexOf("/") + 1);
+}
+
 function lockTypographyEdition(db: Db, editionKey: string) {
   return db.execute(sql`select pg_advisory_xact_lock(hashtext('chromo.typography.edition'), hashtext(${editionKey}))`);
 }
@@ -191,7 +195,7 @@ export async function importRelease(db: Db, path: string) {
       .from(typographyKnowledge).where(eq(typographyKnowledge.editionKey, release.key));
     const claims = config.knowledge.map(({ id, claim: incoming }) => {
       const prefix = `${release.key}/${id}/`;
-      const versions = history.filter((row) => row.id.slice(0, row.id.lastIndexOf("/") + 1) === prefix).sort((left, right) => {
+      const versions = history.filter((row) => claimLineage(row.id) === prefix).sort((left, right) => {
         const versionDelta = knowledgeClaim.parse(right.claim).claimVersion - knowledgeClaim.parse(left.claim).claimVersion;
         return versionDelta || right.createdAt.getTime() - left.createdAt.getTime();
       });
@@ -208,6 +212,12 @@ export async function importRelease(db: Db, path: string) {
       } : incoming);
       return { id: `${release.key}/${id}/${digest(JSON.stringify(parsed))}`, claim: parsed };
     });
+
+    const incomingIds = new Set(claims.map(({ id }) => id));
+    const incomingLineages = new Set(claims.map(({ id }) => claimLineage(id)));
+    const retiredIds = history.filter(({ id, claim, active }) =>
+      active && !incomingIds.has(id) && (!claim.decision || incomingLineages.has(claimLineage(id))),
+    ).map(({ id }) => id);
 
     await tx.execute(sql`
     with keys as (select distinct jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb) as key),
@@ -230,7 +240,7 @@ export async function importRelease(db: Db, path: string) {
         else null end
     ), retired_claims as (
       update typography_knowledge set active = false where edition_key = ${release.key}
-      and id not in (select id from incoming_claims) and active
+      and id in (select jsonb_array_elements_text(${JSON.stringify(retiredIds)}::jsonb)) and active
     ), saved_claims as (
       insert into typography_knowledge (id, edition_key, claim, active)
       select incoming_claims.id, saved.key, incoming_claims.claim, true from incoming_claims cross join saved
@@ -433,14 +443,14 @@ export function listTypographyClaimHistory(db: Db, editionKey: string, limit: nu
 }
 
 const claimRevisionRequest = z.object({
-  editionKey: fontId, currentRevision: knowledgeClaimId, decision: claimDecision,
+  editionKey: fontId, currentRevision: knowledgeClaimId, decision: claimRevisionDecision,
 }).strict();
 
 export async function reviseTypographyClaim(db: Db, request: z.input<typeof claimRevisionRequest>) {
   const { editionKey, currentRevision, decision } = claimRevisionRequest.parse(request);
   const sourceId = decision.action === "restore" ? decision.restoredRevision : currentRevision;
-  const lineage = currentRevision.slice(0, currentRevision.lastIndexOf("/") + 1);
-  if (!lineage.startsWith(`${editionKey}/`) || sourceId.slice(0, sourceId.lastIndexOf("/") + 1) !== lineage) {
+  const lineage = claimLineage(currentRevision);
+  if (!lineage.startsWith(`${editionKey}/`) || claimLineage(sourceId) !== lineage) {
     throw new Error("Claim revisions must belong to one imported edition and claim lineage");
   }
 
@@ -486,9 +496,53 @@ export async function reviseTypographyClaim(db: Db, request: z.input<typeof clai
   });
 }
 
+const correctionAcceptance = z.object({
+  editionKey: fontId, claimId: knowledgeClaimId, currentRevision: knowledgeClaimId.optional(),
+  decision: claimAcceptanceDecision,
+  claim: sourceBackedKnowledgeClaim.omit({
+    claimVersion: true, status: true, supersedesId: true, decision: true, reviewerId: true, reviewedOn: true, reviewMechanism: true,
+  }),
+}).strict();
+
+export async function acceptTypographyCorrection(db: Db, input: z.input<typeof correctionAcceptance>) {
+  const { editionKey, claimId, currentRevision, decision, claim: reviewedEvidence } = correctionAcceptance.parse(input);
+  return db.transaction(async (tx) => {
+    await lockTypographyEdition(tx, editionKey);
+    const [correction] = await tx.select({ report: typographyFeedback.report }).from(typographyFeedback)
+      .innerJoin(typographyEditions, eq(typographyEditions.key, editionKey))
+      .where(and(eq(typographyFeedback.id, decision.reportId), eq(typographyEditions.active, true)));
+    if (correction?.report.kind !== "factual-correction" || correction.report.release !== editionKey ||
+        correction.report.role !== reviewedEvidence.role || correction.report.evidence !== reviewedEvidence.source) {
+      throw new Error("A correction must supply the reviewed source for this edition and role");
+    }
+    const history = await tx.select().from(typographyKnowledge).where(eq(typographyKnowledge.editionKey, editionKey));
+    if (history.some(({ claim }) => claim.decision?.action === "accept" && claim.decision.reportId === decision.reportId)) {
+      throw new Error("This correction already has an acceptance decision");
+    }
+    const lineage = `${editionKey}/${claimId}/`;
+    const revisions = history.filter(({ id }) => claimLineage(id) === lineage);
+    const current = revisions.find(({ active }) => active);
+    if (current?.id !== currentRevision || revisions.some(({ claim }) => claim.role !== reviewedEvidence.role)) {
+      throw new Error("The current claim revision or role does not match");
+    }
+    const previous = current ?? [...revisions].sort((first, second) => second.claim.claimVersion - first.claim.claimVersion)[0];
+    const claim = importedKnowledgeClaim.parse({
+      ...reviewedEvidence,
+      status: "reviewed", reviewMechanism: "adjudicated-submission",
+      reviewedOn: decision.reviewedOn,
+      claimVersion: Math.max(0, ...revisions.map(({ claim }) => claim.claimVersion)) + 1,
+      supersedesId: previous?.id, decision,
+    });
+    const id = `${lineage}${digest(JSON.stringify(claim))}`;
+    if (current) await tx.update(typographyKnowledge).set({ active: false }).where(eq(typographyKnowledge.id, current.id));
+    await tx.insert(typographyKnowledge).values({ id, editionKey, claim });
+    return id;
+  });
+}
+
 async function main() {
   const [workspace, action, source, extra, budget] = process.argv.slice(2);
-  if (!workspace || !action || !source) throw new Error("Use: typography.ts local:<database-dir>|neon import|publish|process|inspect|corrections|claim-history|revise-claim|lookup-musicbrainz|musicbrainz-evidence <source> [extra] [job-limit]");
+  if (!workspace || !action || !source) throw new Error("Use: typography.ts local:<database-dir>|neon import|publish|process|inspect|corrections|claim-history|revise-claim|accept-correction|lookup-musicbrainz|musicbrainz-evidence <source> [extra] [job-limit]");
   if (action === "process" && !process.env.TYPOGRAPHY_TESSDATA_DIR) {
     throw new Error("Set TYPOGRAPHY_TESSDATA_DIR to the installed pinned OCR packs before processing");
   }
@@ -510,6 +564,10 @@ async function main() {
     if (local) await migrate(pgliteDrizzle(local), { migrationsFolder: "drizzle" });
     if (action === "publish") await publishCatalog(db, resolve(source));
     else if (action === "import") await importRelease(db, resolve(source));
+    else if (action === "accept-correction") {
+      const input = JSON.parse((await readLocal(dirname(resolve(source)), source.split("/").at(-1) ?? "", 16 * 1024)).toString());
+      log({ revision: await acceptTypographyCorrection(db, correctionAcceptance.parse(input)) });
+    }
     else if (action === "revise-claim") {
       const input = JSON.parse((await readLocal(dirname(resolve(source)), source.split("/").at(-1) ?? "", 16 * 1024)).toString());
       log({ revision: await reviseTypographyClaim(db, claimRevisionRequest.parse(input)) });

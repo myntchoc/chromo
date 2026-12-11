@@ -19,12 +19,12 @@ model or add another database or job queue.
 | --- | --- | --- |
 | 7A Providers | Code-defined source registry, reviewed access policies, typed discovery outcomes, bounded calls, retry backoff and an injected rate-limit gate. Mock tests cover success, failures, timeout, review bypass, conflict and disabled access. | Deployment configuration and live verification. The operator MusicBrainz adapter is opt-in. Automated adapters remain disabled. |
 | 7B Identity | Operator imports link Spotify, Apple, YouTube, artwork hashes, and canonical MusicBrainz/Discogs release identifiers, validated UPC/EANs and local-audio hashes to a distinct edition key. Hash-bound local metadata accepts track title, ISRC, disc/track numbers and duration. The profile API can require several references to agree on the active edition. | Extend automated matching beyond the operator barcode lookup. Verify stored candidates against live provider responses and independent edition evidence. MusicBrainz release-group IDs are metadata only and cannot resolve an edition by themselves. |
-| 7C Acquisition | Reviewed imports require source type, retrieval date, evidence summary, lettering treatment, access and retention status, and a review mechanism/date. Provider results require equivalent provenance and stay proposed. | A separately moderated community submission path and a legitimately sourced evaluation cohort. |
+| 7C Acquisition | Reviewed imports require source type, retrieval date, evidence summary, lettering treatment, access and retention status, and a review mechanism/date. Provider results require equivalent provenance and stay proposed. | A legitimately sourced evaluation cohort. Community evidence uses the factual correction queue and operator acceptance. |
 | 7D Evidence | Imports preserve immutable claim rows, increment revisions and link superseded claims. Official or documented identity stays verified even when the cover treatment is modified; rendering authorization remains separate. | Independent-source checks, family alias normalization, richer conflict resolution, role/edition scope enforcement, and withdrawal invalidation tests. |
 | 7E Substitutes | Edition manifests can record a reviewed substitute for the album title or artist name. The resolver requires a matching verified attribution, licensed catalog delivery, and glyph coverage. The inspector shows the original family and stored reason. Licensed variants of the same catalog family take precedence over reviewed cross-family substitutes. | Measure human fidelity on independent covers. |
 | 7F Resolution | Profile reads reuse completed recognition per role. A reviewed album-title attribution skips new title work without blocking an unresolved artist-name role. New jobs cover the exact set of missing roles; legacy jobs cover both. Personal overrides stay separate. Chromium and WebKit verify a late catalog lyric font applies on the next cue without interrupting local audio. | Verify other upgrade paths and the warm-cache discovery guarantee. |
 | 7G Persistence | Editions, references, versioned knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. Withdrawing an artwork analysis grant restricts queued and completed jobs and clears derived recognition results, including when a profile read finds the artwork hash and grant removed. Profile reads requeue a stale role scope when a reviewed claim is withdrawn. | Configure shared provider limits for approved adapters, audit source policies, and expand invalidation for knowledge and substitute changes. |
-| 7H Corrections | The inspector accepts factual corrections with HTTPS evidence links and visual feedback. Operators can list factual corrections and claim history, withdraw a reviewed claim, or restore a historical review as a new revision. Decisions can reference a matching correction. | Add a moderation workflow for accepting new source evidence and expand the original-versus-rendered explanation to other roles. |
+| 7H Corrections | The inspector accepts factual corrections with HTTPS evidence links and visual feedback. Operators can list factual corrections and claim history, withdraw a reviewed claim, or restore a historical review as a new revision. Decisions can reference a matching correction. | Add a reviewed rejection queue and expand the original-versus-rendered explanation to other roles. |
 | 7I Evaluation | A 45-cover, five-manifest licensed OCR set and masked player comparisons are available. | Independent typeface labels and held-out knowledge cases, cohort metrics, all ten end-to-end scenarios, hosted rehearsal and an honest production-readiness report. |
 
 ## Reproduced branch baseline
@@ -384,3 +384,27 @@ The isolated database test confirms that an ambiguous result survives
 across lookup calls, that expiry and edition changes prevent reuse, and
 that a candidate ID cannot resolve a profile. Hosted provider and migration
 verification remain open.
+
+## Accept community evidence
+
+A factual correction with an HTTPS source enters the existing review queue.
+Operators can list corrections for an edition and accept independently
+reviewed evidence with the CLI.
+
+```sh
+npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db corrections field-notes.first
+npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db accept-correction /path/to/review.json
+```
+
+The review file contains the `editionKey`, a `claimId` for the lineage,
+a `claim` with reviewed source metadata, and a `decision` with
+`action: "accept"`, `reportId`, `reviewerId`, `reviewedOn`, and
+`reason`. When replacing an active revision, include its ID in
+`currentRevision`. The report must match the edition, role, and source
+URL. The CLI appends a reviewed claim and stores the decision in operator
+history. A report can be accepted once.
+
+An edition reimport preserves moderation revisions for claim lineages it
+does not include. Operators can withdraw or restore the accepted evidence
+using the existing revision commands. The integration test verifies the
+submission, review, publication, private audit details, and reimport.

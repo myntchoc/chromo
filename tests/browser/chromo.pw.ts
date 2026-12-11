@@ -158,6 +158,10 @@ test("imported TTML preserves word and line timing with implicit paragraph start
 });
 
 test("active words stay distinct with reduced motion and high contrast", async ({ page }) => {
+  const seekToActiveWord = async () => {
+    await expect(page.getByRole("slider", { name: "Playback position" })).toBeEnabled();
+    await page.locator("audio").evaluate((audio: HTMLAudioElement) => { audio.currentTime = 4.2; });
+  };
   await page.goto("/settings");
   const reduceMotion = page.getByRole("checkbox", { name: /Reduce motion/ });
   await reduceMotion.check();
@@ -167,8 +171,7 @@ test("active words stay distinct with reduced motion and high contrast", async (
 
   await page.goto("/");
   await page.getByRole("link", { name: "Try demo" }).click();
-  const audio = page.locator("audio");
-  await audio.evaluate((media) => { if (media instanceof HTMLAudioElement) media.currentTime = 4.2; });
+  await seekToActiveWord();
   const activeWord = page.locator('.lyric-active [data-active="true"]');
   await expect(activeWord).toHaveText("on");
   await expect(page.locator(".lyric-stage")).toHaveAttribute("data-reduce-motion", "true");
@@ -183,7 +186,7 @@ test("active words stay distinct with reduced motion and high contrast", async (
 
   await page.goto("/");
   await page.getByRole("link", { name: "Try demo" }).click();
-  await page.locator("audio").evaluate((media) => { if (media instanceof HTMLAudioElement) media.currentTime = 4.2; });
+  await seekToActiveWord();
   await expect(activeWord).toHaveText("on");
   await expect(page.locator(".demo-player")).toHaveAttribute("data-high-contrast", "true");
   await expect(activeWord).toHaveCSS("text-decoration-line", "underline");

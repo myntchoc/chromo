@@ -614,6 +614,18 @@ it("clears cached OCR results when artwork analysis permission is withdrawn", as
     const [job] = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
     expect(profile?.roles["artist-name"]?.method).toBe("neutral-fallback");
     expect(job).toMatchObject({ status: "restricted", result: null, lease: null });
+
+    await db.update(typographyJobs).set({ status: "completed", result: {
+      model: typographyModelVersion, catalogVersion: catalog, artworkHash, regions: [],
+    } }).where(eq(typographyJobs.editionKey, key));
+    await db.update(typographyEditions).set({
+      release: { ...scopedRelease, artworkHash: null }, artworkGrant: null,
+    }).where(eq(typographyEditions.key, key));
+
+    const profileWithoutArtwork = await repo.profile({ provider: "spotify", id: "role-scope-withdrawn-artwork" });
+    expect(profileWithoutArtwork?.recognition).toBeNull();
+    const [jobWithoutArtwork] = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
+    expect(jobWithoutArtwork).toMatchObject({ status: "restricted", result: null, lease: null });
   } finally {
     await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
   }

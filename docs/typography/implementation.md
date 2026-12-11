@@ -16,7 +16,7 @@ identifier work are tracked in the
 | Typeface accuracy | The licensed covers lack independent typeface labels. The real-cover recall, match precision and rejection targets remain unevaluated. Controlled results and their caveats are in the [recognition study](#recognition-study). |
 | Review and rendering | The review has 48 cases and 101 local PNGs, including 48 selected player title specimens. Desktop and mobile Chromium and WebKit passed image loading, filter and keyboard checks. The 12 masked licensed player captures cover three albums and had zero measured horizontal clipping. |
 | Human fidelity | No human compatibility or overall visual rubric score has been recorded. See the [rubric](#visual-quality-rubric). |
-| Operations | Catalog, claims, profiles and jobs were verified on an isolated local database. Hosted migrations, latency and worker operations remain unverified. |
+| Operations | Catalog, claims, profiles and jobs were verified on an isolated local database. A database regression test confirms that removing an edition’s artwork hash and grant clears the previous OCR job result on profile read. Hosted migrations, latency and worker operations remain unverified. |
 
 ## Repository inventory
 

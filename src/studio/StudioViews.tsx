@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { defaultPreferences, type Preferences } from "../../shared/contracts";
 import { maxLivePlaylistEntries, maxPlaylistExportBytes, type PlaylistCapabilities, type PlaylistContinuation, type PlaylistImportResult, type PlaylistLink, parsePlaylistExport, parsePlaylistLink, playlistCapabilities, playlistEntryUrl, playlistImportResult, playlistLimitHeader, playlistOriginUrl, playlistStatusHeader, type SpotifyGrant } from "../../shared/playlists";
 import { lyricLookupRequest } from "../../shared/lyric-lookup";
+import { playlistTypographyReference } from "../../shared/playlist-typography";
 import { YouTubePlayer, type YouTubePlayback } from "./YouTubePlayer";
 import { readSessionToken } from "../session-token";
 import { Cover, localAsset, MascotStatus } from "../visualizer/Artwork";
@@ -909,6 +910,7 @@ export function PlaylistLibrary({
                       durationMs: item.durationMs,
                     }) : undefined;
                   setYoutubePlayback({ id: item.id, title: item.title, sourceUrl,
+                    typographyReference: playlistTypographyReference(item),
                     recording: recording?.success ? recording.data : undefined });
                   youtubePlayer.current?.showModal();
                 }}>Open YouTube player</button>}

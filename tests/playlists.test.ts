@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { importApplePlaylist } from "../server/apple-playlists";
 import { importSpotifyPlaylist, spotifyAuthorization, spotifyRedirect } from "../server/spotify-playlists";
 import { importYoutubePlaylist } from "../server/youtube-playlists";
+import { playlistTypographyReference } from "../shared/playlist-typography";
 import { consumeSpotifyImport, prepareSpotifyImport, rememberSpotifyImport, spotifyRefreshSnapshot, trustedSpotifyAuthorization } from "../src/studio/spotify-authorization";
 import { applePlaylistAlbumReference, playlistImportResult, type PlaylistImportResult, parsePlaylistExport, parsePlaylistLink, playlistEntryUrl, playlistOriginUrl } from "../shared/playlists";
 import { readSessionToken } from "../src/session-token";
@@ -18,6 +19,27 @@ it("recovers the exact Apple album from a legacy track link without accepting a 
   expect(applePlaylistAlbumReference(track, "1750468119")).toBeUndefined();
   expect(applePlaylistAlbumReference(`${track}&i=1739079976`, "1739079976")).toBeUndefined();
   expect(applePlaylistAlbumReference("https://music.apple.com/us/song/360/1739079976", "1739079976")).toBeUndefined();
+});
+
+it("prefers the original source album and rejects contradictory edition references", () => {
+  const apple = {
+    source: "apple", id: "1739079976", title: "360", availability: "listed",
+    appleMusicUrl: "https://music.apple.com/us/album/brat/1739079974?i=1739079976",
+  } as const;
+  const album = { provider: "apple", id: "1739079974", storefront: "us" } as const;
+  expect(playlistTypographyReference(apple)).toEqual({ provider: "apple", id: album.id });
+  expect(playlistTypographyReference({ ...apple, albumReference: album })).toEqual({ provider: "apple", id: album.id });
+  expect(playlistTypographyReference({ ...apple, albumReference: { ...album, id: "1739079975" } })).toBeUndefined();
+  expect(playlistTypographyReference({ ...apple, albumReference: { ...album, storefront: "jp" } })).toBeUndefined();
+
+  const spotify = { provider: "spotify", id: "2lIZef4lzdvZkiiCzvPKj7" } as const;
+  expect(playlistTypographyReference({ ...apple, albumReference: spotify })).toBeUndefined();
+  expect(playlistTypographyReference({
+    source: "spotify", id: "a".repeat(22), title: "360", availability: "listed", albumReference: spotify,
+  })).toEqual(spotify);
+  const video = { source: "youtube", id: "M7lc1UVf-VE", title: "Sample", availability: "listed" } as const;
+  expect(playlistTypographyReference(video)).toEqual({ provider: "youtube", id: video.id });
+  expect(playlistTypographyReference({ ...video, availability: "unavailable" })).toBeUndefined();
 });
 
 describe("playlist URLs and exports", () => {

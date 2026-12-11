@@ -56,9 +56,14 @@ export const applePlaylistArtwork = z.object({
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
 });
+const appleAlbumReference = z.strictObject({
+  provider: z.literal("apple"),
+  id: z.string().regex(/^\d{1,30}$/),
+  storefront: z.string().regex(/^[a-z]{2}$/),
+});
 export const playlistAlbumReference = z.discriminatedUnion("provider", [
   z.strictObject({ provider: z.literal("spotify"), id: z.string().regex(/^[A-Za-z0-9]{22}$/) }),
-  z.strictObject({ provider: z.literal("apple"), id: z.string().regex(/^\d{1,30}$/), storefront: z.string().regex(/^[a-z]{2}$/) }),
+  appleAlbumReference,
 ]);
 
 const playlistEntries = z.array(z.strictObject({
@@ -121,7 +126,7 @@ export function applePlaylistAlbumReference(trackUrl: string | undefined, trackI
   const link = trackUrl ? URL.parse(trackUrl) : null;
   const album = link && /^\/([a-z]{2})\/album\/(?:[^/]+\/)?(\d+)\/?$/.exec(link.pathname);
   if (!album?.[1] || !appleMusicTrackUrl(trackUrl, trackId, storefront ?? album[1])) return;
-  return playlistAlbumReference.safeParse({ provider: "apple", id: album[2], storefront: album[1] }).data;
+  return appleAlbumReference.safeParse({ provider: "apple", id: album[2], storefront: album[1] }).data;
 }
 
 export function playlistEntryUrl(entry: PlaylistEntry, origin: ExportedPlaylist["origin"]): string | undefined {

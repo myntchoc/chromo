@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Preferences } from "../../shared/contracts";
 import { lrclibLookupResponse, type LyricLookupRequest } from "../../shared/lyric-lookup";
 import { type Lyrics, lyricsTier, lyricsWithDisplayEnds } from "../../shared/lyric-timeline";
+import type { ReleaseReference } from "../../shared/typography";
 import { readSessionToken } from "../session-token";
 import { LyricStage } from "../visualizer/LyricStage";
 import { LyricTranscript } from "../visualizer/LyricTranscript";
@@ -58,7 +59,13 @@ function loadPlayerApi() {
   return apiRequest;
 }
 
-export type YouTubePlayback = { id: string; title: string; sourceUrl: string; recording?: LyricLookupRequest };
+export type YouTubePlayback = {
+  id: string;
+  title: string;
+  sourceUrl: string;
+  typographyReference: ReleaseReference | undefined;
+  recording?: LyricLookupRequest;
+};
 type TimedLyrics = Extract<Lyrics, { kind: "timed" }>;
 const noLyrics: Lyrics = { kind: "none" };
 
@@ -81,8 +88,8 @@ function systemAccessibility() {
 export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsReady }: {
   playback: YouTubePlayback; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
 }) {
-  const { id, title, recording, sourceUrl } = playback;
-  const profile = useTypographyProfile({ provider: "youtube", id });
+  const { id, title, recording, sourceUrl, typographyReference } = playback;
+  const profile = useTypographyProfile(typographyReference);
   const preference = useTypographyPreference(profile?.edition.key, "album-title", getToken);
   const font = useSelectedFont(preference.value?.fontId);
   const album = recording?.album ?? profile?.edition.title ?? "";

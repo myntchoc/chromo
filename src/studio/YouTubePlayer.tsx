@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Preferences } from "../../shared/contracts";
 import { lrclibLookupResponse, type LyricLookupRequest } from "../../shared/lyric-lookup";
 import { type Lyrics, lyricsTier, lyricsWithDisplayEnds } from "../../shared/lyric-timeline";
@@ -8,6 +8,10 @@ import { LyricTranscript } from "../visualizer/LyricTranscript";
 import { needsReadingFont } from "../visualizer/lyric-layout";
 import { useLyricAccess } from "../visualizer/remote-lyrics";
 import { tierLabels } from "../visualizer/SourcePanel";
+import { TypographyInspector } from "../visualizer/TypographyInspector";
+import { TypographyTitle } from "../visualizer/TypographyTitle";
+import { typographyPresentation, useLyricRoleFonts, useReadingFonts, useSelectedFont, useTypographyFont, useTypographyPreference, useTypographyProfile } from "../visualizer/typography";
+import { atLyricBoundary } from "../visualizer/sources";
 import { maxTimingOffsetMs } from "../visualizer/source-options";
 
 type YouTubeClock = { getCurrentTime(): number; getPlayerState(): number; destroy(): void };
@@ -78,6 +82,16 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
   playback: YouTubePlayback; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
 }) {
   const { id, title, recording, sourceUrl } = playback;
+  const profile = useTypographyProfile({ provider: "youtube", id });
+  const preference = useTypographyPreference(profile?.edition.key, "album-title", getToken);
+  const font = useSelectedFont(preference.value?.fontId);
+  const album = recording?.album ?? profile?.edition.title ?? "";
+  const selected = useMemo(() => typographyPresentation(profile, "album-title", undefined, preference.value, font),
+    [font, preference.value, profile]);
+  const { family } = useTypographyFont(selected.font, album);
+  const [showTypography, setShowTypography] = useState(false);
+  const track = useMemo(() => typographyPresentation(profile, "track-title", undefined, null, undefined), [profile]);
+  const trackFamily = useTypographyFont(track.font, title).family;
   const [offsetOverride, setOffsetOverride] = useState<number>();
   const offsetMs = offsetOverride ?? preferences.manualLyricOffsetMs;
   const [system, setSystem] = useState(systemAccessibility);
@@ -96,6 +110,17 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
   const durationMs = recording?.durationMs;
   const timedStage = useMemo(() => lyrics && durationMs !== undefined ? lyricsWithDisplayEnds(lyrics, durationMs) : lyrics,
     [lyrics, durationMs]);
+  const readingStyle = useReadingFonts(lyrics ?? noLyrics, title);
+  const roleFonts = useLyricRoleFonts(lyrics ?? noLyrics, profile, preferences.preferReadingFont);
+  const visual = useMemo(() => ({ selected, family, track, trackFamily, roleFonts }), [selected, family, track, trackFamily, roleFonts]);
+  const [shown, setShown] = useState(visual);
+  const previousClock = useRef(position);
+  useLayoutEffect(() => {
+    const previous = previousClock.current;
+    previousClock.current = position;
+    if (!timedStage || previous === undefined || position === undefined ||
+        atLyricBoundary(timedStage, previous + offsetMs, position + offsetMs)) setShown(visual);
+  }, [offsetMs, position, timedStage, visual]);
   const readingFont = useMemo(() => preferences.preferReadingFont || needsReadingFont(lyrics ?? noLyrics, title),
     [lyrics, preferences.preferReadingFont, title]);
 
@@ -276,18 +301,23 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
   }
 
   const synced = timedStage && position !== undefined;
-  return <div className="studio-youtube-layout">
+  return <div className="studio-youtube-layout" style={{ ...readingStyle, ...shown.roleFonts }}>
     <div className="studio-youtube-video" ref={host} />
     <div className="studio-youtube-details">
       {(canLookUp || lyrics) && <section className="studio-youtube-lyrics" aria-label={synced ? "Synced lyrics" : "Lyrics"}
         data-theme="blue-hour" data-high-contrast={preferences.highContrast || system.highContrast || undefined}>
         <div className="demo-lyric-column">
           <header className="demo-stage-heading">
-            <span dir="auto">{recording?.album}</span>
+            <span dir="auto">{profile && album ?
+              <TypographyTitle text={album} direction={shown.selected.direction} face={shown.selected.font} family={shown.family}
+                accessible={preferences.highContrast || system.highContrast}
+                axes={shown.selected.axes} lettering={shown.selected.lettering} /> : album}</span>
             <span className="demo-badge">{synced ? tierLabels[lyricsTier(timedStage)] : "Lyrics"}</span>
           </header>
           <LyricStage lyrics={synced ? timedStage : noLyrics} positionMs={(position ?? 0) + offsetMs}
             title={title} recordingId={id} fullscreen={false}
+            titlePresentation={profile ? <TypographyTitle text={title} direction={shown.track.direction}
+              face={shown.track.font} family={shown.trackFamily} axes={shown.track.axes} /> : undefined}
             reducedMotion={preferences.reducedMotion || system.reducedMotion} readingFont={readingFont}
             empty={{ artist: recording?.artist }} />
           <footer>
@@ -313,6 +343,10 @@ export function YouTubePlayer({ playback, getToken, preferences, sourceSettingsR
         </div>
         <LyricTranscript lyrics={lyrics} readingFont={preferences.preferReadingFont} />
       </>}
+      {profile && album && <section aria-label="Album typography">
+        <button type="button" aria-expanded={showTypography} onClick={() => setShowTypography((visible) => !visible)}>Album typography</button>
+        {showTypography && <TypographyInspector text={album} profile={profile} preference={preference} getToken={getToken} />}
+      </section>}
       <div className="studio-actions">
         <a href={sourceUrl} target="_blank" rel="noreferrer">Open on YouTube (new tab)</a>
         <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube terms</a>

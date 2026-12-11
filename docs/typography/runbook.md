@@ -1,0 +1,307 @@
+# Operate the album typography catalog
+
+The web application runs on Cloudflare Pages. Typography metadata, release aliases,
+published assets and account preferences use the same isolated Neon PostgreSQL
+environment as Chromo. Use a dedicated operator database role for publishing and
+processing. The Pages role should only read catalog, assets, editions, claims and jobs,
+and write profile snapshots, approved edition job requests, and authenticated preference and feedback records.
+
+## Local setup
+
+Install the repository's Node 24 runtime, Python 3.11 or newer and Tesseract 5.
+Use a Python wheel with RAQM support for non-Latin specimens and confirm it with `python -c 'from PIL import features; print(features.check_feature("raqm"))'`.
+
+```sh
+npm ci
+python3 -m venv /tmp/chromo-typography-python
+/tmp/chromo-typography-python/bin/pip install -r typography/requirements.txt
+/tmp/chromo-typography-python/bin/python typography/ocr_models.py /tmp/chromo-tessdata
+/tmp/chromo-typography-python/bin/python typography/bootstrap.py /tmp/chromo-font-sources
+/tmp/chromo-typography-python/bin/python typography/catalog.py /tmp/chromo-font-sources/manifest.json /tmp/chromo-catalog
+npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db publish /tmp/chromo-catalog
+```
+
+`local:` uses a disposable PGlite directory and applies the checked-in migration.
+The `neon` target needs `TYPOGRAPHY_DATABASE_URL` and `TYPOGRAPHY_NEON_DATABASE_HOST`
+with Chromo's existing Neon connection restrictions. Apply the application
+migration with the existing development or preview migration runner before
+publishing. Only run these commands against the selected isolated environment.
+
+## Rights and ingestion
+
+Provider modes, the current source-by-source access boundary, and the missing
+shared rate-limit dependency are documented in the
+[knowledge provider registry](knowledge-provider-registry.md). No external
+metadata provider is enabled for automatic discovery.
+
+- The pinned starter file has source and notice hashes for 21 OFL faces. The
+  bootstrap fetches only from the pinned Google Fonts revision. Additional
+  independent, commercial and user-authorized files use the same manifest
+  format, supplied from a reviewed local directory. The worker fetches no URLs.
+- Set the `analyze`, `web` and `convert` grants independently. A metadata-only
+  typeface has no font file and grants set to false. To register it, supply
+  `family` and `variant` instead. Operator review must confirm the license
+  text and permission to deliver a converted file, including any reserved
+  family names. The converter changes the container and retains shaping tables.
+- The bootstrap opts two OFL Chinese reading faces into compact character sets.
+  The character inventories come from the main exemplars of [CLDR 48.1](https://github.com/unicode-org/cldr/tree/225136a3bd3eff573f3d64c8fa25d6f9afa974ad/common/main) (`zh` and `zh_Hant`).
+  Keep the [Unicode data license](../../typography/cldr-license.txt) with the
+  inventories. Subsets preserve font copyright and license metadata and use
+  distinct families. The publisher requires an active licensed parent face,
+  verifies the subset asset hash, and checks that the reported coverage belongs
+  to the parent. Full renditions remain available for other glyphs and if the
+  optimized download fails. No text is sent to the server to generate a subset.
+- Public assets have content-addressed keys. The active catalog controls
+  delivery of the WOFF2 and its notice. Unpublished inputs and inference specimens
+  remain in the private worker directory. Publish a replacement manifest to
+  retire an entry. Existing browser and edge responses can live for five minutes.
+- Supply editions by canonical key. Only put multiple provider references in one
+  edition after confirming their equivalence. A YouTube reference is an explicitly
+  mapped video ID. Spotify and Apple use the imported track identifier until the
+  corresponding release identifier is available. Artwork aliases are exact bytes,
+  so re-encoded covers need an explicit reviewed mapping. A conflict aborts import.
+- Supply cover bytes from an owned or individually licensed source. A grant records
+  the file under the private artwork root, its SHA-256, evidence string, explicit `analyze` and `retainDerived` grants, and installed
+  Tesseract languages such as `jpn+eng`. The pinned pack set is `eng`, `rus`,
+  `ell`, `ara`, `heb`, `hin`, `tha`, `jpn`, `kor`, `chi_sim` and `chi_tra`.
+  Choose up to four distinct packs in reading priority order. The default is
+  `eng`. The import rejects unlisted packs and duplicate names. The worker checks rights before opening
+  the image. Enable `publishEvidence` only if the grant permits public OCR and region evidence. Spotify, Apple Music and YouTube provider artwork stays out of analysis
+  by default. The local inspector can read approved artwork on-device and only
+  sends its hash to the catalog when the listener requests that lookup.
+- Reviewed claim imports require a source type, retrieval date, evidence
+  summary, lettering treatment, source permission, retention policy and review
+  mechanism/date. An `id` names one claim lineage within its release manifest.
+  Reimporting the same evidence is idempotent; changing it creates a new
+  immutable version linked to the prior database claim and retires the old
+  active row. Use separate IDs for independent sources, and include every claim
+  that should remain active in the current manifest. `reviewed`, `proposed`
+  and `withdrawn` remain separate claim statuses. Incoming user feedback does
+  not update shared knowledge.
+- Custom lettering requires an approved source hash, a normalized rendition hash,
+  the matching role and text, license and proportional-scaling permission. The
+  CLI accepts transparent PNG or WebP and a restricted path-only SVG subset.
+  Use `python typography/lettering.py <file> <source-sha256> <normalized-output>`
+  to inspect the normalized file and record its hash.
+
+## Release import and job processing
+
+A minimal fixture manifest is shown below. The artwork hash must equal the hash
+of the supplied file. A metadata-only edition can omit the artwork grant.
+References may identify a Spotify, Apple Music or YouTube item, authorized
+artwork, a MusicBrainz release, a Discogs release, a checksum-valid UPC/EAN,
+or local audio by SHA-256. An optional MusicBrainz release-group ID is stored
+on the edition as disambiguation metadata. It does not independently resolve a
+profile. Each reference alias remains explicitly attached to the edition in
+its reviewed manifest.
+Local audio records may also include the matching track title, ISRC,
+disc/track numbers and duration. The CLI verifies that the metadata hash
+matches an audio reference. It stores metadata only and does not store audio
+bytes.
+
+```json
+{
+  "release": {
+    "key": "signal-room.original",
+    "title": "Signal Room",
+    "artist": "Fixture Artist",
+    "edition": "Original",
+    "artworkHash": null,
+    "references": [{"provider": "youtube", "id": "fixture_video"}],
+    "evidence": "Operator-reviewed release and video mapping."
+  }
+}
+```
+
+```sh
+npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db import /path/to/approved/edition.json
+TYPOGRAPHY_TESSDATA_DIR=/tmp/chromo-tessdata \
+TYPOGRAPHY_PYTHON=/tmp/chromo-typography-python/bin/python \
+  npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db process /tmp/chromo-catalog /path/to/approved 10
+npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db inspect youtube fixture_video
+```
+
+An album profile request can queue an existing edition with a valid artwork and derived-data grant for OCR-supported roles that lack a reviewed, unambiguous attribution. A reviewed claim skips work for its own role, while completed recognition is reused per role. Pending work that includes a newly resolved role is marked stale and replaced with a job for the still-uncovered roles. The same rule applies when the scheduled worker enqueues reviewed editions.
+Every job still makes one base OCR pass over the authorized cover so it can locate its requested text. Artist-only work skips title-specific recovery and matching. If both title and artist remain unresolved, they share one job and one scan.
+For a metadata-only example, import
+[`charli-xcx-brat-2024.json`](../../typography/knowledge/charli-xcx-brat-2024.json)
+and inspect `apple 1739079976`. This edition documents the Arial family and
+intentionally rasterized artwork treatment. The profile exposes the attribution
+under Typeface evidence. The entry supplies neither an artwork analysis grant
+nor a deliverable font.
+
+Each worker run also enqueues currently reviewed editions and handles a
+bounded number of jobs. No user request enqueues an external URL or paid work.
+For a hosted deployment, run the worker periodically with a read-only artwork
+mount, a writable directory for the catalog descriptors, an isolated restricted
+network policy, and the chosen Neon credentials. The included Dockerfile is
+for the worker. Build with `docker build -f typography/Dockerfile .`. The
+build installs the [pinned Tesseract pack set](../../typography/ocr-models.json)
+and verifies each download against the lock file. The worker checks the requested
+packs at job time and fails the job if it cannot load one. Run
+`process` with the same arguments as the CLI, a read-only artwork volume,
+resource limits and an isolated development database first. The Docker daemon
+was unavailable during local verification, so the native commands are the
+verified path.
+
+`process` requires `TYPOGRAPHY_TESSDATA_DIR` so local and hosted jobs use the
+same pinned data. Standalone recognition with system packs emits a separate
+model name for development comparisons.
+
+The job key scopes artwork, release text, catalog and model versions. Jobs have
+90-second leases, at most three attempts and exponential retry backoff.
+Log fields include job ID, duration, rejection count and outcome. The API
+does not publish worker input filenames, raw image bytes, credentials or
+unreviewed feedback. Add an alert for rising failed jobs and use bounded
+scheduled runs for predictable cost. Cloudflare request rate policies still
+need to be configured for a public rollout.
+
+## Troubleshooting and rollback
+
+- A provisional profile may indicate waiting analysis, missing permission,
+  an unavailable asset, insufficient evidence or a coverage fallback. Inspect
+  the persistent worker status and catalog version. Re-run the same processing
+  command after resolving a retryable failure.
+- A new catalog/model or changed artwork, language pack selection or edition
+  metadata yields a new job key. Keep the last approved catalog and release
+  manifests for rollback. Restore the appropriate manifest, publish and process
+  it against the same edition references. Cached historical profile rows remain
+  available for audit. The selected runtime profile resolves only against the
+  current inputs and delivery grants.
+- Roll back application code before considering schema rollback. The new
+  schema is additive. Keep the historical rows if they are needed for audit.
+  Revoking an artwork grant suppresses current recognition. For a takedown,
+  also purge historical derived data, worker source copies and CDN caches as
+  the license or rights request requires.
+- Record the installed binary and language pack versions alongside each
+  environment. When changing them, bump the worker model version in Python
+  and TypeScript before reprocessing if output compatibility can change.
+  Stop the old worker schedule before switching model versions. Resume with
+  the matching Pages and worker builds so two worker versions do not mark
+  each other's queued jobs stale.
+
+## Independent artwork benchmark
+
+The [corpus manifest](../../typography/corpus-independent.json) records the
+original cover source, exact bytes, creator credit, and a fixed Commons license
+revision for each case. Keep artwork in a local evaluation directory. The worker
+process command continues to use explicit local grants.
+
+```sh
+TYPOGRAPHY_TESSDATA_DIR=/tmp/chromo-tessdata \
+  /tmp/chromo-typography-python/bin/python typography/evaluate_corpus.py \
+  typography/corpus-independent.json /tmp/chromo-corpus-artwork \
+  /tmp/chromo-catalog /tmp/chromo-corpus-report.json --stage
+```
+
+`--stage` downloads only the reviewed originals, checks their size and SHA-256,
+and reproduces the recorded PNG preparation when needed. Use the pinned Pillow
+environment so the prepared bytes match the manifest. Omit `--stage` for existing
+local assets. When a source rate limits staging, retain the verified files and
+resume after it allows new requests.
+
+Record the displayed title and its boxes before running recognition. Put each
+artist or related set of editions in one split and keep held-out groups out of
+threshold selection. Count each exact image once. Check visually for resizes
+and near-duplicates, and group related pressings and alternate editions before
+admitting them. A pictured font contributes to retrieval or rejection
+metrics only with independently documented typography evidence. Retain author
+credit, the source and the applicable license when sharing artwork. The manifest
+identifies the single resized cover and its original.
+
+## Typography visual review
+
+Generate the controlled recognition report first. Then copy the three generated
+cover PNGs to the review directory so the player comparison uses the same bytes.
+Use the same runtime and pinned OCR packs as the independent benchmark.
+
+```sh
+python typography/evaluate.py /tmp/chromo-catalog /tmp/chromo-review/recognition
+cp /tmp/chromo-review/recognition/{archivo-1,bungee-2,no-lettering-2}.png /tmp/chromo-review/
+npm exec -- tsx scripts/typography-visual.ts \
+  "$baseline_url" "$candidate_url" /tmp/chromo-review /tmp/chromo-type-db
+python typography/review.py /tmp/chromo-review \
+  /tmp/chromo-review/recognition/recognition.json /tmp/chromo-corpus-report.json \
+  --specimen-catalog /tmp/chromo-catalog \
+  --specimen-catalog /tmp/chromo-review/recognition/worker
+node scripts/typography-review-browser.mjs /tmp/chromo-review/typography-review.html
+```
+
+Set `baseline_url` and `candidate_url` to running local builds. Use
+`--generated-comparisons path/to/player-comparisons.json` when saving a new
+capture run alongside an earlier one. The comparison
+expects the isolated database to contain the generated Signal Room fixture's
+processed Archivo profile. Append saved profile responses from the local
+typography API as optional JSON arguments. Use one snapshot per artwork hash.
+Add a separate benchmark with `--additional-corpus path/to/manifest.json
+path/to/report.json`. Repeat this option for each benchmark. The generator
+verifies each report against its manifest and checks for duplicate covers or
+split conflicts across the combined inputs.
+
+To include same-text candidate specimens, pass the corresponding catalog with
+`--specimen-catalog /tmp/chromo-catalog`. For the controlled benchmark, pass
+`--specimen-catalog /tmp/chromo-review/recognition/worker`. Repeat the option for
+each distinct catalog version. Keep the private source and delivery notice
+directories available while generating the review. The report shows PNGs for
+up to three candidates per title region when their catalog version, font
+source, notice, delivery permissions, glyph coverage and axis values can be
+verified.
+
+The browser check uses the repository's Playwright Chromium and WebKit
+binaries. It opens the report at desktop and mobile widths, decodes the images,
+tests each filter and tests keyboard disclosure.
+
+Open `/tmp/chromo-review/typography-review.html` in a browser. Keep the generated
+PNGs and their relative paths alongside the HTML. The report checks attribution
+and recorded artwork hashes against the checked-in manifest. It links
+to the cited artwork revisions without embedding corpus images or font files.
+The player previews cover three generated cases and any supplied licensed
+comparisons. Captured CSS describes the
+track title, and any supplied profile describes the album title. OCR confidence
+and candidate similarities describe the benchmark run. Use the
+[visual rubric](implementation.md#visual-quality-rubric) to record human ratings.
+
+### Capture licensed releases
+
+Use a reviewed corpus manifest and its verified local artwork files. First
+process the selected editions in the isolated database, and save their profile
+responses. Serve the previous and updated builds locally. Record the commit
+for each server and select the corpus case IDs to capture.
+
+```sh
+npm exec -- tsx scripts/typography-visual.ts \
+  "$baseline_url" "$candidate_url" /tmp/chromo-review/licensed-player /tmp/chromo-type-db \
+  --licensed /path/to/manifest.json /path/to/private-artwork \
+  "$previous_commit" "$updated_commit" case-id
+```
+
+Pass more case IDs to capture more releases. Use a separate subdirectory for
+each capture run and supply its `licensed-player-comparisons.json` with
+`--licensed-comparisons` when generating the unified review. Include the
+matching recognition manifest, report, and persisted profiles in that review.
+The player uses the exact approved artwork bytes with generated audio. The
+screenshots mask visible cover imagery and retain the typography, surrounding
+palette and layout. The unified report checks the artwork and screenshot hashes
+and the updated player’s returned profile ID before embedding the PNGs.
+The selected-font specimens crop track and album title text using bounds
+recorded by Chromium. For licensed artwork, the source is the hash-checked,
+masked screenshot.
+The crops retain the actual rendered materials and do not ship font files.
+Captures without recorded title bounds still show the full comparison.
+Licensed capture uses the pinned corpus validator and Pillow through
+`TYPOGRAPHY_PYTHON`. The capture requires loopback origins and records each
+server’s entry bundle hash alongside its supplied commit.
+
+The delivered comparison uses `sain-58644703` from
+`corpus-sain-expansion-1.json` and `sain-58646686` and `sain-58645887`
+from `corpus-sain-expansion-2.json`. Use each manifest in a separate capture
+run, or combine their unmodified case records into one version-1 manifest.
+
+## Reproduce the expanded cover benchmark
+
+Use the exact catalog, OCR pack locks, and manifest order listed in the
+[recognition benchmark](recognition-benchmark.md). Stage only the pinned
+licensed originals. The [source audit](source-qualification.md) records
+attribution and exclusions for the new manifests. The separate
+[scoring contract](scoring-contract.md) includes the local API command for
+replaying reviewed records and scoring the observed profiles.

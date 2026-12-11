@@ -1,7 +1,9 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { defaultPreferences, type Preferences } from "../../shared/contracts";
+import type { MusicBrainzLookupEvidence } from "../typography-musicbrainz";
 import type { SongOverrideValues } from "../../shared/song-overrides";
+import type { AlbumTypographyProfile, CorrectionRejection, KnowledgeClaim, LetteringAsset, Recognition, ReleaseEdition, TypographyFeedback, TypographyOverride, TypographyRecognitionRole, TypographyRole } from "../../shared/typography";
 
 export const profiles = pgTable("user_profiles", {
   clerkUserId: text("clerk_user_id").primaryKey(),
@@ -65,3 +67,112 @@ export const emailEvents = pgTable("email_events", {
 }, (table) => [
   check("email_status", sql`${table.status} in ('pending', 'accepted', 'delivered', 'bounced', 'failed')`),
 ]);
+
+export const typographyCatalog = pgTable("typography_catalog", {
+  key: text().primaryKey(),
+  entry: jsonb().$type<Record<string, unknown>>().notNull(),
+  catalogVersion: text("catalog_version").notNull(),
+  renderHash: text("render_hash"),
+  noticeHash: text("notice_hash"),
+  active: boolean().notNull().default(true),
+});
+
+export const typographyAssets = pgTable("typography_assets", {
+  hash: text().primaryKey(),
+  contentType: text("content_type").notNull(),
+  bytesBase64: text("bytes_base64").notNull(),
+}, (table) => [check("typography_asset_mime", sql`${table.contentType} in ('font/woff2', 'text/plain', 'image/png', 'image/svg+xml')`)]);
+
+export const typographyEditions = pgTable("typography_editions", {
+  key: text().primaryKey(),
+  release: jsonb().$type<ReleaseEdition>().notNull(),
+  artworkGrant: jsonb("artwork_grant").$type<Record<string, unknown>>(),
+  active: boolean().notNull().default(true),
+});
+
+export const typographyReferences = pgTable("typography_references", {
+  key: text().primaryKey(),
+  editionKey: text("edition_key").notNull().references(() => typographyEditions.key, { onDelete: "cascade" }),
+}, (table) => [index("typography_references_edition").on(table.editionKey)]);
+
+export const typographyJobs = pgTable("typography_jobs", {
+  id: text().primaryKey(),
+  editionKey: text("edition_key").notNull().references(() => typographyEditions.key, { onDelete: "cascade" }),
+  artworkHash: text("artwork_hash").notNull(),
+  roleScope: text("role_scope").array().$type<TypographyRecognitionRole[]>().notNull()
+    .default(sql`ARRAY['album-title', 'artist-name']::text[]`),
+  modelVersion: text("model_version").notNull(),
+  catalogVersion: text("catalog_version").notNull(),
+  status: text({ enum: ["pending", "processing", "completed", "failed", "retryable", "unsupported", "restricted", "stale"] }).notNull(),
+  attempts: integer().notNull().default(0),
+  lease: text(),
+  availableAt: timestamp("available_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  result: jsonb().$type<Recognition>(),
+}, (table) => [
+  index("typography_jobs_queue").on(table.status, table.availableAt),
+  index("typography_jobs_edition").on(table.editionKey, table.updatedAt),
+  check("typography_job_attempts", sql`${table.attempts} between 0 and 3`),
+  check("typography_job_role_scope", sql`cardinality(${table.roleScope}) between 1 and 2
+    and ${table.roleScope} <@ ARRAY['album-title', 'artist-name']::text[]`),
+  check("typography_job_status", sql`${table.status} in ('pending', 'processing', 'completed', 'failed', 'retryable', 'unsupported', 'restricted', 'stale')`),
+]);
+
+export const typographyKnowledge = pgTable("typography_knowledge", {
+  id: text().primaryKey(),
+  editionKey: text("edition_key").notNull().references(() => typographyEditions.key, { onDelete: "cascade" }),
+  claim: jsonb().$type<KnowledgeClaim>().notNull(),
+  active: boolean().notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index("typography_knowledge_edition").on(table.editionKey)]);
+
+export const typographyLettering = pgTable("typography_lettering", {
+  id: text().primaryKey(),
+  editionKey: text("edition_key").notNull().references(() => typographyEditions.key, { onDelete: "cascade" }),
+  hash: text().references(() => typographyAssets.hash),
+  lettering: jsonb().$type<LetteringAsset>().notNull(),
+  active: boolean().notNull().default(true),
+}, (table) => [index("typography_lettering_edition").on(table.editionKey)]);
+
+export const typographyProfiles = pgTable("typography_profiles", {
+  id: text().primaryKey(),
+  editionKey: text("edition_key").notNull().references(() => typographyEditions.key, { onDelete: "cascade" }),
+  profile: jsonb().$type<AlbumTypographyProfile>().notNull(),
+  savedAt: timestamp("saved_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index("typography_profiles_edition").on(table.editionKey, table.savedAt)]);
+
+export const typographyOverrides = pgTable("typography_overrides", {
+  owner: text().notNull().references(() => profiles.clerkUserId, { onDelete: "cascade" }),
+  editionKey: text("edition_key").notNull(),
+  role: text().$type<TypographyRole>().notNull(),
+  version: integer().notNull(),
+  value: jsonb().$type<TypographyOverride>(),
+  savedAt: timestamp("saved_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [primaryKey({ columns: [table.owner, table.editionKey, table.role, table.version] })]);
+
+export const typographyFeedback = pgTable("typography_feedback", {
+  id: uuid().primaryKey().defaultRandom(),
+  owner: text().notNull().references(() => profiles.clerkUserId, { onDelete: "cascade" }),
+  report: jsonb().$type<TypographyFeedback>().notNull(),
+  rejection: jsonb().$type<CorrectionRejection>(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index("typography_feedback_owner").on(table.owner, table.createdAt)]);
+
+export const typographyProviderWindows = pgTable("typography_provider_windows", {
+  providerId: text("provider_id").primaryKey(),
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+  lastRequestAt: timestamp("last_request_at", { withTimezone: true }).notNull(),
+  requests: integer().notNull(),
+});
+
+export const typographyDiscoveryMisses = pgTable("typography_discovery_misses", {
+  key: text().primaryKey(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+}, (table) => [index("typography_discovery_misses_expiry").on(table.expiresAt)]);
+
+export const typographyMusicBrainzEvidence = pgTable("typography_musicbrainz_evidence", {
+  editionKey: text("edition_key").primaryKey().references(() => typographyEditions.key, { onDelete: "cascade" }),
+  fingerprint: text().notNull(),
+  observation: jsonb().$type<MusicBrainzLookupEvidence>().notNull(),
+  savedAt: timestamp("saved_at", { withTimezone: true }).notNull().defaultNow(),
+});

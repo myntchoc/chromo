@@ -13,8 +13,12 @@ export default defineConfig(({ mode, command, isPreview }) => {
   if (hosted && appEnvironment !== "preview" && appEnvironment !== "production") {
     throw new Error("Set CHROMO_BUILD_ENV to preview or production in the Pages build environment.");
   }
+  const guestOnly = process.env.CHROMO_PREVIEW_GUEST_ONLY === "1";
+  if (guestOnly && (appEnvironment !== "preview" || key)) {
+    throw new Error("CHROMO_PREVIEW_GUEST_ONLY requires a hosted preview with no Clerk publishable key.");
+  }
   const expectedKey = appEnvironment === "production" ? /^pk_live_\S+$/ : /^pk_test_\S+$/;
-  if ((hosted || key) && !expectedKey.test(key ?? "")) {
+  if (!guestOnly && (hosted || key) && !expectedKey.test(key ?? "")) {
     throw new Error("VITE_CLERK_PUBLISHABLE_KEY must match the Clerk instance for this environment.");
   }
 

@@ -1,8 +1,37 @@
-import { isVocalLine, lineText, type Lyrics } from "../../shared/lyric-timeline";
+import { isVocalLine, lineText, type LyricLine, type Lyrics } from "../../shared/lyric-timeline";
 
 export type LyricDensity = "display" | "dense" | "reading";
 
 const graphemes = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : undefined;
+const words = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "word" }) : undefined;
+const contextualLetters = /(?=\p{Letter})[^\p{Script_Extensions=Latin}\p{Script_Extensions=Greek}\p{Script_Extensions=Cyrillic}\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}\p{Script_Extensions=Hangul}]/u;
+const alphabeticWord = /(?=\p{Letter})[\p{Script_Extensions=Latin}\p{Script_Extensions=Greek}\p{Script_Extensions=Cyrillic}]/u;
+const directionAndJoining = /[\p{Bidi_Control}\u200c\u200d]/u;
+const cueKinds = new WeakMap<LyricLine, LyricLine["kind"]>();
+
+export function renderedCueKind(line: LyricLine): LyricLine["kind"] {
+  if (line.kind === "line") return "line";
+  const cached = cueKinds.get(line);
+  if (cached) return cached;
+  const text = lineText(line);
+  let kind: LyricLine["kind"] = "line";
+  if (graphemes && words && !contextualLetters.test(text) && !directionAndJoining.test(text)) {
+    const clusters = graphemes.segment(text);
+    const lexicalWords = words.segment(text);
+    let boundary = 0;
+    const safe = line.words.every(({ text: piece }) => {
+      const cluster = clusters.containing(boundary);
+      const word = lexicalWords.containing(boundary);
+      const splitsAlphabeticWord = word?.isWordLike && word.index !== boundary && alphabeticWord.test(word.segment);
+      const safeStart = cluster?.index === boundary && !splitsAlphabeticWord;
+      boundary += piece.length;
+      return safeStart;
+    });
+    if (safe) kind = "words";
+  }
+  cueKinds.set(line, kind);
+  return kind;
+}
 
 export function lyricDensity(text: string): LyricDensity {
   let count = 0;

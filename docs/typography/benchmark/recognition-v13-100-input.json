@@ -1,0 +1,69 @@
+{
+  "acceptance": {
+    "candidateLimit": 12,
+    "minimumCrossFamilyMargin": 0.065,
+    "minimumSimilarity": 0.84
+  },
+  "artworkFingerprintScreen": {
+    "flaggedNearPairs": [],
+    "hammingThreshold": 8,
+    "method": "Lanczos grayscale horizontal 9x8 and vertical 8x9 difference hashes of worker-prepared image",
+    "pairsCompared": 4950
+  },
+  "caseCount": 100,
+  "catalogVersion": "916f257ddbeba7bd9ee766aea33417837aee28184d425987cd07649739bb3736",
+  "componentSha256": [
+    "4566412c38196f2a064f0944c2cd02d0f666bba384974f3b727a4a2406d0a805",
+    "b5f39555b368abf7731cd362de2d86202f66005ee00ab95af3dc7e067594eab8",
+    "159af900edec46e5e3e3051e207181567f593980fb01cd05c948686a45af8221",
+    "f23fdfbdd364795d124ad86c08dbef2ea2e522833af2d3db85beedab2c6cefde",
+    "6edfdd0862599f799eeb721d691edc596dfb97f0efb82017f3ffbfea21b1d65b",
+    "b369f4dfddddc4de7e52df55b4778b9181bed7f846afc5089de89f076a54fba8",
+    "2098eeb814c7b21b57723f0f679b39b31998149a6959f69aeb042a8b460c8568",
+    "4d589043978d4a2b602fddd57468831a6ee1bd46f134ca3c03d4095a84a6b449"
+  ],
+  "files": {
+    "typography/catalog.py": "c83e0cef76a79e2d811c06eb2e7fdc3b122564b2ba6a13734ecef53a3d14ef61",
+    "typography/corpus-allison-crowe.json": "150e95d68cd5440a21ec5ddbabbf46468384b9669d69c85c68250f73efc64c47",
+    "typography/corpus-independent.json": "dc25af58e6b737579b1188fc154be96a68a19540f7681fb7c8556a45fa1c216d",
+    "typography/corpus-sain-development-100.json": "536a32a82ba639356bcbcae787617dd4c685f26d369c963f8e4f653d0acae891",
+    "typography/corpus-sain-expansion-1.json": "0a265afa761743f36d18ba71d7cecd8e27f60c1e8b0b00e0465231c3cf445188",
+    "typography/corpus-sain-expansion-2.json": "1294523f749db00628dfb0b061b5d0095a22a82cc8217068d003946371cc1bfc",
+    "typography/corpus-sain-expansion-3.json": "c84dad0a86da5878a0cbcbb648fb5761e8349c873a5edc5c18691c0d5f97be62",
+    "typography/corpus-sain-pilot.json": "86a73a790b105c7852975a5f543d870b3b5f231b7b1671ce9a775867d91f76c9",
+    "typography/corpus-sain-source-audit.json": "8820a2793a86656394d59dca1af913496de621fc388e17b72333c7f9ffd94bd4",
+    "typography/diagnose_corpus.py": "aae1a6efd1fc77ff09f96c2942c18586a53cfc73a5ca479f5a540490c06cb83e",
+    "typography/evaluate_corpus.py": "cc471edd9bb30b9aad41580060ddfdbe8b436d8f446ec25f5cfb8eb517d0f451",
+    "typography/google-fonts.json": "a6ab04302413d012484b529d9dbcaa248fb20b8a657e2c406bc0ebc64a417778",
+    "typography/ocr-models.json": "9119b358b2989abb6de8ef8dba8a975ef83090b9e79d31aa571bc69a466f91a0",
+    "typography/recognize.py": "b5e6b2cb1d5f2c14d5ae12b419824455a9ad96e1b944d5d7af986aaf6a2765ca",
+    "typography/requirements.txt": "b142bc018a911891450912b556c8c456de2aa6f47e16737be89759b9b976ed01"
+  },
+  "manifestSha256": "bff24198a7f0717d708b2f1e9f9fb4898205fbfb6a224788625bbff734d691b1",
+  "model": "tesseract-glyph-shape-v13",
+  "ocrPack": {
+    "name": "eng.traineddata",
+    "sha256": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2"
+  },
+  "registrySha256": "94bac6eb1180f4c16d328cbe5b2e29438156d2a9d2d0366fbb2c27ac1018a482",
+  "revision": "e8ea00f3f764f06230ea1d2027c514bdd2b29d1b",
+  "runtime": {
+    "pillow": "13.0.0",
+    "python": "3.11.17",
+    "raqm": false,
+    "tesseract": [
+      "tesseract 5.5.5",
+      " leptonica-1.87.0"
+    ]
+  },
+  "splits": {
+    "calibration": 9,
+    "development": 75,
+    "held-out": 16
+  },
+  "titleExpectations": {
+    "absent": 2,
+    "printed": 45,
+    "unreviewed": 53
+  }
+}

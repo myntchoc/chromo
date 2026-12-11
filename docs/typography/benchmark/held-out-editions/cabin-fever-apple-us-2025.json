@@ -1,0 +1,16 @@
+{
+  "release": {
+    "key": "alex-van-pelt.cabin-fever.2025.apple-us",
+    "title": "Cabin Fever",
+    "artist": "Alex Van Pelt",
+    "edition": "2025 US Apple Music release",
+    "artworkHash": null,
+    "references": [
+      {
+        "provider": "apple",
+        "id": "1821208531"
+      }
+    ],
+    "evidence": "Apple Music identifies the 2025 US album and its artist. https://music.apple.com/us/album/cabin-fever/1821208531"
+  }
+}

@@ -1103,17 +1103,14 @@ test("local artwork changes the album theme and keeps the title readable", async
   expect(colors.size).toBe(3);
 });
 
-test("the cover reader uses a confident lettering style and retains the palette for uncertain lettering", async ({ page }) => {
+test("the on-device cover reader reports lettering without claiming a typeface or changing the palette", async ({ page }) => {
   const examples = [
-    { face: "bold 66px Georgia, serif", lettering: "FIELD NOTES", height: 1024, baseline: 160,
-      result: "The cover lettering suggests a serif style. Using Instrument Serif.", style: "normal" },
-    { face: "66px Arial, sans-serif", lettering: "STILL WATER", height: 512, baseline: 292,
-      result: "The cover lettering suggests a sans serif style. Using DM Sans.", style: "normal" },
-    { face: "66px Courier New, monospace", lettering: "FIELD NOTES", height: 512, baseline: 292,
-      result: "No close font match. Using DM Sans as a neutral title face.", style: "normal" },
+    { face: "bold 66px Georgia, serif", lettering: "FIELD NOTES", height: 1024, baseline: 160, },
+    { face: "66px Arial, sans-serif", lettering: "STILL WATER", height: 512, baseline: 292, },
+    { face: "66px Courier New, monospace", lettering: "FIELD NOTES", height: 512, baseline: 292, },
   ];
   const audio = Buffer.from(await demoAudio(50).arrayBuffer());
-  for (const { face, lettering, height, baseline, result, style } of examples) {
+  for (const { face, lettering, height, baseline } of examples) {
     await page.goto("/local-audio");
     const cover = await page.evaluate(({ face, lettering, height, baseline }) => {
       const canvas = document.createElement("canvas");
@@ -1143,15 +1140,15 @@ test("the cover reader uses a confident lettering style and retains the palette 
     await expect(page.getByText(/palette comes from your artwork/)).toBeVisible();
     await page.getByRole("button", { name: "Read cover lettering" }).click();
     await expect(page.getByText(`Read “${lettering}” on the cover.`)).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText(result)).toBeVisible();
+    await expect(page.getByText("Artwork-inspired").first()).toBeVisible();
     await page.getByRole("button", { name: "Back to lyrics", exact: true }).filter({ visible: true }).click();
     await expect.poll(() => stage.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(palette);
-    await expect.poll(() => stage.evaluate((element) => getComputedStyle(element).getPropertyValue("--display-style"))).toBe(style);
+    await expect.poll(() => stage.evaluate((element) => getComputedStyle(element).getPropertyValue("--display-style"))).toBe("normal");
   }
 });
 
 test("local cover and palette stay usable while cover lettering is unavailable", async ({ page }) => {
-  const matcher = /\/assets\/cover-lettering-[^/]+\.js$/;
+  const matcher = /\/assets\/cover-ocr-[^/]+\.js$/;
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
   await page.route(matcher, async (route) => {
@@ -1167,23 +1164,53 @@ test("local cover and palette stay usable while cover lettering is unavailable",
   await page.getByLabel("Album artwork (optional)", { exact: true }).setInputFiles({
     name: "original-cover.png", mimeType: "image/png", buffer: await coverPng(page, "#f5ddaf"),
   });
-  const matching = page.waitForRequest(matcher);
   try {
     await page.getByRole("button", { name: "Open player" }).click();
-    await matching;
     const sleeve = page.locator(".demo-sleeve");
     await expect(sleeve.locator(".demo-now-playing .demo-cover img")).toBeVisible();
     await expect(sleeve).toHaveAttribute("data-theme", "paper-sun");
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await expect.poll(() => page.locator("audio").evaluate((audio) => audio instanceof HTMLAudioElement && audio.currentTime)).toBeGreaterThan(0.5);
 
-    const failed = page.waitForEvent("requestfailed", (request) => matcher.test(request.url()));
-    release();
-    await failed;
-    await expect(sleeve).toHaveAttribute("data-theme", "paper-sun");
+    const matching = page.waitForRequest(matcher);
     await page.getByRole("button", { name: "Album theme", exact: true }).click();
+    await page.getByRole("button", { name: "Read cover lettering" }).click();
+    await matching;
+    release();
+    await expect(page.getByText("Cover lettering could not be read. You can try again.")).toBeVisible();
+    await expect(sleeve).toHaveAttribute("data-theme", "paper-sun");
     await expect(page.getByText(/palette comes from your artwork/)).toBeVisible();
   } finally {
     release();
   }
+});
+
+test("an album material override previews, survives reload and restores the artwork direction", async ({ page }) => {
+  const audio = Buffer.from(await demoAudio(50).arrayBuffer());
+  await page.goto("/local-audio");
+  const art = await coverPng(page, "#1b2b50");
+
+  async function openEdition() {
+    await page.getByLabel("Audio file", { exact: true }).setInputFiles({ name: "original-demo.wav", mimeType: "audio/wav", buffer: audio });
+    await page.getByLabel("Recording title", { exact: true }).fill("North Window");
+    await page.getByLabel("Album artwork (optional)", { exact: true }).setInputFiles({
+      name: "original-cover.png", mimeType: "image/png", buffer: art,
+    });
+    await page.getByRole("button", { name: "Open player" }).click();
+    await page.getByRole("button", { name: "Album theme", exact: true }).click();
+  }
+
+  await openEdition();
+  await page.getByRole("button", { name: "Customize album typography" }).click();
+  await page.getByRole("combobox", { name: "Material", exact: true }).selectOption("chrome");
+  await expect(page.locator(".album-typography-preview [data-material=chrome]")).toBeVisible();
+  await page.getByRole("button", { name: "Save typography", exact: true }).click();
+  await expect(page.getByText("Typography saved.", { exact: true })).toBeVisible();
+  await page.goto("/local-audio");
+  await openEdition();
+  await expect(page.getByText("Manually selected", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Customize album typography" }).click();
+  await page.getByRole("button", { name: "Restore automatic typography" }).click();
+  await expect(page.getByText("Automatic typography restored.", { exact: true })).toBeVisible();
+  await expect(page.locator(".album-typography-preview [data-material=chrome]")).toHaveCount(0);
 });

@@ -1,0 +1,396 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "sain-58645290",
+      "group": "hennessy",
+      "split": "development",
+      "title": "Lawr Y Lein",
+      "artist": "Gillian Elisa",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "lawr y lein",
+      "titleBounds": [
+        [
+          0.5825,
+          0.1108,
+          0.955,
+          0.1965
+        ]
+      ],
+      "characteristics": [
+        "low-contrast serif",
+        "photographic background",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58645290.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/4/49/Lawr_Y_Lein%2C_album_cover.jpg",
+        "bytes": 121197,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3ALawr_Y_Lein%2C_album_cover.jpg&oldid=1217745875",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "22ba75f77a31f724bd0a6a26ec7f689dcdb8fcd5c5b8ce3515362e064439cb7c"
+      }
+    },
+    {
+      "id": "sain-58645570",
+      "group": "bangor-city-male-voice-choir",
+      "split": "calibration",
+      "title": "Côr Meibion Dinas Bangor / Bangor City Male Voice Choir",
+      "artist": "Bangor City Male Voice Choir",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "CÔR MEIBION DINAS BANGOR BANGOR CITY MALE VOICE CHOIR",
+      "titleBounds": [
+        [
+          0.1075,
+          0.1008,
+          0.8925,
+          0.1788
+        ],
+        [
+          0.06,
+          0.8212,
+          0.9375,
+          0.8791
+        ]
+      ],
+      "characteristics": [
+        "bilingual self-title",
+        "separated title regions",
+        "sans-serif",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58645570.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/f/ff/Cor_Meibion_Dinas_Bangor_Malc_Voice_Choir%2C_album_cover.jpg",
+        "bytes": 116667,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3ACor_Meibion_Dinas_Bangor_Malc_Voice_Choir%2C_album_cover.jpg&oldid=868250520",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "0a89ce53342adc58d09d16abf2584a122716bb2d567ee837bee367188b2ca290"
+      }
+    },
+    {
+      "id": "sain-58644585",
+      "group": "godre-r-aran-male-voice-choir",
+      "split": "calibration",
+      "title": "Brothers In Harmony",
+      "artist": "The London Welsh Festival of Male Choirs",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "Brothers in Harmony",
+      "titleBounds": [
+        [
+          0.0275,
+          0.7481,
+          0.965,
+          0.9622
+        ]
+      ],
+      "characteristics": [
+        "calligraphic title",
+        "decorative swashes",
+        "sky background",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58644585.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/0/03/Brothers_In_Harmony%2C_album_cover.jpg",
+        "bytes": 135818,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3ABrothers_In_Harmony%2C_album_cover.jpg&oldid=835257419",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "b715af5b17f82ba13382dae81277e1c755c2269af6ad1e9576fc510ac27378c4"
+      }
+    },
+    {
+      "id": "sain-58645556",
+      "group": "dafydd-huw",
+      "split": "calibration",
+      "title": "Hamddena... / Time To Relax...",
+      "artist": "Dafydd Huw",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "Hamddena… Time to Relax…",
+      "titleBounds": [
+        [
+          0.495,
+          0.7834,
+          0.9125,
+          0.8615
+        ],
+        [
+          0.43,
+          0.8791,
+          0.93,
+          0.9622
+        ]
+      ],
+      "characteristics": [
+        "bilingual title",
+        "italic serif",
+        "two title lines",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58645556.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/f/f1/Hamddena..._-_Time_To_Relax...%2C_album_cover.jpg",
+        "bytes": 138035,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3AHamddena..._-_Time_To_Relax...%2C_album_cover.jpg&oldid=1291354676",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "de3d8a61ae055cb7822b913e9cf8337aa516b6e2da516ae6ec4e3c6518423a57"
+      }
+    },
+    {
+      "id": "sain-58645887",
+      "group": "calennig",
+      "split": "held-out",
+      "title": "Gwyntoedd Mor Hafren / Trade Winds (Stories Of The Severn Sea)",
+      "artist": "Calennig",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "Trade Winds Stories of the Severn Sea GWYNTOEDD MÔR HAFREN",
+      "titleBounds": [
+        [
+          0.1925,
+          0.0856,
+          0.3775,
+          0.136
+        ],
+        [
+          0.1525,
+          0.1914,
+          0.4225,
+          0.262
+        ],
+        [
+          0.06,
+          0.267,
+          0.415,
+          0.3123
+        ]
+      ],
+      "characteristics": [
+        "bilingual title",
+        "curved subtitle",
+        "prominent artist logo",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58645887.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/b/b4/Gwyntoedd_Mor_Hafren_-_Trade_Winds_%28Stories_Of_The_Severn_Sea%29%2C_album_cover.jpg",
+        "bytes": 145637,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3AGwyntoedd_Mor_Hafren_-_Trade_Winds_%28Stories_Of_The_Severn_Sea%29%2C_album_cover.jpg&oldid=973782996",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "ee09511f5023431042595784c92b8ae08087fdc894df93cb9548cdc6ad541153"
+      }
+    },
+    {
+      "id": "sain-58646686",
+      "group": "fiona-bennett",
+      "split": "held-out",
+      "title": "Moving On",
+      "artist": "Fiona Bennett",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "MOVING ON",
+      "titleBounds": [
+        [
+          0.09,
+          0.4559,
+          0.1525,
+          0.9723
+        ]
+      ],
+      "characteristics": [
+        "vertical lettering",
+        "spaced sans-serif",
+        "separate artist banner",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58646686.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/8/81/Moving_On%2C_album_cover.jpg",
+        "bytes": 160360,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3AMoving_On%2C_album_cover.jpg&oldid=565473902",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "a506a73f96595b4af9fed7174c317f92dae5a132a75fdd16836c9e21968ae418"
+      }
+    },
+    {
+      "id": "sain-58646551",
+      "group": "eifionydd-choir",
+      "split": "development",
+      "title": "Meseia",
+      "artist": "Côr Eifionydd",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "Meseia",
+      "titleBounds": [
+        [
+          0.0475,
+          0.5063,
+          0.4,
+          0.6045
+        ]
+      ],
+      "characteristics": [
+        "low-contrast serif",
+        "small title",
+        "dark background",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58646551.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/9/91/Meseia%2C_album_cover.jpg",
+        "bytes": 86056,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3AMeseia%2C_album_cover.jpg&oldid=565473873",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "9d221be5b90fddf059a2aebcd12abe46e20432d0de45ed9ead63e81856faf723"
+      }
+    },
+    {
+      "id": "sain-58644683",
+      "group": "godre-r-aran-male-voice-choir",
+      "split": "calibration",
+      "title": "Gorau Corau Meibion Cymru / The Great Welsh Male Choirs",
+      "artist": "Corau Meibion Cymru",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "GORAU corau meibion CYMRU THE GREAT WELSH male choirs",
+      "titleBounds": [
+        [
+          0.0475,
+          0.0403,
+          0.4425,
+          0.2091
+        ],
+        [
+          0.0375,
+          0.2368,
+          0.445,
+          0.3904
+        ]
+      ],
+      "characteristics": [
+        "bilingual repeat title",
+        "serif",
+        "stacked title regions",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58644683.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/1/15/Gorau_Corau_Meibion_Cymru_-_The_Great_Welsh_Male_Choirs%2C_album_cover.jpg",
+        "bytes": 158626,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3AGorau_Corau_Meibion_Cymru_-_The_Great_Welsh_Male_Choirs%2C_album_cover.jpg&oldid=1275467264",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "fcfd232595dcac1a2ff699fd430d7be1bb68bab1a17b651b0b2be8f86e354c53"
+      }
+    },
+    {
+      "id": "sain-58644858",
+      "group": "sirenian-singers",
+      "split": "development",
+      "title": "Christus Natus",
+      "artist": "Sirenian Singers",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "Christus Natus",
+      "titleBounds": [
+        [
+          0.1275,
+          0.073,
+          0.8625,
+          0.1864
+        ]
+      ],
+      "characteristics": [
+        "serif",
+        "curved decorative artwork",
+        "mixed languages",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58644858.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/2/23/Christus_Natus%2C_album_cover.jpg",
+        "bytes": 112161,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3AChristus_Natus%2C_album_cover.jpg&oldid=858071876",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "ba4865651b6cb25ea77ee279f45ad32e280ec33d64df79a1b55a3840ef691463"
+      }
+    },
+    {
+      "id": "sain-58645562",
+      "group": "dafydd-iwan-band",
+      "split": "held-out",
+      "title": "Yn Fyw!",
+      "edition": "Cyfrol 2 (Sain SCD2296)",
+      "artist": "Dafydd Iwan a'r Band",
+      "releaseEvidence": "https://wici.porth.ac.uk/index.php/Iwan%2C_Dafydd_%28g.1943%29",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "YN FYW!",
+      "titleBounds": [
+        [
+          0.485,
+          0.5894,
+          0.975,
+          0.7254
+        ]
+      ],
+      "characteristics": [
+        "condensed display",
+        "high-contrast title",
+        "separate volume indicator",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58645562.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/4/42/Yn_Fyw%2C_album_cover.jpg",
+        "bytes": 117927,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3AYn_Fyw%2C_album_cover.jpg&oldid=1048872090",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "95af1e9295916e807deaf9f618237eeb91890b877efa9915e71d12ecb6c2790c"
+      }
+    }
+  ]
+}

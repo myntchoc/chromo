@@ -7,7 +7,7 @@ import { parseLocalLyrics } from "../shared/lrc";
 import { parseLyricJson } from "../shared/lyric-json";
 import { demoSongSources } from "../shared/song-overrides";
 import { applySongOverrideValues, songOverrideChanges } from "../src/studio/account-song-overrides";
-import { lyricDensity, needsReadingFont } from "../src/visualizer/lyric-layout";
+import { lyricDensity, needsReadingFont, renderedCueKind } from "../src/visualizer/lyric-layout";
 import { resolvePlaybackSources } from "../src/visualizer/playback-sources";
 import { type LyricCandidate, selectLyrics } from "../src/visualizer/sources";
 import { changeSourceOffset, sourceOffset } from "../src/visualizer/source-options";
@@ -407,6 +407,11 @@ describe("song timing preferences in browser storage", () => {
 });
 
 describe("lyric typography and clock-driven motion", () => {
+  it("keeps character-level timing for standalone Chinese graphemes", () => {
+    expect(renderedCueKind({ id: "han", kind: "words", startMs: 0, language: "zh-Hans",
+      words: [{ text: "清", startMs: 0 }, { text: "晨", startMs: 300 }],
+    })).toBe("words");
+  });
   it("counts displayed graphemes instead of code units", () => {
     expect(lyricDensity("👩‍👩‍👧‍👦".repeat(16))).toBe("display");
     expect(lyricDensity("a\u0301".repeat(35))).toBe("dense");

@@ -1,0 +1,60 @@
+.album-typography-title {
+  --type-light: color-mix(in srgb, currentColor 58%, transparent);
+  --type-accent: color-mix(in srgb, currentColor 55%, var(--album-light, #ccbce8));
+  display: inline-block;
+  max-inline-size: 100%;
+  font-size-adjust: from-font;
+  letter-spacing: var(--type-tracking, 0em);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  text-shadow: var(--type-shadow, none);
+}
+
+.album-typography-title[data-complex] {
+  letter-spacing: normal;
+}
+
+.album-typography-title img {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 2.35em;
+  inline-size: auto;
+  block-size: auto;
+  object-fit: contain;
+}
+
+.album-typography-title[data-material="ink"] { --type-shadow: 0 1px var(--type-light); }
+.album-typography-title[data-material="chrome"] { --type-shadow: 0 -1px var(--type-light), 0 1px var(--type-accent), 0 2px .08em var(--type-light); }
+.demo-stage-heading .album-typography-title[data-material="chrome"] { --type-shadow: 0 1px var(--type-light); }
+.album-typography-title[data-material="metal"] { --type-shadow: 0 -1px var(--type-accent), 0 2px .12em var(--type-light); }
+.album-typography-title[data-material="neon"] { --type-shadow: 0 0 .28em var(--type-accent); }
+.album-typography-title[data-material="glass"] { --type-shadow: 0 -1px var(--type-light), 0 3px .24em var(--type-accent); }
+.album-typography-title[data-material="foil"] { --type-shadow: -1px -1px var(--type-light), 1px 2px var(--type-accent); }
+.album-typography-title[data-material="distressed"] {
+  --type-shadow: 1px 1px color-mix(in srgb, currentColor calc(100% * var(--type-texture)), transparent);
+}
+.album-typography-title[data-material="halftone"] {
+  --type-shadow: 1px 1px var(--type-light), 2px 2px color-mix(in srgb, currentColor calc(100% * var(--type-texture)), transparent);
+}
+.album-typography-title[data-material="iridescent"] { --type-shadow: -1px 0 var(--type-light), 1px 1px var(--type-accent); }
+
+.album-inspector-typography h3 { margin-block: .5em; }
+.album-inspector-typography label { display: grid; gap: .2rem; }
+.album-inspector-typography fieldset { min-inline-size: 0; display: grid; gap: .65rem; }
+.album-typography-preview { text-align: start; margin-block: .65em; min-inline-size: 0; }
+.album-typography-preview:has([data-composition="center"]) { text-align: center; }
+.album-typography-preview:has([data-composition="end"]) { text-align: end; }
+.album-typography-preview .album-typography-title:not([data-complex], :has(img)) {
+  transform: skewX(var(--type-slant)) scaleX(var(--type-width));
+}
+
+:is([data-high-contrast], [data-listening-contrast]) .album-typography-title[data-material] { text-shadow: none; }
+@media (forced-colors: active), (prefers-contrast: more) {
+  .album-typography-title { text-shadow: none; }
+}
+
+.lyric-active[data-title]:has(.album-typography-title[data-composition="center"]) { text-align: center; }
+.lyric-active[data-title]:has(.album-typography-title[data-composition="end"]) { text-align: end; }
+.lyric-active[data-title] .album-typography-title:not([data-complex], :has(img)) {
+  transform: skewX(var(--type-slant)) scaleX(min(1, var(--type-width)));
+}

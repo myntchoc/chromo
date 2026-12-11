@@ -1,3 +1,4 @@
+import { releaseReference } from "../../shared/typography";
 import { type FormEvent, Fragment, useEffect, useRef, useState } from "react";
 import { recordingIsrc } from "../../shared/lyric-lookup";
 import type { PlaylistEntry } from "../../shared/playlists";
@@ -86,10 +87,11 @@ export function LocalAudio({ open, entry, cancel, embeddedMediaReader, sessionLo
         if (!controller.signal.aborted) setChecking(false);
       }
     }
+    const reference = releaseReference.safeParse(entry && { provider: entry.source, id: entry.id });
     open({
       kind: "local", id: crypto.randomUUID(), file, artwork, title, isrc: isrc?.data, embeddedMedia: media,
       artist: String(values.get("artist") ?? "").trim(), album: String(values.get("album") ?? "").trim(),
-      theme: "blue-hour",
+      theme: "blue-hour", providerTypography: reference.data,
     });
   }
 

@@ -4,6 +4,8 @@ import { type LyricCapabilities, lyricLookupRequest, unisonLookupRequest } from 
 import { parsePlaylistLink, type PlaylistCapabilities, playlistImportRequest, playlistLimitHeader, playlistStatusHeader, spotifyAuthorizationRequest } from "../shared/playlists";
 import { saveSongOverrides } from "../shared/song-overrides";
 import { importApplePlaylist } from "./apple-playlists";
+import { neonTypographyRepository } from "./db/typography";
+import { handleTypography, typographyPrivatePaths, typographyPublicPaths } from "./typography-api";
 import { authenticate } from "./auth";
 import { neonRepository, type Repository, type SavedPreferences } from "./db/repository";
 import { resendTestMailer, type TestMailer } from "./email";
@@ -20,6 +22,7 @@ export interface ApiServices {
   authenticate(request: Request, env: AuthEnv): Promise<UserId | null>;
   repository(url: string): Repository;
   mailer(env: MailEnv): TestMailer;
+  typography?: typeof neonTypographyRepository;
   playlistFetch?: typeof fetch;
   lookupLyrics?: typeof lookupLrclib;
   lookupUnison?: typeof lookupUnison;
@@ -32,6 +35,9 @@ const services: ApiServices = {
 };
 
 const methods = new Map([
+  ...Array.from(typographyPublicPaths, (path): [string, string[]] => [path, ["GET"]]),
+  ["/api/typography/override", ["GET", "PATCH"]],
+  ["/api/typography/feedback", ["POST"]],
   ["/api/health", ["GET"]],
   ["/api/me", ["GET"]],
   ["/api/preferences", ["GET", "PATCH"]],
@@ -68,6 +74,16 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
     return error(405, "method_not_allowed");
   }
   if (path === "/api/health") return json({ status: "ok", version });
+  if (typographyPublicPaths.has(path)) {
+    const database = parseDatabaseEnv(env);
+    if (!database.success) return error(503, "typography_unavailable");
+    try {
+      return await handleTypography(request, (api.typography ?? neonTypographyRepository)(database.data.DATABASE_URL), headers);
+    } catch {
+      console.warn(JSON.stringify({ event: "typography_request_failed", requestId, path }));
+      return error(503, "typography_unavailable");
+    }
+  }
   if (!request.headers.has("authorization")) return error(401, "authentication_required");
 
   const auth = parseAuthEnv(env);
@@ -246,6 +262,9 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
 
     const database = parseDatabaseEnv(env);
     if (!database.success) return error(503, "database_unavailable");
+    if (typographyPrivatePaths.has(path)) {
+      return await handleTypography(request, (api.typography ?? neonTypographyRepository)(database.data.DATABASE_URL), headers, owner);
+    }
     const repository = api.repository(database.data.DATABASE_URL);
     if (path === "/api/me") {
       const createdAt = await repository.ensureProfile(owner);

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { matchCoverLettering } from "./cover-lettering";
 import CoverWorker from "./cover-ocr.worker?worker";
 
 const recognizedLines = z.array(z.object({
@@ -32,25 +31,14 @@ async function recognize(image: ImageData, signal: AbortSignal) {
 export async function readCoverLettering(painter: CanvasRenderingContext2D, signal: AbortSignal) {
   const { width, height } = painter.canvas;
   const lines = await recognize(painter.getImageData(0, 0, width, height), signal);
-  const candidates = lines.flatMap(({ text, confidence, rect }) => {
-    const label = text.trim().replace(/\s+/g, " ");
+  const regions = lines.flatMap(({ text, confidence, rect }) => {
+    const cleaned = text.trim().replace(/\s+/g, " ");
     const { left, top, right, bottom } = rect;
-    const lineWidth = right - left;
-    const lineHeight = bottom - top;
-    if (confidence < 0.75 || !/^[A-Za-z][A-Za-z0-9 '&.-]{3,35}$/.test(label) ||
-        left < 0 || top < 0 || right > width || bottom > height || lineWidth <= lineHeight || lineHeight < 8) return [];
-    return [{ label, rect, area: lineWidth * lineHeight }];
-  }).sort((a, b) => b.area - a.area);
-
-  const first = candidates[0];
-  if (!first) return;
-  // shortcut: Match the largest readable English line; use more models when other scripts are supported.
-  const { left, top, right, bottom } = first.rect;
-  const padding = Math.ceil((bottom - top) * 0.75);
-  const x = Math.max(0, left - padding);
-  const y = Math.max(0, top - padding);
-  const crop = painter.getImageData(x, y, Math.min(width, right + padding) - x, Math.min(height, bottom + padding) - y);
-  const typeface = await matchCoverLettering(crop, first.label, true);
+    if (confidence < 0.75 || cleaned.length < 3 || cleaned.length > 100 ||
+        left < 0 || top < 0 || right > width || bottom > height || right <= left || bottom - top < 8) return [];
+    return [{ text: cleaned, confidence, rect }];
+  }).sort((a, b) => b.confidence - a.confidence).slice(0, 12);
   signal.throwIfAborted();
-  return { text: first.label, typeface };
+  const first = regions[0];
+  return first ? { text: first.text, regions } : undefined;
 }

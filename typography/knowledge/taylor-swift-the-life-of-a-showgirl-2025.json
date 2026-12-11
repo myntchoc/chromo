@@ -1,0 +1,39 @@
+{
+  "release": {
+    "key": "taylor-swift.the-life-of-a-showgirl.2025.apple-us",
+    "title": "The Life of a Showgirl",
+    "artist": "Taylor Swift",
+    "edition": "2025 US Apple Music release 1833328839",
+    "artworkHash": null,
+    "references": [
+      { "provider": "apple", "id": "1833328840" }
+    ],
+    "evidence": "Apple Music links The Fate of Ophelia (1833328840) to release 1833328839 at https://music.apple.com/us/album/the-fate-of-ophelia/1833328839?i=1833328840. The listing shows the cover with the orange title around the underwater portrait described by Wallpaper."
+  },
+  "knowledge": [
+    {
+      "id": "moreira-cover-family",
+      "claim": {
+        "role": "album-title",
+        "fontId": "gazzetta.family",
+        "foundry": "TipoType",
+        "designer": "Edwin Moreira",
+        "source": "https://www.fastcompany.com/91392024/taylor-swifts-life-of-a-showgirl-album-typeface",
+        "sourceType": "designer-interview",
+        "citedOn": "2026-12-11",
+        "retrievedOn": "2026-12-11",
+        "tier": "documented",
+        "status": "reviewed",
+        "customModification": false,
+        "letteringTreatment": "typeface",
+        "evidenceSummary": "Fast Company identifies Gazzetta as the family used on the cover title and reports confirmation from its designer, Edwin Moreira.",
+        "permissionStatus": "reference-only",
+        "retentionPolicy": "claim-metadata-only",
+        "reviewMechanism": "source-cross-check",
+        "reviewedOn": "2026-12-11",
+        "claimVersion": 1,
+        "note": "Wallpaper independently identifies the cover title family and describes the orange treatment at https://www.wallpaper.com/art/music/taylor-swift-life-of-a-showgirl-font-gazzetta. The claim is limited to the family and the album-title role."
+      }
+    }
+  ]
+}

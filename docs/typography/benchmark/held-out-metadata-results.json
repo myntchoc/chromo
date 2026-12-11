@@ -1,0 +1,202 @@
+{
+  "splits": {
+    "development": {
+      "cases": 3,
+      "observedCases": 3,
+      "missingObservations": 0,
+      "editionAccuracy": {
+        "hits": 3,
+        "total": 3,
+        "wilson95": [
+          0.4385,
+          1
+        ]
+      },
+      "wrongEditionResolutions": 0,
+      "reviewedCoverageAmongObserved": {
+        "hits": 2,
+        "total": 2,
+        "wilson95": [
+          0.3424,
+          1
+        ]
+      },
+      "acceptedVerifiedRoles": 2,
+      "unassessedVerifiedRoles": 0,
+      "verifiedAttributionPrecision": {
+        "hits": 2,
+        "total": 2,
+        "wilson95": [
+          0.3424,
+          1
+        ]
+      },
+      "verifiedAttributionGate": {
+        "target": 0.98,
+        "status": "inconclusive",
+        "byEdition": {
+          "hits": 2,
+          "total": 2,
+          "wilson95": [
+            0.3424,
+            1
+          ]
+        },
+        "wilson95Lower": 0.34237195288961925
+      },
+      "exactOriginalSelections": {
+        "hits": 0,
+        "total": 3,
+        "wilson95": [
+          0,
+          0.5615
+        ]
+      },
+      "substituteSelections": {
+        "hits": 0,
+        "total": 3,
+        "wilson95": [
+          0,
+          0.5615
+        ]
+      },
+      "neutralAlbumTitleSelections": {
+        "hits": 2,
+        "total": 3,
+        "wilson95": [
+          0.2077,
+          0.9385
+        ]
+      }
+    },
+    "held-out": {
+      "cases": 3,
+      "observedCases": 3,
+      "missingObservations": 0,
+      "editionAccuracy": {
+        "hits": 3,
+        "total": 3,
+        "wilson95": [
+          0.4385,
+          1
+        ]
+      },
+      "wrongEditionResolutions": 0,
+      "reviewedCoverageAmongObserved": {
+        "hits": 0,
+        "total": 0,
+        "wilson95": null
+      },
+      "acceptedVerifiedRoles": 0,
+      "unassessedVerifiedRoles": 0,
+      "verifiedAttributionPrecision": {
+        "hits": 0,
+        "total": 0,
+        "wilson95": null
+      },
+      "verifiedAttributionGate": {
+        "target": 0.98,
+        "status": "inconclusive",
+        "byEdition": {
+          "hits": 0,
+          "total": 0,
+          "wilson95": null
+        },
+        "wilson95Lower": null
+      },
+      "exactOriginalSelections": {
+        "hits": 0,
+        "total": 3,
+        "wilson95": [
+          0,
+          0.5615
+        ]
+      },
+      "substituteSelections": {
+        "hits": 0,
+        "total": 3,
+        "wilson95": [
+          0,
+          0.5615
+        ]
+      },
+      "neutralAlbumTitleSelections": {
+        "hits": 3,
+        "total": 3,
+        "wilson95": [
+          0.4385,
+          1
+        ]
+      }
+    }
+  },
+  "pooledDescriptive": {
+    "cases": 6,
+    "observedCases": 6,
+    "missingObservations": 0,
+    "editionAccuracy": {
+      "hits": 6,
+      "total": 6,
+      "wilson95": [
+        0.6097,
+        1.0
+      ]
+    },
+    "wrongEditionResolutions": 0,
+    "reviewedCoverageAmongObserved": {
+      "hits": 2,
+      "total": 2,
+      "wilson95": [
+        0.3424,
+        1
+      ]
+    },
+    "acceptedVerifiedRoles": 2,
+    "unassessedVerifiedRoles": 0,
+    "verifiedAttributionPrecision": {
+      "hits": 2,
+      "total": 2,
+      "wilson95": [
+        0.3424,
+        1
+      ]
+    },
+    "verifiedAttributionGate": {
+      "target": 0.98,
+      "status": "inconclusive",
+      "byEdition": {
+        "hits": 2,
+        "total": 2,
+        "wilson95": [
+          0.3424,
+          1
+        ]
+      },
+      "wilson95Lower": 0.34237195288961925
+    },
+    "exactOriginalSelections": {
+      "hits": 0,
+      "total": 6,
+      "wilson95": [
+        0,
+        0.3903
+      ]
+    },
+    "substituteSelections": {
+      "hits": 0,
+      "total": 6,
+      "wilson95": [
+        0,
+        0.3903
+      ]
+    },
+    "neutralAlbumTitleSelections": {
+      "hits": 5,
+      "total": 6,
+      "wilson95": [
+        0.4365,
+        0.9699
+      ]
+    }
+  }
+}

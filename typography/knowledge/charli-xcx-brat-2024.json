@@ -1,0 +1,38 @@
+{
+  "release": {
+    "key": "charli-xcx.brat.2024.standard",
+    "title": "BRAT",
+    "artist": "Charli xcx",
+    "edition": "2024 standard album (15 tracks, original green cover)",
+    "artworkHash": null,
+    "references": [
+      { "provider": "apple", "id": "1739079976" }
+    ],
+    "evidence": "Apple Music lists the standard 15-track album at https://music.apple.com/us/album/brat/1739079974 and identifies 360 as a track from this edition at https://music.apple.com/us/song/1739079976."
+  },
+  "knowledge": [
+    {
+      "id": "dinamo-cover-attribution",
+      "claim": {
+        "role": "album-title",
+        "fontId": "arial.family",
+      "designer": "Brent David Freaney",
+        "source": "https://abcdinamo.com/newsletter/the-dinamo-update-our-font-for-charli-xcxs-brat",
+      "sourceType": "specialist-publication",
+        "citedOn": "2026-12-11",
+      "retrievedOn": "2026-12-11",
+        "tier": "documented",
+        "status": "reviewed",
+        "customModification": true,
+      "letteringTreatment": "modified-typeface",
+      "evidenceSummary": "Dinamo identifies the green cover title as Arial. Designer Brent David Freaney says the artwork was designed at 150px/72dpi and resized for campaign formats; the exact Arial variant is not identified.",
+      "permissionStatus": "reference-only",
+      "retentionPolicy": "claim-metadata-only",
+      "reviewMechanism": "human-source-review",
+      "reviewedOn": "2026-12-11",
+      "claimVersion": 1,
+        "note": "Dinamo credits the green front-cover title to Arial and identifies ROM as secondary typography. Designer Brent David Freaney describes intentionally rendering the cover at low resolution before resizing it. The exact Arial variant is unconfirmed. The attribution includes no font or artwork rights."
+      }
+    }
+  ]
+}

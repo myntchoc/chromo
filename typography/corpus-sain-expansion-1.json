@@ -1,0 +1,301 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "sain-58645941",
+      "group": "godre-r-aran-male-voice-choir",
+      "split": "calibration",
+      "title": "Evviva!",
+      "artist": "Godre'r Aran Male Voice Choir",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "Evviva!",
+      "titleBounds": [
+        [
+          0.08,
+          0.0101,
+          0.73,
+          0.2972
+        ]
+      ],
+      "characteristics": [
+        "large display lettering",
+        "photographic background",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58645941.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/9/91/Evviva%21%2C_album_cover.jpg",
+        "bytes": 134184,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3AEvviva%21%2C_album_cover.jpg&oldid=910510402",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "8b111b8f8e8459fda9317d14f1a153d9f91fc8360722916bd60256c27122f559"
+      }
+    },
+    {
+      "id": "sain-58644614",
+      "group": "y-glerorfa",
+      "split": "held-out",
+      "title": "Yn Fyw / Live",
+      "artist": "Y Glerorfa",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "YN FYW • LIVE",
+      "titleBounds": [
+        [
+          0.055,
+          0.8992,
+          0.9225,
+          0.9723
+        ]
+      ],
+      "characteristics": [
+        "bilingual title",
+        "spaced bold lettering",
+        "prominent artist wordmark",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58644614.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/a/aa/Yn_Fyw_-_Live%2C_album_cover.jpg",
+        "bytes": 136329,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3AYn_Fyw_-_Live%2C_album_cover.jpg&oldid=1048872107",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "ae6926a365b955b811adb20911b40a44718ed28d0f2f6cb219e9855626a830d5"
+      }
+    },
+    {
+      "id": "sain-58646880",
+      "group": "ar-dymor-gaeaf",
+      "split": "development",
+      "title": "Carolau Plygain",
+      "artist": "Ar Dymor Gaeaf",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "CAROLAU PLYGAIN",
+      "titleBounds": [
+        [
+          0.0475,
+          0.3728,
+          0.95,
+          0.4358
+        ]
+      ],
+      "characteristics": [
+        "spaced sans-serif",
+        "named artist appears above title",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58646880.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/0/05/Carolau_Plygain%2C_album_cover.jpg",
+        "bytes": 99483,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3ACarolau_Plygain%2C_album_cover.jpg&oldid=848876198",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "5ad78f2003cb60e2b310814aca8f5a37d1a9e0b5e46a8ab181573536a6b67fe0"
+      }
+    },
+    {
+      "id": "sain-58645909",
+      "group": "hennessy",
+      "split": "development",
+      "title": "Y Caneuon Cynnar / The Early Songs",
+      "artist": "Hennessys",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "Y CANEUON CYNNAR • THE EARLY SONGS",
+      "titleBounds": [
+        [
+          0.0525,
+          0.9068,
+          0.9475,
+          0.9572
+        ]
+      ],
+      "characteristics": [
+        "bilingual title",
+        "small title below prominent credits",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58645909.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/0/0f/Y_Caneuon_Cynnar_-_The_Early_Songs%2C_album_cover.jpg",
+        "bytes": 178483,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3AY_Caneuon_Cynnar_-_The_Early_Songs%2C_album_cover.jpg&oldid=565490072",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "9803b7fb4187d2317ff7a6a6ec393c67dd3a003100cadc29ffcf03bfe681cc0b"
+      }
+    },
+    {
+      "id": "sain-58645462",
+      "group": "hennessy",
+      "split": "development",
+      "title": "Perlau Ddoe (Pigion Cambrian A Welsh Teldisc)",
+      "artist": "Various Artists",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "PERLAU DDOE PIGION CAMBRIAN A WELSH TELDISC",
+      "titleBounds": [
+        [
+          0.285,
+          0.0479,
+          0.7225,
+          0.2443
+        ],
+        [
+          0.2275,
+          0.8816,
+          0.84,
+          0.9698
+        ]
+      ],
+      "characteristics": [
+        "spaced serif",
+        "multiline subtitle",
+        "textured text background",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58645462.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/2/29/Perlau_Ddoe_%28Pigion_Cambrian_A_Welsh_Teldisc%29%2C_album_cover.jpg",
+        "bytes": 133751,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3APerlau_Ddoe_%28Pigion_Cambrian_A_Welsh_Teldisc%29%2C_album_cover.jpg&oldid=565473624",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "d20f75a220c21cedb60b87dd636ae024c7312895944ac40eb9f58de7a5821de4"
+      }
+    },
+    {
+      "id": "sain-58645967",
+      "group": "godre-r-aran-male-voice-choir",
+      "split": "calibration",
+      "title": "Goreuon Corau Meibion Cymru / The Very Best Of Welsh Male Choirs",
+      "artist": "Festival Of Massed Choirs 1991",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "THE VERY BEST OF Welsh Male Choirs GOREUON Corau Meibion Cymru",
+      "titleBounds": [
+        [
+          0.24,
+          0.063,
+          0.78,
+          0.1914
+        ],
+        [
+          0.2075,
+          0.7834,
+          0.805,
+          0.9169
+        ]
+      ],
+      "characteristics": [
+        "bilingual repeat title",
+        "mixed serif styles",
+        "vertically separated regions",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58645967.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/9/9f/Goreuon_Corau_Meibion_Cymru_-_The_Very_Best_Of_Welsh_Male_Choirs%2C_album_cover.jpg",
+        "bytes": 95133,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3AGoreuon_Corau_Meibion_Cymru_-_The_Very_Best_Of_Welsh_Male_Choirs%2C_album_cover.jpg&oldid=1275509098",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "1142a552dfd6e76577a3ecc7950a3afa606c27716afec3cb2c3f9016df02f4cc"
+      }
+    },
+    {
+      "id": "sain-58645400",
+      "group": "emrys-jones",
+      "split": "calibration",
+      "title": "Nico Annwyl",
+      "artist": "Emrys Jones",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "“Nico Annwyl …”",
+      "titleBounds": [
+        [
+          0.06,
+          0.068,
+          0.94,
+          0.1662
+        ]
+      ],
+      "characteristics": [
+        "serif",
+        "curving photo texture behind title",
+        "quoted title",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58645400.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/c/c8/Nico_Annwyl%2C_album_cover.jpg",
+        "bytes": 146683,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3ANico_Annwyl%2C_album_cover.jpg&oldid=905116928",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "defe8fd9d483504417e7d42549d121f86e968e8882981df233a1d86f5728b99b"
+      }
+    },
+    {
+      "id": "sain-58644703",
+      "group": "hennessy",
+      "split": "development",
+      "title": "Thoughts & Memories",
+      "artist": "Frank Hennessy",
+      "languages": "eng",
+      "titleExpectation": "printed",
+      "printedTitle": "Thoughts & Memories",
+      "titleBounds": [
+        [
+          0.5525,
+          0.8086,
+          0.95,
+          0.9345
+        ]
+      ],
+      "characteristics": [
+        "multiline serif",
+        "low-contrast outdoor image",
+        "low-resolution artwork"
+      ],
+      "artwork": {
+        "file": "sain-58644703.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/8/88/Thoughts_%26_Memories%2C_album_cover.jpg",
+        "bytes": 151629,
+        "creator": "Sain (Recordiau) Cyf.",
+        "evidence": "https://commons.wikimedia.org/w/index.php?title=File%3AThoughts_%26_Memories%2C_album_cover.jpg&oldid=1187813059",
+        "source": "licensed",
+        "analyze": true,
+        "license": "CC-BY-SA-3.0",
+        "permission": "VRT",
+        "sha256": "7bfc0dd85170a27a452279422b1fbb69d21eec0a7f701b61e5b3cf5f9964f0ad"
+      }
+    }
+  ]
+}

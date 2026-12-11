@@ -1,4 +1,7 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
+import { neutralDirection } from "../../shared/typography";
 import { demoAudio } from "../../src/visualizer/demo";
 import { ratio, type Rgb, type ThemeRecipe } from "../../src/visualizer/palette";
 
@@ -301,6 +304,173 @@ test("late artwork keeps the current lyric steady and activates at the next time
   expect(shape).toBeLessThan(1.55);
 });
 
+
+test("a catalog typography upgrade waits for the next lyric cue during playback", async ({ page }) => {
+  test.setTimeout(45_000);
+  await page.goto("/local-audio");
+  const wordmark = await readFile(new URL("./fixtures/typography-wordmark.png", import.meta.url));
+  const wordmarkHash = createHash("sha256").update(wordmark).digest("hex");
+  const lettering = {
+    id: "fixture.wordmark", hash: wordmarkHash, role: "album-title", text: "Fixture album",
+    classification: "wordmark", source: "https://example.com/fixture-wordmark", license: "Original test artwork",
+    version: 1, transformation: "scale-proportionally", width: 128, height: 32,
+  };
+  const bytes = await readFile("node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2");
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const family = `Chromo-${hash}`;
+  const font = {
+    id: "fixture.regular", family: "Fixture", variant: "Regular", hash, notice: "a".repeat(64),
+    classification: "sans", weight: 400, italic: false, axes: [{ tag: "wght", min: 100, default: 400, max: 1000 }], scripts: ["Latn"], languages: ["en"],
+    coverage: [[32, 126]],
+  };
+  let releaseProfile: (() => void) | undefined;
+  const profileReady = new Promise<void>((resolve) => { releaseProfile = resolve; });
+  let requests = 0;
+  await page.route("**/api/typography/profile?*", async (route) => {
+    const artworkHash = new URL(route.request().url()).searchParams.get("id");
+    const attempt = ++requests;
+    const initial = attempt === 1;
+    if (attempt === 2) {
+      await route.fulfill({ status: 503 });
+      return;
+    }
+    if (!initial) await profileReady;
+    await route.fulfill({ json: { profile: {
+      id: initial ? "fixture-pending" : "fixture-resolved", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
+      resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: hash, modelVersion: null,
+      edition: { key: "fixture.release", title: "Fixture album", artist: "Fixture artist", edition: "Original",
+        artworkHash, references: [], evidence: "Browser test fixture." },
+      direction: neutralDirection, recognition: null,
+      ...(initial ? { recognitionPending: true } : {}),
+      roles: initial ? {
+        "album-title": { method: "authorized-lettering", alternatives: [], lettering },
+        "track-title": { method: "authorized-lettering", alternatives: [], lettering: { ...lettering, role: "track-title" } },
+      } : {
+        "primary-lyrics": { method: "verified-original", alternatives: [], font },
+        "album-title": { method: "knowledge-based-substitute", alternatives: [], font, axes: { wght: 650 }, substitute: {
+          role: "album-title", originalFontId: "fixture.original", originalFamily: "Fixture Original",
+          substituteFontId: font.id, reason: "The original license does not allow delivery.",
+          reviewedOn: "2026-12-11",
+        } },
+      },
+    } } });
+  });
+  await page.route(`**/api/typography/asset?hash=${hash}`, (route) =>
+    route.fulfill({ body: bytes, contentType: "font/woff2" }));
+  await page.route(`**/api/typography/asset?hash=${wordmarkHash}`, (route) =>
+    route.fulfill({ body: wordmark, contentType: "image/png" }));
+  await page.getByLabel("Audio file", { exact: true }).setInputFiles({
+    name: "fixture.wav", mimeType: "audio/wav", buffer: Buffer.from(await demoAudio(50).arrayBuffer()),
+  });
+  await page.getByLabel("Recording title", { exact: true }).fill("Catalog fixture");
+  await page.getByLabel("Album", { exact: true }).fill("Fixture album");
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 32;
+    canvas.height = 32;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas unavailable");
+    context.fillStyle = "#142d60";
+    context.fillRect(0, 0, 32, 32);
+    return canvas.toDataURL().split(",")[1];
+  });
+  await page.getByLabel("Album artwork (optional)").setInputFiles({
+    name: "fixture.png", mimeType: "image/png", buffer: Buffer.from(png, "base64"),
+  });
+  await page.getByRole("button", { name: "Open player" }).click();
+  await page.getByRole("button", { name: "Album theme", exact: true }).click();
+  const request = page.waitForRequest("**/api/typography/profile?*");
+  await page.getByRole("button", { name: "Check the catalog for this cover" }).click();
+  await request;
+  await page.getByRole("button", { name: "Back to lyrics" }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Import lyrics", exact: true }).click();
+  const lyricsFile = page.getByLabel("Import lyrics for this recording");
+  await expect(lyricsFile).toBeEnabled();
+  await lyricsFile.setInputFiles({
+    name: "lyrics.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ kind: "timed",
+      lines: [{ kind: "line", id: "first", startMs: 100, endMs: 8_000, text: "First phrase" },
+        { kind: "line", id: "second", startMs: 8_000, endMs: 12_000, text: "Next phrase" }],
+    })),
+  });
+  await expect(page.getByText("Imported and selected for this track.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect.poll(() => requests, { timeout: 15_000 }).toBe(2);
+  await page.getByRole("button", { name: "Album theme", exact: true }).click();
+  await expect(page.locator('[data-profile-id="fixture-pending"]').first()).toBeVisible();
+  await page.getByRole("button", { name: "Back to lyrics" }).filter({ visible: true }).click();
+  await expect.poll(() => requests, { timeout: 15_000 }).toBe(3);
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  const audio = page.locator("audio");
+  const line = sleeve(page).locator(".lyric-active");
+  await expect(line).toHaveText("First phrase");
+  const mark = sleeve(page).locator('.album-typography-title img[alt="Fixture album"]');
+  await expect(mark).toHaveCount(1);
+  await expect(mark).toBeVisible();
+  await expect.poll(() => mark.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(128);
+  await expect(page.getByRole("heading", { name: "Catalog fixture" })).toBeVisible();
+  await expect(line.getByRole("img")).toHaveCount(0);
+  const before = await audio.evaluate((element: HTMLAudioElement) => element.currentTime);
+  releaseProfile?.();
+  await expect.poll(() => page.evaluate((name) =>
+    Array.from(document.fonts).some((face) => face.family === name && face.status === "loaded"), family)).toBe(true);
+  await expect(line).toHaveText("First phrase");
+  await expect(line).not.toHaveCSS("font-family", new RegExp(family));
+  await expect(audio).toHaveJSProperty("paused", false);
+  await expect.poll(() => audio.evaluate((element: HTMLAudioElement) => element.currentTime)).toBeGreaterThan(before);
+  await audio.evaluate((element: HTMLAudioElement) => { element.currentTime = 6; });
+  await expect(line).toHaveText("First phrase");
+  await expect(line).not.toHaveCSS("font-family", new RegExp(family));
+  await expect(line).toHaveText("Next phrase");
+  await expect(line).toHaveCSS("font-family", new RegExp(family));
+  await expect(mark).toHaveCount(0);
+  const albumTitle = sleeve(page).locator(".album-typography-title").filter({ hasText: /^Fixture album$/ });
+  await expect(albumTitle).toHaveCSS("font-variation-settings", '"wght" 650');
+  await expect(audio).toHaveJSProperty("paused", false);
+  await page.getByRole("button", { name: "Album theme", exact: true }).click();
+  await expect(page.getByText("Reviewed substitute · Fixture Regular", { exact: true })).toBeVisible();
+  await expect(page.getByText("Original typeface: Fixture Original", { exact: true })).toBeVisible();
+  await expect(page.getByText("The original license does not allow delivery.", { exact: true })).toBeVisible();
+});
+
+for (const source of ["OCR", "reviewed"]) {
+  test(`returning to an album checks whether its ${source} profile is still available`, async ({ page }) => {
+    await pairRecordings(page);
+    const inspector = page.getByRole("button", { name: "Album theme", exact: true });
+    let allowed = true;
+    let originalHash: string | null = null;
+    let originalLookups = 0;
+    await page.route("**/api/typography/profile?*", async (route) => {
+      const artworkHash = new URL(route.request().url()).searchParams.get("id");
+      originalHash ??= artworkHash;
+      if (artworkHash === originalHash) originalLookups += 1;
+      const profile = allowed && artworkHash === originalHash ? {
+        id: "fixture-recognized", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
+        resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: "a".repeat(64), modelVersion: source === "OCR" ? "fixture-ocr" : null,
+        edition: { key: "fixture.release", title: "Morning", artist: "Fixture artist", edition: "Original",
+          artworkHash, references: [], evidence: "Browser test fixture." },
+        direction: neutralDirection, recognition: null, roles: {},
+      } : null;
+      await route.fulfill({ json: { profile }, headers: { "cache-control": "no-store" } });
+    });
+
+    await inspector.click();
+    await page.getByRole("button", { name: "Check the catalog for this cover" }).click();
+    const recognized = page.locator('[data-profile-id="fixture-recognized"]').first();
+    await expect(recognized).toBeVisible();
+    await page.getByRole("button", { name: "Back to lyrics" }).filter({ visible: true }).click();
+    await back(page).click();
+    await expect(page.getByRole("heading", { name: "Night Recording" })).toBeFocused();
+    allowed = false;
+    await next(page).click();
+    await expect(page.getByRole("heading", { name: "Morning Recording" })).toBeFocused();
+    await inspector.click();
+    const lookup = page.getByRole("button", { name: "Check the catalog for this cover" });
+    if (await lookup.isVisible()) await lookup.click();
+    await expect.poll(() => originalLookups).toBe(2);
+    await expect(recognized).toHaveCount(0);
+  });
+}
 
 test("a decoded cover from a discarded queue cannot take over the current sleeve", async ({ page }) => {
   await holdArtwork(page, "afterimage.png");

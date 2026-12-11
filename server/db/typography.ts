@@ -1,0 +1,375 @@
+import { neon } from "@neondatabase/serverless";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/neon-http";
+import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import { z } from "zod";
+import type { UserId } from "../../shared/contracts";
+import {
+  type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
+  type ReleaseEdition, type ReleaseReference, type RenderingFont, type TypographyFeedback, type TypographyOverride,
+  type TypographyRole, assetHash, catalogFont, fontCovers, fontId, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyOverride, typographyRecognitionRoles, typographyRoles,
+} from "../../shared/typography";
+import {
+  profiles, typographyAssets, typographyCatalog, typographyEditions,
+  typographyJobs, typographyKnowledge, typographyLettering, typographyOverrides, typographyProfiles,
+  typographyReferences,
+} from "./schema";
+
+import { purgeUnauthorizedTypography, retainsArtworkRecognition, typographyJobId, typographyModelVersion } from "./typography-job";
+
+const resolverVersion = "typography-1";
+function decodeStoredArray<T>(schema: z.ZodType<T[]>) {
+  // Profile IDs include the JSONB object's key order. Validate without rebuilding it.
+  const stored = z.custom<T[]>((value) => schema.safeParse(value).success);
+  return (value: string) => stored.parse(JSON.parse(value));
+}
+const decodeClaims = decodeStoredArray(knowledgeClaim.array());
+const decodeLettering = decodeStoredArray(letteringAsset.array());
+const hashOf = async (value: string) => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+};
+
+type Catalog = (typeof typographyCatalog.$inferSelect)[];
+
+function authorizedFont(catalog: Catalog, id: string) {
+  const row = catalog.find((item) => item.key === id);
+  if (!row?.renderHash || !row.noticeHash) return;
+  const font = renderingFont.safeParse({ ...row.entry, id, hash: row.renderHash, notice: row.noticeHash });
+  return font.success ? font.data : undefined;
+}
+
+const familyVariantMetadata = renderingFont.pick({ family: true, variant: true, weight: true, italic: true })
+  .extend({ familyId: fontId });
+
+function sameFamilyVariant(catalog: Catalog, id: string, text: string) {
+  const original = familyVariantMetadata.safeParse(catalog.find((row) => row.key === id)?.entry);
+  if (!original.success) return;
+  const { familyId, family, variant, italic, weight } = original.data;
+  const candidates = catalog.flatMap((row) => {
+    if (row.key === id || row.entry.familyId !== familyId) return [];
+    const font = authorizedFont([row], row.key);
+    return font && fontCovers(font, text) ? [font] : [];
+  });
+  candidates.sort((first, second) =>
+    Number(first.italic !== italic) - Number(second.italic !== italic) ||
+    Math.abs(first.weight - weight) - Math.abs(second.weight - weight) ||
+    first.id.localeCompare(second.id));
+  const font = candidates[0];
+  if (font) return { font, sameFamilyOriginal: { family, variant } };
+}
+
+type RoleProfile = NonNullable<AlbumTypographyProfile["roles"][TypographyRole]>;
+
+function identificationFor(claims: KnowledgeClaim[]): RoleProfile["identification"] {
+  const reviewed = reviewedTypefaceClaims(claims);
+  const verified = reviewed.find((claim) => ["official", "documented"].includes(claim.tier));
+  if (hasConflictingTypefaceClaims(reviewed)) return { status: "conflicting", claims };
+  if (verified) return { status: "verified", fontId: verified.fontId, claims };
+  const corroborated = reviewed[0];
+  if (corroborated && hasIndependentTypefaceCorroboration(reviewed)) {
+    return { status: "probable", fontId: corroborated.fontId, claims };
+  }
+  if (claims.some((claim) => claim.status !== "withdrawn")) return { status: "proposed", claims };
+}
+
+const proceduralClasses = {
+  flat: "reading", ink: "serif", chrome: "geometric", metal: "condensed", neon: "geometric",
+  glass: "sans", foil: "engraved", distressed: "serif", halftone: "monospace", iridescent: "display",
+} satisfies Record<NonNullable<ReleaseEdition["direction"]>["material"], string>;
+
+function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Catalog, catalogVersion: string | null, recognition: Recognition | null,
+  claims: KnowledgeClaim[], lettering: LetteringAsset[], inspired?: RenderingFont): RoleProfile {
+  const identification = identificationFor(claims.filter((claim) => claim.role === role));
+  const original = identification?.status === "verified" ? identification.fontId : undefined;
+  const originalEntry = original ? catalog.find(({ key }) => key === original) : undefined;
+  const verified = original ? authorizedFont(catalog, original) : undefined;
+  const asset = matchingCoverLettering(lettering, release, role);
+  const text = (role === "album-title" ? release.title : role === "artist-name" ? release.artist : undefined)?.normalize("NFC");
+  const regions = recognition?.regions.filter((region) => region.role === role) ?? [];
+  const candidateIds = [...new Set(regions.flatMap(({ candidates }) => candidates.map(({ fontId }) => fontId)))];
+  const alternatives = candidateIds.flatMap((id) => {
+    const font = authorizedFont(catalog, id);
+    return font && (!text || fontCovers(font, text)) ? [catalogFont.parse(font)] : [];
+  }).slice(0, 12);
+  let originalDelivery: RoleProfile["originalDelivery"];
+  if (original) {
+    if (!catalogVersion) originalDelivery = "catalog-unavailable";
+    else if (!originalEntry) originalDelivery = "not-in-catalog";
+    else if (!originalEntry.renderHash || !originalEntry.noticeHash) originalDelivery = "no-delivery-asset";
+    else if (!verified) originalDelivery = "invalid-asset-metadata";
+    else if (text && !fontCovers(verified, text)) originalDelivery = "missing-glyphs";
+    else originalDelivery = "available";
+  }
+  const evidence = { identification, alternatives, originalDelivery };
+  if (verified && originalDelivery === "available") {
+    return { method: "verified-original", font: verified, ...evidence };
+  }
+  if (asset) return { method: "authorized-lettering", lettering: asset, ...evidence };
+  const reviewedOriginal = identification?.status === "verified" && hasReviewedOriginalTypeface(claims, role)
+    ? identification.fontId : undefined;
+  const sibling = reviewedOriginal && text && sameFamilyVariant(catalog, reviewedOriginal, text);
+  if (sibling) return { method: "same-family-variant", ...sibling, ...evidence };
+  const substitute = reviewedOriginal
+    ? release.reviewedSubstitutes?.find((record) =>
+      record.role === role && record.originalFontId === reviewedOriginal)
+    : undefined;
+  const substituteFont = substitute && authorizedFont(catalog, substitute.substituteFontId);
+  if (substituteFont && text && fontCovers(substituteFont, text)) {
+    return { method: "knowledge-based-substitute", font: substituteFont, substitute, ...evidence };
+  }
+  const matches = new Set(regions.flatMap((region) => region.match ? [region.match] : []));
+  const matchedRegion = matches.size === 1 ? regions.find((region) => region.match) : undefined;
+  const match = matchedRegion?.match;
+  const font = match ? authorizedFont(catalog, match) : undefined;
+  const axes = matchedRegion?.candidates.find((candidate) => candidate.fontId === match)?.axes;
+  if (font && (!text || fontCovers(font, text))) return { method: "visual-match", font, axes, ...evidence };
+  const procedural = release.direction && ["album-title", "artist-name", "track-title"].includes(role);
+  return { method: procedural ? "procedural" : "neutral-fallback",
+    font: procedural && role !== "artist-name" ? inspired : undefined, ...evidence };
+}
+
+export function neonTypographyRepository(url: string) {
+  return typographyRepository(drizzle(neon(url, { fetchOptions: { redirect: "error" } })));
+}
+
+export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
+  async function font(id: string) {
+    const rows = await db.select().from(typographyCatalog)
+      .where(and(eq(typographyCatalog.key, id), eq(typographyCatalog.active, true)));
+    return authorizedFont(rows, id);
+  }
+
+  async function getOverride(owner: UserId, release: string, role: TypographyRole) {
+    const [latest] = await db.select({ version: typographyOverrides.version, value: typographyOverrides.value })
+      .from(typographyOverrides).where(and(eq(typographyOverrides.owner, owner),
+        eq(typographyOverrides.editionKey, release), eq(typographyOverrides.role, role)))
+      .orderBy(desc(typographyOverrides.version)).limit(1);
+    return latest ?? { version: 0, value: null };
+  }
+
+  return {
+    async profile(reference: ReleaseReference, corroborating: readonly ReleaseReference[] = []) {
+      const referenceKeys = [...new Set([reference, ...corroborating].map(({ provider, id }) => `${provider}:${id}`))];
+      const matchingEdition = db.select({ key: typographyReferences.editionKey }).from(typographyReferences)
+        .where(inArray(typographyReferences.key, referenceKeys))
+        .groupBy(typographyReferences.editionKey)
+        .having(sql`count(*) = ${referenceKeys.length}`);
+      const [record] = await db.select({
+        release: typographyEditions.release,
+        grant: typographyEditions.artworkGrant,
+        catalogVersion: sql<string | null>`(
+          select case when min(${typographyCatalog.catalogVersion}) = max(${typographyCatalog.catalogVersion})
+            then min(${typographyCatalog.catalogVersion}) end
+          from ${typographyCatalog} where ${typographyCatalog.active}
+        )`,
+        claims: sql`(
+          select coalesce(jsonb_agg((${typographyKnowledge.claim} - 'decision')
+            order by ${typographyKnowledge.createdAt} desc, ${typographyKnowledge.id}), '[]'::jsonb)::text
+          from ${typographyKnowledge}
+          where ${typographyKnowledge.editionKey} = ${typographyEditions.key} and ${typographyKnowledge.active}
+        )`.mapWith(decodeClaims),
+        lettering: sql`(
+          select coalesce(jsonb_agg(${typographyLettering.lettering} order by ${typographyLettering.id}), '[]'::jsonb)::text
+          from ${typographyLettering}
+          where ${typographyLettering.editionKey} = ${typographyEditions.key} and ${typographyLettering.active}
+            and ${typographyLettering.hash} = ${typographyLettering.lettering}->>'hash'
+        )`.mapWith(decodeLettering),
+      })
+        .from(typographyReferences)
+        .innerJoin(typographyEditions, eq(typographyEditions.key, typographyReferences.editionKey))
+        .where(and(
+          eq(typographyReferences.key, `${reference.provider}:${reference.id}`),
+          eq(typographyEditions.active, true),
+          referenceKeys.length > 1 ? inArray(typographyEditions.key, matchingEdition) : undefined,
+        ));
+      if (!record) return null;
+      const { release, grant, catalogVersion, claims, lettering } = record;
+      let analysis: Recognition | null = null;
+      let recognitionPending = false;
+      if (release.artworkHash && catalogVersion && grant?.analyze === true && grant.retainDerived === true &&
+          grant.sha256 === release.artworkHash && (grant.source === "owned" || grant.source === "licensed")) {
+        const currentIds = [undefined, ...typographyRecognitionRoles.map((role) => [role] as const)].map((scope) =>
+          sql`(select ${typographyJobId(catalogVersion, scope)} from typography_editions e
+            where e.key = ${release.key} and e.active)`);
+        const currentIdsSql = sql.join(currentIds, sql`, `);
+        const resolved = typographyRecognitionRoles.filter((role) =>
+          hasReviewedOriginalTypeface(claims, role) || matchingCoverLettering(lettering, release, role));
+        for (const role of resolved) {
+          await db.execute(sql`
+            update typography_jobs j set status = 'stale', lease = null, updated_at = now()
+            from typography_editions e where e.key = ${release.key} and e.active and j.edition_key = e.key
+              and j.status in ('pending', 'processing', 'retryable')
+              and j.role_scope @> ARRAY[${role}]::text[] and j.id in (${currentIdsSql})
+          `);
+        }
+        const readJobs = () => db.select({
+          id: typographyJobs.id, status: typographyJobs.status, roleScope: typographyJobs.roleScope,
+          result: typographyJobs.result, updatedAt: typographyJobs.updatedAt,
+        }).from(typographyJobs).where(and(eq(typographyJobs.editionKey, release.key), or(
+          ...currentIds.map((id) => eq(typographyJobs.id, id)),
+        )));
+        let jobs = await readJobs();
+        const requested = typographyRecognitionRoles.filter((role) => !resolved.includes(role));
+        const unfinished = ["pending", "processing", "retryable"];
+        const missing = requested.filter((role) => !jobs.some((job) => job.roleScope.includes(role) &&
+          (unfinished.includes(job.status) || job.status === "completed")));
+        if (missing.length) {
+          const roleArray = sql`ARRAY[${sql.join(missing.map((role) => sql`${role}`), sql`, `)}]::text[]`;
+          await db.execute(sql`
+            insert into typography_jobs (id, edition_key, artwork_hash, catalog_version, model_version, role_scope, status)
+            select ${typographyJobId(catalogVersion, missing)}, e.key, e.release->>'artworkHash', ${catalogVersion},
+              ${typographyModelVersion}, ${roleArray}, 'pending'
+            from typography_editions e where e.key = ${release.key} and e.active
+              and e.artwork_grant->>'analyze' = 'true' and e.artwork_grant->>'retainDerived' = 'true'
+              and e.artwork_grant->>'source' in ('owned', 'licensed')
+              and e.artwork_grant->>'sha256' = e.release->>'artworkHash'
+            on conflict (id) do update set status = 'pending', attempts = 0, result = null, lease = null,
+              updated_at = now(), available_at = now()
+            where typography_jobs.status in ('restricted', 'stale')
+          `);
+          jobs = await readJobs();
+        }
+        recognitionPending = jobs.some((job) =>
+          unfinished.includes(job.status) && requested.some((role) => job.roleScope.includes(role)));
+        const completed = jobs.filter((job) => job.status === "completed" && job.result !== null);
+        const latestResult = [...completed].sort((first, second) => second.updatedAt.getTime() - first.updatedAt.getTime())[0]?.result;
+        if (latestResult) {
+          const regions = new Map<string, Recognition["regions"][number]>();
+          for (const role of typographyRecognitionRoles) {
+            const source = completed.filter((job) => job.roleScope.includes(role))
+              .sort((first, second) => second.updatedAt.getTime() - first.updatedAt.getTime())[0]?.result;
+            for (const region of source?.regions.filter((item) => item.role === role) ?? []) {
+              regions.set(JSON.stringify([region.role, region.text, region.bounds, region.orientation]), region);
+            }
+          }
+          analysis = { ...latestResult, regions: [...regions.values()] };
+        }
+      } else {
+        await db.execute(purgeUnauthorizedTypography(release.key));
+      }
+      const ids = [...new Set([
+        ...claims.map((claim) => claim.fontId),
+        ...release.reviewedSubstitutes?.map(({ substituteFontId }) => substituteFontId) ?? [],
+        ...analysis?.regions.flatMap(({ candidates }) => candidates.map(({ fontId }) => fontId)) ?? [],
+      ])];
+      const originalIds = claims.filter(({ role, status, tier }) =>
+        (role === "album-title" || role === "artist-name") && status === "reviewed" &&
+        (tier === "official" || tier === "documented")).map(({ fontId }) => fontId);
+      const siblingFamilies = db.select({ familyId: sql<string>`${typographyCatalog.entry}->>'familyId'` })
+        .from(typographyCatalog).where(and(
+          eq(typographyCatalog.active, true), eq(typographyCatalog.catalogVersion, catalogVersion ?? ""),
+          inArray(typographyCatalog.key, originalIds),
+        ));
+      const catalog = ids.length && catalogVersion ? await db.select().from(typographyCatalog).where(and(
+        eq(typographyCatalog.active, true), eq(typographyCatalog.catalogVersion, catalogVersion),
+        or(inArray(typographyCatalog.key, ids), originalIds.length ? and(
+          sql`${typographyCatalog.renderHash} is not null`,
+          inArray(sql<string>`${typographyCatalog.entry}->>'familyId'`, siblingFamilies),
+        ) : undefined),
+      )) : [];
+      let inspired: RenderingFont | undefined;
+      if (release.direction && catalogVersion) {
+        const classification = proceduralClasses[release.direction.material];
+        const choices = await db.select().from(typographyCatalog).where(and(eq(typographyCatalog.active, true),
+          eq(typographyCatalog.catalogVersion, catalogVersion), sql`${typographyCatalog.renderHash} is not null`,
+          sql`${typographyCatalog.entry}->>'classification' = ${classification}`,
+        )).orderBy(typographyCatalog.key).limit(8);
+        for (const choice of choices) {
+          const candidate = authorizedFont(choices, choice.key);
+          if (candidate && fontCovers(candidate, release.title)) { inspired = candidate; break; }
+        }
+      }
+      const roles: AlbumTypographyProfile["roles"] = {};
+      for (const role of typographyRoles) {
+        roles[role] = roleProfile(role, release, catalog, catalogVersion, analysis, claims, lettering, inspired);
+      }
+      const snapshot = {
+        schemaVersion: 1, status: analysis || Object.values(roles).some((role) =>
+          ["verified-original", "same-family-variant", "authorized-lettering", "knowledge-based-substitute"].includes(role.method)) ? "resolved" : "provisional",
+        edition: release, resolverVersion, catalogVersion, modelVersion: analysis?.model ?? null,
+        roles, direction: release.direction ?? neutralDirection, recognition: grant?.publishEvidence === true ? analysis : null,
+      } satisfies Omit<AlbumTypographyProfile, "id" | "resolvedAt">;
+      const withRecognitionState = (profile: AlbumTypographyProfile): AlbumTypographyProfile =>
+        recognitionPending ? { ...profile, recognitionPending: true } : profile;
+      const id = await hashOf(JSON.stringify(snapshot));
+      const eligibleEdition = analysis ? sql`
+        from typography_editions e
+        where e.key = ${release.key} and ${retainsArtworkRecognition(sql`${analysis.artworkHash}`)}
+          ${snapshot.recognition ? sql`and e.artwork_grant->'publishEvidence' = 'true'::jsonb` : sql``}
+      ` : undefined;
+      const readSavedProfile = () => db.select({ profile: typographyProfiles.profile }).from(typographyProfiles)
+        .where(and(eq(typographyProfiles.id, id), eligibleEdition ? sql`exists (select 1 ${eligibleEdition})` : undefined));
+      const [cached] = await readSavedProfile();
+      if (cached) return withRecognitionState(cached.profile);
+      const profile: AlbumTypographyProfile = { id, resolvedAt: new Date().toISOString(), ...snapshot };
+      const insert = db.insert(typographyProfiles);
+      const [saved] = await (eligibleEdition ? insert.select(sql`
+        select ${id}, e.key, ${JSON.stringify(profile)}::jsonb, now()
+        ${eligibleEdition} for share of e
+      `) : insert.values({ id, editionKey: release.key, profile }))
+        .onConflictDoNothing().returning({ profile: typographyProfiles.profile });
+      if (saved) return withRecognitionState(saved.profile);
+      const [winner] = await readSavedProfile();
+      return winner ? withRecognitionState(winner.profile) : analysis ? null : withRecognitionState(profile);
+    },
+
+    async catalog(query: string) {
+      const rows = await db.select().from(typographyCatalog)
+        .where(and(eq(typographyCatalog.active, true), sql`${typographyCatalog.renderHash} is not null`,
+          sql`strpos(lower(concat_ws(' ', ${typographyCatalog.entry}->>'family', ${typographyCatalog.entry}->>'variant',
+            ${typographyCatalog.entry}->>'classification', ${typographyCatalog.entry}->>'aliases')), ${query.toLocaleLowerCase()}) > 0`))
+        .orderBy(typographyCatalog.key).limit(30);
+      return rows.flatMap((row) => {
+        const selected = authorizedFont(rows, row.key);
+        return selected ? [catalogFont.parse(selected)] : [];
+      });
+    },
+
+    font,
+
+    async asset(hash: string) {
+      const [asset] = await db.select().from(typographyAssets).where(and(eq(typographyAssets.hash, hash),
+        sql`(exists (select 1 from ${typographyCatalog} where active and (render_hash = ${hash} or notice_hash = ${hash}
+          or (render_hash is not null and notice_hash is not null and entry->'subset'->>'sha256' = ${hash})))
+          or exists (select 1 from ${typographyLettering} l
+            join ${typographyEditions} e on e.key = l.edition_key where l.active and e.active and l.hash = ${hash}))`,
+      ));
+      return asset;
+    },
+
+    getOverride,
+
+    async saveOverride(owner: UserId, release: string, role: TypographyRole, value: TypographyOverride | null) {
+      if (!assetHash.safeParse(release).success) {
+        const [edition] = await db.select({ key: typographyEditions.key }).from(typographyEditions)
+          .where(and(eq(typographyEditions.key, release), eq(typographyEditions.active, true)));
+        if (!edition) return null;
+      }
+      if (value?.fontId && !(await font(value.fontId))) return null;
+      await db.insert(profiles).values({ clerkUserId: owner }).onConflictDoNothing();
+      const override = typographyOverride.nullable();
+      const canonicalValue = JSON.stringify(override.parse(value));
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const current = await getOverride(owner, release, role);
+        if (JSON.stringify(override.parse(current.value)) === canonicalValue) return current;
+        const { version } = current;
+        const [saved] = await db.insert(typographyOverrides).values({ owner, editionKey: release, role, version: version + 1, value })
+          .onConflictDoNothing().returning({ version: typographyOverrides.version, value: typographyOverrides.value });
+        if (saved) return saved;
+      }
+      throw new Error("Concurrent typography override writes");
+    },
+
+    async feedback(owner: UserId, report: TypographyFeedback) {
+      const [edition] = await db.select({ key: typographyEditions.key }).from(typographyEditions)
+        .where(and(eq(typographyEditions.key, report.release), eq(typographyEditions.active, true)));
+      if (!edition) return;
+      await db.insert(profiles).values({ clerkUserId: owner }).onConflictDoNothing();
+      const [saved] = await db.select({
+        id: sql<string | null>`public.submit_typography_feedback(${owner}, ${JSON.stringify(report)}::jsonb)`,
+      }).from(profiles).where(eq(profiles.clerkUserId, owner));
+      return saved?.id ?? undefined;
+    },
+  };
+}

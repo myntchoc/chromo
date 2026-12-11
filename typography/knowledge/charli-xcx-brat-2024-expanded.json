@@ -1,0 +1,13 @@
+{
+  "release": {
+    "key": "charli-xcx.brat.2024.expanded",
+    "title": "Brat and it’s the same but there’s three more songs so it’s not",
+    "artist": "Charli xcx",
+    "edition": "2024 expanded album (18 tracks)",
+    "artworkHash": null,
+    "references": [
+      { "provider": "apple", "id": "1750468119" }
+    ],
+    "evidence": "Apple Music lists the 18-track edition at https://music.apple.com/us/album/brat-and-its-the-same-but-theres-three-more-songs-so-its-not/1750468113 and identifies 360 from that edition at https://music.apple.com/us/song/1750468119."
+  }
+}

@@ -1,0 +1,200 @@
+[
+  {
+    "id": "substance-factory-1988-cd",
+    "profile": {
+      "id": "d24a8654ec0da2c07a28dd3a47ead06261957770aeb8751fc72d0ad5398b2a2b",
+      "edition": {
+        "key": "joy-division.substance.1988.factory-cd",
+        "title": "Substance",
+        "artist": "Joy Division",
+        "edition": "1988 UK Factory CD FACD 250",
+        "artworkHash": null,
+        "references": [
+          {
+            "provider": "musicbrainz-release",
+            "id": "e82593ba-55f7-4e03-a003-fff0643ff972"
+          }
+        ],
+        "evidence": "The MusicBrainz release lists the Factory CD catalogue number and barcode. https://musicbrainz.org/release/e82593ba-55f7-4e03-a003-fff0643ff972"
+      },
+      "resolverVersion": "typography-1",
+      "modelVersion": null,
+      "catalogVersion": null,
+      "schemaVersion": 1,
+      "resolvedAt": "2026-12-11T08:12:01.882Z",
+      "status": "provisional",
+      "roles": {
+        "album-title": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "artist-name": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "track-title": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "translation": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "romanization": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "primary-lyrics": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "secondary-lyrics": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        }
+      },
+      "direction": {
+        "material": "flat",
+        "texture": 0,
+        "tracking": 0,
+        "width": 1,
+        "slant": 0,
+        "composition": "start",
+        "motion": "restrained"
+      },
+      "recognition": null
+    }
+  },
+  {
+    "id": "cabin-fever-apple-us-2025",
+    "profile": {
+      "id": "2df7fbedeb261b40ba492cdec7bcfb5bad5bf75b95a7cd26493da6b813c12a42",
+      "edition": {
+        "key": "alex-van-pelt.cabin-fever.2025.apple-us",
+        "title": "Cabin Fever",
+        "artist": "Alex Van Pelt",
+        "edition": "2025 US Apple Music release",
+        "artworkHash": null,
+        "references": [
+          {
+            "provider": "apple",
+            "id": "1821208531"
+          }
+        ],
+        "evidence": "Apple Music identifies the 2025 US album and its artist. https://music.apple.com/us/album/cabin-fever/1821208531"
+      },
+      "resolverVersion": "typography-1",
+      "modelVersion": null,
+      "catalogVersion": null,
+      "schemaVersion": 1,
+      "resolvedAt": "2026-12-11T08:12:01.904Z",
+      "status": "provisional",
+      "roles": {
+        "album-title": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "artist-name": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "track-title": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "translation": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "romanization": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "primary-lyrics": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "secondary-lyrics": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        }
+      },
+      "direction": {
+        "material": "flat",
+        "texture": 0,
+        "tracking": 0,
+        "width": 1,
+        "slant": 0,
+        "composition": "start",
+        "motion": "restrained"
+      },
+      "recognition": null
+    }
+  },
+  {
+    "id": "devorantes-2020-vinyl",
+    "profile": {
+      "id": "8fa94e9eb21b200bde499a2a5b4148d976c9563e103092f8e2204d18e1154e27",
+      "edition": {
+        "key": "devorantes",
+        "title": "Dévorantes",
+        "artist": "Aloïse Sauvage",
+        "edition": "2020 vinyl LP",
+        "artworkHash": null,
+        "references": [
+          {
+            "provider": "barcode",
+            "id": "0602508656729"
+          }
+        ],
+        "evidence": "CD Hal identifies the LP and EAN 0602508656729. https://www.cdhal.nl/aloise-sauvage-devorantes-lp"
+      },
+      "resolverVersion": "typography-1",
+      "modelVersion": null,
+      "catalogVersion": null,
+      "schemaVersion": 1,
+      "resolvedAt": "2026-12-11T08:12:01.913Z",
+      "status": "provisional",
+      "roles": {
+        "album-title": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "artist-name": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "track-title": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "translation": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "romanization": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "primary-lyrics": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        },
+        "secondary-lyrics": {
+          "method": "neutral-fallback",
+          "alternatives": []
+        }
+      },
+      "direction": {
+        "material": "flat",
+        "texture": 0,
+        "tracking": 0,
+        "width": 1,
+        "slant": 0,
+        "composition": "start",
+        "motion": "restrained"
+      },
+      "recognition": null
+    }
+  }
+]

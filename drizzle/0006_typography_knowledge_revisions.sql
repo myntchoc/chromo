@@ -1,0 +1,1 @@
+ALTER TABLE "typography_knowledge" ADD COLUMN "active" boolean DEFAULT true NOT NULL;

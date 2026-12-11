@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { type AlbumFont, albumFonts, recipeFonts } from "./album-fonts";
 import { albumTitle, coverComposition, coverSignature, coverTreatment, sameCover } from "./cover-composition";
-import type { CoverTypeface } from "./cover-lettering";
 import { artworkProfile, type ThemeRecipe } from "./palette";
 import type { LocalTrack } from "./playback";
+import { artworkDirection } from "./typography";
 
 const previewSize = 256;
 const sampleSize = 36;
@@ -17,12 +17,12 @@ type Artwork = {
   signature: Uint8Array;
   aspectRatio: number;
   preview: string;
-  typeface?: CoverTypeface;
+  direction: ReturnType<typeof artworkDirection>;
 };
-type ArtworkLoad = { file: File; snapshot?: Artwork | null; coverReady: Promise<void>; letteringReady: Promise<void> };
+type ArtworkLoad = { file: File; snapshot?: Artwork | null; coverReady: Promise<void> };
 
-export function artworkFont(artwork: Artwork | undefined, recipe: ThemeRecipe, override?: ThemeRecipe): AlbumFont {
-  return override ? recipeFonts[recipe] : artwork?.typeface?.font ?? "sans";
+export function artworkFont(recipe: ThemeRecipe, override?: ThemeRecipe): AlbumFont {
+  return override ? recipeFonts[recipe] : "sans";
 }
 
 const sameArtwork = (first: Artwork, second: Artwork) =>
@@ -76,26 +76,19 @@ export function createArtworkCache() {
         file, embedded: !track.artwork, profile: result.profile, preview,
         treatment: coverTreatment(result.composition),
         signature: result.signature, aspectRatio: result.aspectRatio,
+        direction: artworkDirection(result.composition),
       };
       const title = albumTitle(track.album);
+      const artist = albumTitle(track.artist);
       const match = title && [...entries].find(([other, value]) =>
-        other !== track && title === albumTitle(other.album) && value.snapshot && sameArtwork(snapshot, value.snapshot));
+        other !== track && title === albumTitle(other.album) && artist === albumTitle(other.artist) &&
+        value.snapshot && sameArtwork(snapshot, value.snapshot));
       const shared = match ? match[1].snapshot : undefined;
       load.snapshot = shared ? {
-        ...snapshot, profile: shared.profile, treatment: shared.treatment, typeface: shared.typeface,
+        ...snapshot, profile: shared.profile, treatment: shared.treatment, direction: shared.direction,
       } : snapshot;
     }).catch(() => { load.snapshot = null; });
-    const letteringReady = coverReady.then(async () => {
-      const cover = load.snapshot;
-      const result = await sampled;
-      if (!result || !cover || cover.typeface || entries.get(track) !== load) return;
-      const { canvas, painter } = result;
-      const { matchCoverLettering } = await import("./cover-lettering");
-      if (entries.get(track) !== load) return;
-      const typeface = await matchCoverLettering(painter.getImageData(0, 0, canvas.width, canvas.height), track.album || track.title);
-      if (typeface) load.snapshot = { ...cover, typeface };
-    }).catch(() => {});
-    const load: ArtworkLoad = { file, coverReady, letteringReady };
+    const load: ArtworkLoad = { file, coverReady };
     entries.set(track, load);
     for (const oldest of entries.keys()) {
       if (entries.size <= 3) break;
@@ -106,7 +99,8 @@ export function createArtworkCache() {
 
   function equivalent(first: LocalTrack, second: LocalTrack) {
     const title = albumTitle(first.album);
-    if (!title || title !== albumTitle(second.album)) return false;
+    const artist = albumTitle(first.artist);
+    if (!title || title !== albumTitle(second.album) || artist !== albumTitle(second.artist)) return false;
     const a = entries.get(first)?.snapshot;
     const b = entries.get(second)?.snapshot;
     return Boolean(a && b && sameArtwork(a, b));
@@ -124,11 +118,11 @@ export type ArtworkCache = ReturnType<typeof createArtworkCache>;
 
 export async function preloadLocalArtwork(cache: ArtworkCache, track: LocalTrack, theme: ThemeRecipe | undefined, sample: string, signal: AbortSignal) {
   const file = track.artwork ?? track.embeddedMedia?.cover ?? cache.get(track)?.file;
-  if (file) await cache.prepare(track, file).letteringReady;
+  if (file) await cache.prepare(track, file).coverReady;
   signal.throwIfAborted();
   const artwork = cache.get(track)?.snapshot ?? undefined;
   const recipe = theme ?? artwork?.profile.recipe ?? track.theme;
-  await document.fonts.load(albumFonts[artworkFont(artwork, recipe, theme)].face, sample);
+  await document.fonts.load(albumFonts[artworkFont(recipe, theme)].face, sample);
 }
 
 export function useLocalArtwork(cache: ArtworkCache, track: LocalTrack | undefined, embeddedCover: File | undefined, readingMetadata: boolean) {
@@ -143,7 +137,6 @@ export function useLocalArtwork(cache: ArtworkCache, track: LocalTrack | undefin
     const load = cache.prepare(track, file);
     const update = () => { if (!controller.signal.aborted) setArtwork(load.snapshot); };
     void load.coverReady.then(update);
-    void load.letteringReady.then(update);
     return () => {
       controller.abort();
       request.current?.abort();
@@ -171,9 +164,7 @@ export function useLocalArtwork(cache: ArtworkCache, track: LocalTrack | undefin
       if (request.current === controller) request.current = null;
     }
   }
-  const recognized = scan?.kind === "found" ? scan.result.typeface : undefined;
-  const typeface = recognized?.kind === "match" ? recognized : artwork?.typeface ?? recognized;
   const unavailable = artwork === null;
   const reading = file ? !artwork && !unavailable : readingMetadata;
-  return { artwork: artwork ?? undefined, reading, unavailable, typeface, canReadLettering, readLettering, scan };
+  return { artwork: artwork ?? undefined, reading, unavailable, canReadLettering, readLettering, scan };
 }

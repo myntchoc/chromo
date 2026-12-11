@@ -156,6 +156,29 @@ They do not contribute images to the real-cover cohort.
 [After Russia edition](https://music.apple.com/us/album/after-russia/1661771305) ·
 [Album Cover Design Index](https://www.behindthecovers.com/research/album-cover-design-index)
 
+### Typeface evidence embedded in original production files
+
+The CC0 booklet for Kimiko Ishizaka's *Open Goldberg Variations* includes
+live text on its front page. The PDF font resource identifies
+`ILOLTY+GillSansMT-Bold`. The title span `Open Goldberg Variations` and
+the two display lines beneath it all use that resource. The booklet
+credits graphic design to Jeffrey A. McGuire. Microsoft lists Gill Sans
+MT Bold as a distinct variant. The 4,201-face recognition catalog contains
+no Gill Sans MT face. The artwork license supplies no font distribution grant.
+
+The 1,500-pixel Commons JPEG uses the same composition as the producer's
+published 700-pixel album image. The two raster covers match to within
+1.3–1.7 levels of mean channel error on an 8-bit scale after resizing.
+That artwork differs from the booklet front. The horizontal album title
+has similar lettering in both, but the PDF's font resource is direct
+evidence only for the booklet. Neither image was added to the locked
+100-cover set, and the two designs belong to one release group.
+
+[Pinned booklet and license](https://commons.wikimedia.org/w/index.php?title=File:Kimiko_Ishizaka_-_J.S._Bach-_-Open-_Goldberg_Variations,_BWV_988_(Piano)_-_open-goldberg-variations-booklet.pdf&oldid=1030728051) ·
+[Pinned digital artwork and license](https://commons.wikimedia.org/w/index.php?title=File:Cover_of_the_Open_Goldberg_Variations.jpg&oldid=1126033418) ·
+[Producer's digital art](https://github.com/robertDouglass/opengoldbergvariations.org/blob/31c6c42b730570931d97faf96c2ef5643e1934eb/static/images/open-goldberg-variations-album-cover-700x700.jpg) ·
+[Microsoft variant record](https://learn.microsoft.com/en-us/typography/font-list/gill-sans-mt)
+
 This run used existing source records. The 100-cover aggregate is a
 convenience cohort with substantial Sain concentration. The remaining
 inventory can support repeatable rights screening and input locking in

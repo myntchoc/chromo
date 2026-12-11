@@ -150,7 +150,7 @@ def profile_knowledge(profile):
     return sorted(facets) or ["No reviewed attribution shown"], sorted(delivery_facets) or ["Delivery status unavailable"], details
 
 
-def article(title, origin, regions, profile, defects, content, images=None, edition_lookup=None):
+def article(title, origin, regions, profile, defects, content, images=None, edition_lookup=None, human_review=None):
     titles = title_regions(regions)
     score = max((region["ocrConfidence"] for region in titles), default=None)
     role = profile["roles"].get("album-title", {}) if profile else {}
@@ -174,10 +174,17 @@ def article(title, origin, regions, profile, defects, content, images=None, edit
         version = profile.get("modelVersion") or "No inference"
         font = role.get("font", {}).get("family")
         direction = f"<p>Persisted album-title profile · {escape(version)}" + (f" · {escape(font)}" if font else "") + "</p>" + direction
+    if edition_lookup:
+        human_status = ""
+    elif human_review:
+        human_status = (f"<p>Human review · {human_review['pairedScores']} complete score pairs"
+                        f" · {human_review['pairedJudgments']} compatibility pairs</p>")
+    else:
+        human_status = "<p>Human review pending</p>"
     findings = "".join(f"<li>{escape(defect)}</li>" for defect in defects)
     return (facets, f"""<article {attrs}>
       <header><p class="origin">{escape(origin)}</p><h2 dir="auto">{escape(title)}</h2><p>{escape(method.replace('-', ' '))}</p></header>
-      {content}{direction}{profile_details}{f'<ul class="findings">{findings}</ul>' if findings else ''}
+      {content}{direction}{profile_details}{human_status}{f'<ul class="findings">{findings}</ul>' if findings else ''}
       {evidence(regions, images or {})}</article>""")
 
 
@@ -324,8 +331,20 @@ def player_comparison(root, captures, licensed=False):
             f'<div class="views">{"".join(views)}</div>{selected_fonts}</details>', defects)
 
 
+def fidelity_reviews(path):
+    reviews = {}
+    for case in read_json(path)["editions"] if path else ():
+        edition = case["edition"]
+        counts = [case["pairedScores"], case["pairedJudgments"]]
+        if edition in reviews or any(type(count) is not int or count < 0 for count in counts):
+            raise ValueError("Invalid human review summary")
+        if any(counts):
+            reviews[edition] = case
+    return reviews
+
+
 def generate(root, recognition_path, corpus_path, profile_paths, additional_corpora=(), licensed_captures=(), catalog_roots=(),
-             generated_capture_path=None, edition_inspections=()):
+             generated_capture_path=None, edition_inspections=(), fidelity_summary=None):
     recognition = read_json(recognition_path)
     manifest = Path(__file__).with_name("corpus-independent.json")
     cases, models = load_corpus_reports([(manifest, corpus_path), *additional_corpora])
@@ -341,6 +360,7 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
         snapshots[edition["key"]] = profile
         if checksum is not None:
             profiles[checksum] = profile
+    human_reviews = fidelity_reviews(fidelity_summary)
     comparisons = licensed_comparisons(root, licensed_captures, cases, profiles)
     catalogs = specimen_catalogs(catalog_roots)
     controlled_catalog = catalogs.get(recognition["summary"]["catalog"])
@@ -370,9 +390,12 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
             defects.append("OCR associated title lettering with a blank control.")
         comparison, clipping = player_comparison(root, [(view, generated_capture_path.parent) for view in fixture_views])
         defects.extend(clipping)
-        articles.append(article(fixture_views[0]["album"], "Generated player fixture", regions, profiles.get(checksum),
+        profile = profiles.get(checksum)
+        edition_key = profile["edition"]["key"] if profile else fixture
+        articles.append(article(fixture_views[0]["album"], "Generated player fixture", regions, profile,
                                 defects, f'<div class="artwork-pair">{artwork}</div>{comparison}',
-                                candidate_images(root, controlled_catalog, regions, item["title"])))
+                                candidate_images(root, controlled_catalog, regions, item["title"]),
+                                human_review=human_reviews.get(edition_key)))
     for case, model, version in cases:
         checksum = case["artwork"]["sha256"]
         displayed_hashes.add(checksum)
@@ -391,12 +414,15 @@ def generate(root, recognition_path, corpus_path, profile_paths, additional_corp
             context += comparison
             defects.extend(clipping)
         images = candidate_images(root, catalogs.get(version), case["regions"], case["title"])
-        articles.append(article(case["title"], origin, case["regions"], profile, defects, context, images))
+        edition_key = profile["edition"]["key"] if profile else case["id"]
+        articles.append(article(case["title"], origin, case["regions"], profile, defects, context, images,
+                                human_review=human_reviews.get(edition_key)))
     for profile in snapshots.values():
         edition = profile["edition"]
         if edition["artworkHash"] not in displayed_hashes:
             articles.append(article(edition["title"], "Persisted profile", [], profile, [],
-                                    "<p>No benchmark cover or player comparison supplied.</p>"))
+                                    "<p>No benchmark cover or player comparison supplied.</p>",
+                                    human_review=human_reviews.get(edition["key"])))
     articles.extend(unresolved_edition_article(read_json(path)) for path in edition_inspections)
     model_description = ", ".join(dict.fromkeys([recognition["summary"]["model"], *models]))
     return render(articles, model_description)
@@ -430,8 +456,9 @@ if __name__ == "__main__":
                         help="Use this catalog version for approved raster comparisons")
     parser.add_argument("--edition-inspection", action="append", type=Path, default=[],
                         help="Include an unresolved edition inspection from the typography CLI")
+    parser.add_argument("--fidelity-summary", type=Path, help="Include paired human review status")
     args = parser.parse_intermixed_args()
     root = args.root.resolve(strict=True)
     write_atomic(root / "typography-review.html",
                  generate(root, args.recognition, args.corpus, args.profiles, args.additional_corpus,
-                          args.licensed_comparisons, args.specimen_catalog, args.generated_comparisons, args.edition_inspection).encode())
+                          args.licensed_comparisons, args.specimen_catalog, args.generated_comparisons, args.edition_inspection, args.fidelity_summary).encode())

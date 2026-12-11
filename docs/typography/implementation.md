@@ -1029,3 +1029,10 @@ A fresh isolated edition-inspection rehearsal combined the OCR-eligible
 editions and returned no combined profile. Direct database counts showed
 zero jobs and zero snapshots. The single-reference *Frame* control then
 returned pending recognition and created one job and one snapshot.
+
+The report now marks human review independently of automated findings.
+Pass `--fidelity-summary` with the scorer's JSON output to display paired
+review counts by edition. Use the saved profile's edition key when
+available or the corpus case ID for an unprofiled cover. The current report
+shows 51 pending cases and two edition-lookup diagnostics. Chromium and
+WebKit passed desktop and mobile checks for all 53 cases.

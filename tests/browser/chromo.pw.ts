@@ -128,6 +128,9 @@ test("imported TTML preserves word and line timing with implicit paragraph start
   await expect(word).toHaveText("bay!”");
   await expect(page.locator(".lyric-active [data-sung]")).toHaveText("“Quiet,");
   await expect(word).toHaveAttribute("style", /--word-progress:/);
+  await expect(word).toHaveCSS("text-decoration-line", "none");
+  await expect(word).toHaveCSS("background-image", /linear-gradient/);
+  await expect(word).toHaveCSS("filter", /drop-shadow/);
   await expect(page.locator(".lyric-parallel")).toHaveCount(0);
   await seek(3.2);
   await expect(word).toHaveText("“Quiet,");
@@ -152,6 +155,147 @@ test("imported TTML preserves word and line timing with implicit paragraph start
   await expect.poll(() => page.evaluate(() => [...new Set([...document.fonts]
     .filter((font) => font.status === "loaded" && /Noto Sans (Arabic|JP)/.test(font.family))
     .map((font) => font.family.replaceAll('"', "")))].sort())).toEqual(["Noto Sans Arabic", "Noto Sans JP"]);
+});
+
+test("active words stay distinct with reduced motion and high contrast", async ({ page }) => {
+  await page.goto("/settings");
+  const reduceMotion = page.getByRole("checkbox", { name: /Reduce motion/ });
+  await reduceMotion.check();
+  const save = page.getByRole("button", { name: "Save settings" });
+  await save.click();
+  await expect(save).toBeDisabled();
+
+  await page.goto("/");
+  await page.getByRole("link", { name: "Try demo" }).click();
+  const audio = page.locator("audio");
+  await audio.evaluate((media) => { if (media instanceof HTMLAudioElement) media.currentTime = 4.2; });
+  const activeWord = page.locator('.lyric-active [data-active="true"]');
+  await expect(activeWord).toHaveText("on");
+  await expect(page.locator(".lyric-stage")).toHaveAttribute("data-reduce-motion", "true");
+  await expect(activeWord).toHaveCSS("text-decoration-line", "underline");
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.getByRole("link", { name: "Settings" }).click();
+  await reduceMotion.uncheck();
+  await page.getByRole("checkbox", { name: /High contrast/ }).check();
+  await save.click();
+  await expect(save).toBeDisabled();
+
+  await page.goto("/");
+  await page.getByRole("link", { name: "Try demo" }).click();
+  await page.locator("audio").evaluate((media) => { if (media instanceof HTMLAudioElement) media.currentTime = 4.2; });
+  await expect(activeWord).toHaveText("on");
+  await expect(page.locator(".demo-player")).toHaveAttribute("data-high-contrast", "true");
+  await expect(activeWord).toHaveCSS("text-decoration-line", "underline");
+});
+
+test("the final enhanced LRC word fills to its paragraph end", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/player");
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  const sources = page.getByRole("dialog", { name: "Lyrics source" });
+  await sources.getByRole("button", { name: "Import lyrics", exact: true }).click();
+  const importer = page.getByRole("dialog", { name: "Import lyrics" });
+  await importer.getByLabel("Import lyrics for this recording").setInputFiles({
+    name: "final-word.ttml", mimeType: "application/ttml+xml",
+    buffer: Buffer.from(`<tt xmlns="http://www.w3.org/ns/ttml"><body>
+      <p begin="1s" end="5s">“<span begin="0s">Quiet</span>, <span begin="1s">bay</span>!”</p>
+      </body></tt>`),
+  });
+  await expect(importer.getByText("Imported and selected for this track.")).toBeVisible();
+  await importer.getByRole("button", { name: "Back to lyrics" }).click();
+  await page.locator("audio").evaluate((media) => { if (media instanceof HTMLAudioElement) media.currentTime = 3; });
+  const activeWord = page.locator('.lyric-active [data-active="true"]');
+  await expect(activeWord).toHaveText("bay!”");
+  await expect(activeWord).toHaveAttribute("style", /--word-progress:/);
+  await expect(activeWord).toHaveCSS("background-image", /linear-gradient/);
+});
+
+test("timed lyrics glide upward without overshoot and settle immediately on seek", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/player?track=porch-light");
+  const audio = page.locator("audio");
+  const seek = (time: number) => audio.evaluate((element: HTMLAudioElement, seconds) => { element.currentTime = seconds; }, time);
+  await seek(4.1);
+  const strip = page.locator(".lyric-flow-strip");
+  await expect(strip.locator(".lyric-active")).toHaveText("Leave the porch light on");
+  await expect(strip.locator("p").filter({ hasText: "Blue drifts across the lawn" })).toHaveCount(1);
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+
+  const samples = await strip.evaluate((element) => new Promise<number[]>((resolve) => {
+    const values: number[] = [];
+    const started = performance.now();
+    function frame() {
+      if (element.querySelector(".lyric-active")?.textContent?.includes("Blue drifts")) {
+        values.push(element.getBoundingClientRect().top);
+      }
+      if (performance.now() - started < 1800) requestAnimationFrame(frame);
+      else resolve(values);
+    }
+    requestAnimationFrame(frame);
+  }));
+  expect(samples.length).toBeGreaterThan(12);
+  expect((samples[0] ?? 0) - (samples.at(-1) ?? 0)).toBeGreaterThan(12);
+  let furthestUp = samples[0] ?? 0;
+  const visibleReversal = samples.some((sample) => {
+    const reversed = sample > furthestUp + 2;
+    furthestUp = Math.min(furthestUp, sample);
+    return reversed;
+  });
+  expect(visibleReversal).toBe(false);
+
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await seek(1.3);
+  await expect(strip.locator(".lyric-active")).toHaveText("Leave the porch light on");
+  expect(await strip.evaluate((element) => element.getAnimations().length)).toBe(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await seek(5.3);
+  await expect(strip.locator(".lyric-active")).toHaveText("Blue drifts across the lawn");
+  expect(await strip.evaluate((element) => element.getAnimations().length)).toBe(0);
+});
+
+test("fullscreen enlarges the active timed lyric", async ({ page }) => {
+  await page.goto("/player?track=porch-light");
+  const audio = page.locator("audio");
+  await expect(page.getByRole("slider", { name: "Playback position" })).toBeEnabled();
+  await audio.evaluate((node: HTMLAudioElement) => { node.currentTime = 2.2; });
+  const line = page.locator(".lyric-flow .lyric-active");
+  await expect(line).toHaveText("Leave the porch light on");
+  const size = () => line.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+  const inlineSize = await size();
+  await page.getByRole("button", { name: "Enter fullscreen", exact: true }).click();
+  await expect(page.locator(".demo-player")).toHaveAttribute("data-fullscreen", /native|viewport/);
+  await expect.poll(size).toBeGreaterThan(inlineSize);
+});
+
+test("a cue that outgrows the glide becomes keyboard-scrollable after text resize", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.goto("/player");
+  const cue = "風の音を聞きながら遠くまで歩いて行く夜の街に小さな灯りがともる".repeat(3);
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  await page.getByRole("dialog", { name: "Lyrics source" }).getByRole("button", { name: "Import lyrics", exact: true }).click();
+  const importer = page.getByRole("dialog", { name: "Import lyrics" });
+  await importer.getByLabel("Import lyrics for this recording").setInputFiles({
+    name: "wrapped.lrc", mimeType: "text/plain", buffer: Buffer.from(`[00:01.00] ${cue}\n[00:09.00] 終わり`),
+  });
+  await importer.getByRole("button", { name: "Back to lyrics" }).click();
+  const audio = page.locator("audio");
+  await audio.evaluate((node: HTMLAudioElement) => { node.currentTime = 2.1; });
+  await expect(page.locator(".lyric-flow .lyric-active")).toHaveText(cue);
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  const reader = page.getByRole("region", { name: "Current lyric" });
+  await expect(reader).toHaveText(cue);
+  await expect(reader).toHaveAttribute("tabindex", "0");
+  await reader.focus();
+  await reader.press("End");
+  await expect.poll(() => reader.evaluate((element) =>
+    element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThan(2);
+
+  await reader.press("Tab");
+  await audio.evaluate((node: HTMLAudioElement) => { node.currentTime = 9.5; });
+  await expect(page.locator(".lyric-flow .lyric-active")).toHaveText("終わり");
 });
 
 test("local lyrics without language tags load the Japanese font when they contain kana", async ({ page }) => {
@@ -277,6 +421,25 @@ test("demo playback follows the media clock and preserves per-track choices", as
   await expect(playMode).toHaveText("Word by word");
 });
 
+test("Horizon uses the reading font for its fallback title when enabled", async ({ page }) => {
+  await page.goto("/player?track=horizon");
+  const title = page.locator(".lyric-stage").getByText("Horizon", { exact: true });
+  await expect(title).toBeVisible();
+  await expect(title).toHaveCSS("font-family", /Instrument Serif/);
+
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByText("Font fallback", { exact: true }).click();
+  await page.getByRole("checkbox", { name: /Use a reading font for all lyrics/ }).check();
+  const save = page.getByRole("button", { name: "Save settings" });
+  await save.click();
+  await expect(save).toBeDisabled();
+
+  await page.goto("/player?track=horizon");
+  await expect(title).toBeVisible();
+  await expect(title).toHaveCSS("font-family", /^"?Noto Sans"?,/);
+  await expect(title).toHaveCSS("font-style", "normal");
+});
+
 test("the recording picker keeps the current recording or switches to an explicitly chosen demo", async ({ page }) => {
   await page.goto("/player");
   const audio = page.locator("audio");
@@ -322,6 +485,8 @@ test("theme preview, override and reset preserve the current recording and playb
   });
   const albumTheme = page.getByRole("button", { name: "Album theme", exact: true });
   await albumTheme.click();
+  await expect(page.getByText(/Timed lines glide upward/)).toBeVisible();
+  await expect(page.getByText(/active word sits in a pink block/)).toHaveCount(0);
   const samples = page.getByRole("group", { name: "Preview an album theme" });
   const preview = samples.getByRole("button", { name: "Paper Sun", exact: true });
   await preview.click();
@@ -344,7 +509,8 @@ test("theme preview, override and reset preserve the current recording and playb
   await expect(stage).toHaveAttribute("data-theme", "afterimage");
   await expect(shell).not.toHaveCSS("background-color", automaticColor);
   await expect(stage.locator('.demo-cover[data-cover="blue-hour"]')).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Porch Light", exact: true })).toBeVisible();
+  const trackTitle = page.getByRole("heading", { name: "Porch Light", exact: true });
+  await expect(trackTitle).toHaveCSS("font-family", /Archivo Black/);
   await expect.poll(position).toBeCloseTo(6, 1);
   await expect(audio).toHaveJSProperty("paused", true);
   await page.reload();
@@ -355,6 +521,7 @@ test("theme preview, override and reset preserve the current recording and playb
   await page.getByRole("button", { name: "Back to lyrics", exact: true }).click();
   await expect(stage).toHaveAttribute("data-theme", "blue-hour");
   await expect(shell).toHaveCSS("background-color", automaticColor);
+  await expect(trackTitle).toHaveCSS("font-style", "italic");
 });
 
 test("keyboard source reordering keeps focus and persists the enabled order", async ({ page }) => {

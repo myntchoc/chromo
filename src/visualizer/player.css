@@ -236,19 +236,21 @@ body:has(.chromo-demo) { margin: 0; }
   text-align: start;
 }
 
-.lyric-active[data-title] {
+.lyric-active[data-title] { font-weight: 400; }
+
+.lyric-stage:not([data-lyric-font="reading"]) .lyric-active[data-title] {
   --cue-family: var(--display, var(--reading-family));
   --cue-style: var(--display-style, normal);
-  font-weight: 400;
 }
 
 .lyric-active[data-cue-kind="words"] { color: var(--lyric-muted); }
 :is(.lyric-active, .lyric-parallel) :is([data-sung], [data-active="true"]) { color: var(--lyric-accent); }
-:is(.lyric-active, .lyric-parallel) [data-active="true"] {
-  text-decoration: underline .035em;
-  text-underline-offset: .12em;
+:is(.lyric-stage[data-reduce-motion], .demo-player[data-high-contrast] .lyric-stage,
+  .studio-youtube-lyrics[data-high-contrast] .lyric-stage)
+  :is(.lyric-active, .lyric-parallel) [data-active="true"] {
+  text-decoration: underline .1em;
+  text-underline-offset: .16em;
 }
-
 @media (forced-colors: none) {
   @supports (background-clip: text) {
     :where(:not([data-high-contrast]) > .demo-sleeve, .studio-youtube-lyrics:not([data-high-contrast]))
@@ -258,7 +260,7 @@ body:has(.chromo-demo) { margin: 0; }
         var(--lyric-muted) var(--word-progress));
       background-clip: text;
       color: transparent;
-      text-decoration-color: var(--lyric-accent);
+      filter: drop-shadow(0 0 .12em color-mix(in oklab, var(--lyric-accent) 28%, transparent));
     }
     :is(.lyric-active, .lyric-parallel) [data-active="true"][style*="--word-progress"]:dir(rtl) {
       --word-direction: to left;
@@ -296,6 +298,32 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
   grid-template-rows: auto minmax(min(5em, 22svh), auto) auto;
   align-items: center;
 }
+.lyric-stage.lyric-flow {
+  position: relative;
+  display: block;
+  min-height: 0;
+  block-size: clamp(20rem, 46svh, 36rem);
+  overflow: hidden;
+  padding: 0;
+}
+
+.lyric-flow-strip {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 25%;
+}
+
+.lyric-flow-strip p {
+  font: 600 var(--lyric-flow-size, clamp(1.5rem, 3.5vw, 3.25rem)) / 1.16 var(--role-family, var(--cue-family));
+  text-wrap: pretty;
+  color: var(--lyric-muted);
+  margin-block-end: .64em;
+}
+
+.lyric-flow-strip p.lyric-active { color: var(--lyric-accent); }
+
+.lyric-flow-strip p.lyric-active[data-cue-kind="words"] { color: var(--lyric-muted); }
+
 .lyric-stage:has(.lyric-reading-window) { gap: .65rem; }
 .lyric-stage:has(.lyric-unavailable-details) { row-gap: clamp(.8rem, 2vw, 1.5rem); }
 .lyric-unavailable-details {
@@ -377,7 +405,7 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
   inset: 0;
   z-index: -1;
   background: radial-gradient(ellipse at var(--cover-focus-x, 50%) var(--cover-focus-y, 50%),
-    color-mix(in srgb, var(--album-light) var(--cover-light-strength, 10%), transparent), transparent 76%);
+    color-mix(in srgb, var(--album-light) calc(var(--cover-light-strength, 10%) * var(--cover-light-scale, 1)), transparent), transparent 76%);
 }
 .demo-now-playing > div:where([data-local-album] :has(h1)) {
   background: var(--sleeve);
@@ -471,7 +499,7 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
 .demo-transcript { border-top: 1px solid var(--studio-border); margin: 1rem 0; color: var(--muted); }
 .demo-transcript summary { cursor: pointer; padding: .75rem .3rem; }
 .demo-transcript p { margin-block: .35rem; overflow-wrap: anywhere; }
-:where(.chromo-demo, .demo-player, .studio-youtube-layout) {
+:where(.chromo-demo, .demo-player, .studio-youtube-layout, .studio-youtube-lyrics) {
   --lyric-reading-family: "Noto Sans", "Noto Sans Arabic",
     var(--additional-reading-fonts, system-ui), system-ui, sans-serif;
 }
@@ -762,11 +790,10 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
 
 @media (forced-colors: active) {
   .demo-lyric-column { color: CanvasText; background: Canvas; }
-  .lyric-active [data-active="true"] { text-decoration: underline; }
-  [data-lyric-theme="afterimage"] :is(.lyric-active, .lyric-parallel) [data-active="true"] {
+  :is(.lyric-active, .lyric-parallel) [data-active="true"] {
+    forced-color-adjust: none;
     color: HighlightText;
     background: Highlight;
-    text-decoration: underline;
   }
 }
 

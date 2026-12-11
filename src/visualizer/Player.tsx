@@ -42,6 +42,7 @@ const demoLight: Record<ThemeRecipe, string> = { "blue-hour": "#455474", "paper-
 type AlbumLayout = {
   font: AlbumFont;
   recipe: ThemeRecipe;
+  override?: ThemeRecipe;
   roleFonts?: ReturnType<typeof useLyricRoleFonts>;
   display?: { album: TitlePresentation; track: TitlePresentation; artist: TitlePresentation };
   treatment?: NonNullable<ReturnType<typeof useLocalArtwork>["artwork"]>["treatment"];
@@ -68,7 +69,8 @@ function useAlbumLayout(layout: AlbumLayout, lyrics: Lyrics, position: number, s
   useLayoutEffect(() => {
     const previous = previousPosition.current;
     previousPosition.current = position;
-    if (!ready || shown === layout || (playing && lyrics.kind === "timed" && !atLyricBoundary(lyrics, previous, position))) return;
+    const automaticUpdateDuringPlayback = playing && shown.override === layout.override && lyrics.kind === "timed";
+    if (!ready || shown === layout || (automaticUpdateDuringPlayback && !atLyricBoundary(lyrics, previous, position))) return;
     setShown(layout);
   }, [layout, lyrics, playing, position, ready, shown]);
   return shown;
@@ -241,13 +243,13 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   const artistFace = useTypographyFont(artistDirection.font, artist);
   const sample = useMemo(() => albumFontSample(track.title, noLyrics), [track.title]);
   const layout = useMemo<AlbumLayout>(() => ({
-    font: fontId, recipe, treatment: artwork?.treatment, roleFonts,
+    font: fontId, recipe, override: options.theme, treatment: artwork?.treatment, roleFonts,
     display: localTrack ? {
       album: { ...albumDirection, family: albumFace.family },
       track: { ...trackDirection, family: trackFace.family },
       artist: { ...artistDirection, family: artistFace.family },
     } : undefined,
-  }), [albumDirection, albumFace.family, artistDirection, artistFace.family, artwork?.treatment, fontId, localTrack, recipe, roleFonts, trackDirection, trackFace.family]);
+  }), [albumDirection, albumFace.family, artistDirection, artistFace.family, artwork?.treatment, fontId, localTrack, options.theme, recipe, roleFonts, trackDirection, trackFace.family]);
   const activeLayout = useAlbumLayout(layout, displayLyrics, positionMs, sample, playing);
   const display = activeLayout.display;
   const font = albumFonts[activeLayout.font];

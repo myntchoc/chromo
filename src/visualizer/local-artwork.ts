@@ -26,6 +26,7 @@ export function artworkFont(recipe: ThemeRecipe, override?: ThemeRecipe): AlbumF
 }
 
 const sameArtwork = (first: Artwork, second: Artwork) =>
+  first.profile.accentLight === second.profile.accentLight &&
   Math.abs(Math.log(first.aspectRatio / second.aspectRatio)) <= .025 && sameCover(first.signature, second.signature);
 
 async function sampleArtwork(file: File, size = previewSize, known = () => true) {

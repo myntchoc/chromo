@@ -217,7 +217,8 @@ Chromium and WebKit at desktop, tablet, mobile, and compact sizes.
 npm exec -- playwright test tests/browser/album-transition.pw.ts --grep 'catalog typography upgrade|late artwork keeps'
 ```
 
-CHROMO-03 still needs integration with the current CHROMO-02 branch.
-A merge simulation against `album-presentations` at `0165812f` found
-conflicts in `LyricStage.tsx`, `Player.tsx`, `player.css`, and
-`visualizer.test.ts`. GitHub reports CHROMO-02 PR #10 as a draft.
+CHROMO-03 incorporates `album-presentations` at `0165812f`. Conflict
+resolution keeps the CHROMO-02 lyric glide and manual theme override behavior
+alongside catalog role fonts and typography-aware motion. The integrated tree
+passed the 16 playback checks, type checking, lint, and all 241 TypeScript
+tests. GitHub reports CHROMO-02 PR #10 as a draft.

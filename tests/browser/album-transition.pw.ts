@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import { neutralDirection } from "../../shared/typography";
 import { demoAudio } from "../../src/visualizer/demo";
-import { ratio, type Rgb } from "../../src/visualizer/palette";
+import { ratio, type Rgb, type ThemeRecipe } from "../../src/visualizer/palette";
 
 const recordings = [
   { title: "Night Recording", album: "Night", color: "#142d60", recipe: "blue-hour" },
@@ -29,7 +29,7 @@ async function holdArtwork(page: Page, fileName: string) {
 
 async function pairRecordings(
   page: Page,
-  selected: readonly (typeof recordings)[number][] = recordings.slice(0, 2),
+  selected: readonly { title: string; album: string; color: string; recipe: ThemeRecipe; accent?: string }[] = recordings.slice(0, 2),
   pendingRecipe?: string,
 ) {
   await page.goto("/import");
@@ -41,19 +41,22 @@ async function pairRecordings(
   });
   await page.getByRole("link", { name: "Open library" }).click();
   const audio = { name: "original.wav", mimeType: "audio/wav", buffer: Buffer.from(await demoAudio(50).arrayBuffer()) };
-  for (const [index, { title, color, recipe }] of selected.entries()) {
+  for (const [index, { title, color, recipe, accent }] of selected.entries()) {
     await page.getByRole("link", { name: `Use local audio for ${title}, entry ${index + 1}` }).click();
     await page.getByLabel("Audio file", { exact: true }).setInputFiles(audio);
-    const dataUrl = await page.evaluate((fill) => {
+    const dataUrl = await page.evaluate(({ fill, accent }) => {
       const canvas = document.createElement("canvas");
-      canvas.width = 32;
-      canvas.height = 32;
+      canvas.width = canvas.height = accent ? 512 : 32;
       const context = canvas.getContext("2d");
       if (!context) throw new Error("Canvas is unavailable");
       context.fillStyle = fill;
-      context.fillRect(0, 0, 32, 32);
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      if (accent) {
+        context.fillStyle = accent;
+        context.fillRect(230, 230, 48, 48);
+      }
       return canvas.toDataURL();
-    }, color);
+    }, { fill: color, accent });
     await page.getByLabel("Album artwork (optional)").setInputFiles({
       name: `${recipe}.png`, mimeType: "image/png", buffer: Buffer.from(dataUrl.split(",")[1] ?? "", "base64"),
     });
@@ -229,6 +232,21 @@ test("slightly different encodings of the same album cover share the presentatio
 });
 
 
+test("near-identical covers with different accents keep their own lighting", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await pairRecordings(page, [
+    { ...recordings[0], color: "#080808", accent: "#ff2020" },
+    { ...recordings[3], color: "#080808", accent: "#20ff20" },
+  ]);
+  const shell = page.locator(".chromo-demo[data-listening]");
+  const lighting = () => shell.evaluate((element) => (element as HTMLElement).style.getPropertyValue("--album-light"));
+  await expect.poll(lighting).toBe("#20ff20");
+  await back(page).click();
+  await expect.poll(lighting).toBe("#ff2020");
+  await next(page).click();
+  await expect.poll(lighting).toBe("#20ff20");
+});
+
 test("late artwork keeps the current lyric steady and activates at the next timed cue", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await holdArtwork(page, "delayed.png");
@@ -384,4 +402,46 @@ test("a decoded cover from a discarded queue cannot take over the current sleeve
   await expect(sleeve(page)).not.toHaveAttribute("data-local-album", /./);
   await expect(chrome).toHaveCSS("background-color", pageColor);
   await expect(page.getByRole("heading", { name: "Porch Light" })).toBeFocused();
+});
+
+test("a cold same-album cover does not stop preloading the next distinct album", async ({ page }) => {
+  await page.addInitScript(() => {
+    const decode = window.createImageBitmap.bind(window);
+    window.createImageBitmap = async (source) => {
+      if (source instanceof File) {
+        document.documentElement.dataset.decodedCovers += `|${source.name}`;
+      }
+      return decode(source);
+    };
+  });
+  await pairRecordings(page, [
+    recordings[0], recordings[3], recordings[1], recordings[2],
+    { title: "Last Recording", album: "Last", color: "#333333", recipe: "blue-hour" },
+  ]);
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.locator("html").evaluate((html) => { html.dataset.decodedCovers = ""; });
+  await page.getByRole("link", { name: /play local audio for Night Recording/i }).click();
+  await expect(page.getByRole("heading", { name: "Night Recording", exact: true })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-decoded-covers", /paper-sun\.png/);
+});
+
+test("saved intensity changes the glow for a local cover with a distinct accent", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await pairRecordings(page, [{ ...recordings[0], color: "#080808", accent: "#ff2020" }]);
+  const recordingUrl = page.url();
+  const glow = () => sleeve(page).locator(".demo-now-playing").evaluate((rail) =>
+    getComputedStyle(rail, "::before").backgroundImage);
+  const samples = [];
+  for (const intensity of ["low", "high"]) {
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await page.getByLabel("Album background intensity").selectOption(intensity);
+    await page.getByRole("button", { name: "Save settings" }).click();
+    await page.goBack();
+    await expect(page).toHaveURL(recordingUrl);
+    await expect(page.locator(".chromo-demo")).toHaveAttribute("data-listening-local-accent", "");
+    samples.push(await glow());
+  }
+  expect(samples[0]).toContain("radial-gradient");
+  expect(samples[1]).toContain("radial-gradient");
+  expect(samples[0]).not.toBe(samples[1]);
 });

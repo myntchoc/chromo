@@ -12,11 +12,6 @@ import "./album-inspector.css";
 
 const themes = Object.keys(albumLabels).filter(isThemeRecipe);
 const closeIcon = localAsset("chromo-inspector-close.svg");
-const direction = {
-  "blue-hour": ["Lyrics sit to the left of the crescent.", "Phrases rise slowly, then hold.", "Midnight blue and moon blue"],
-  "paper-sun": ["Lyrics sit beside the sun.", "Phrases hold, then cut to the next line.", "Warm paper and burnt orange"],
-  afterimage: ["The active word sits in a pink block.", "Quick cuts between chorus cues.", "Deep plum and rose pink"],
-};
 const colorRoles = [
   ["Background", "--inspect-surface"], ["Panel", "--inspect-panel"], ["Text", "--inspect-ink"],
   ["Accent", "--inspect-accent"], ["Active lyric", "--inspect-lyric"], ["Chromo", "--inspect-mascot"],
@@ -118,7 +113,7 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
         <p>{preferReadingFont ? "Lyrics use your reading font preference."
           : readingFont ? "Lyrics use reading fonts for the scripts in this recording." : "Reading fonts for other scripts"}</p>
         {demo && <div className="album-inspector-direction">
-          {direction[theme].map((line, index) => <p className={index === 2 ? "album-inspector-wide" : undefined} key={line}>{line}</p>)}
+          <p>Timed lines glide upward during playback when motion is enabled. Words fill as they are sung when word timing is available.</p>
         </div>}
         {canReadLettering && !override && <div className="album-inspector-ocr">
           <button type="button" onClick={readLettering} aria-disabled={scan?.kind === "reading"}>Read cover lettering</button>

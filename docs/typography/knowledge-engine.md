@@ -507,7 +507,7 @@ accuracy. The Python suite passed 52 tests and 33 subtests.
 | E. Conflicting claims | Profile integration verifies abstention for conflicting variants and preserves the evidence. | Inspect a real conflicting case in the player. |
 | F. Custom lettering | The resolver checks edition, role, and intended text. Chromium and WebKit render a fixture wordmark for its album while the track title and timed lyrics stay text. | Rehearse with a real rights-cleared wordmark and hosted asset delivery. |
 | G. Provider outage | Chromium and WebKit retain typography through a fixture 503 and keep timed local playback running. | Exercise palette and mascot alongside a live provider outage or hosted fault injection. |
-| H. License withdrawal | Integration verifies profile invalidation and asset denial. Cached assets require revalidation, and a conditional fetch returns 404 when the catalog grant is withdrawn. The worker also discards results if the artwork grant is lost during OCR. | Verify hosted cache behavior. |
+| H. License withdrawal | Integration verifies profile invalidation and asset denial. Cached assets require revalidation, and a conditional fetch returns 404 when the catalog grant is withdrawn. The worker discards results if the artwork grant is lost during OCR. Withdrawing a grant purges earlier OCR results and derived profiles. | Verify hosted cache behavior. |
 | I. Community correction | API and database tests cover personal overrides, pending reports, acceptance, rejection, withdrawal and restoration. | Rehearse the hosted operator workflow. |
 | J. Cached inferred match | Profile integration verifies a reviewed title replaces a cached inference while the original snapshot and completed OCR job remain stored. | Verify the full journey on a real, rights-cleared edition. |
 
@@ -565,3 +565,13 @@ write transaction. Profile lookup and worker scheduling can also clean up
 after a grant is removed. Snapshots with no OCR data and historical
 inferences for still-authorized artwork remain available. This applies to
 database records. It cannot recall data already delivered to a client.
+
+## Full browser regression
+
+Playwright passed 600 tests across Chromium and WebKit on desktop, tablet,
+mobile and compact viewports. Sixteen private mascot tests were skipped
+because the private assets were unavailable. The catalog font and artwork
+upgrade checks passed in both engines at all four sizes. The run used
+`26dac273`. The subsequent artwork grant fixes affect server retention and
+passed all 252 TypeScript tests, including the database regression for
+withdrawn artwork.

@@ -814,3 +814,13 @@ benchmark with:
 TYPOGRAPHY_TESSDATA_DIR=/tmp/chromo-tessdata \
   python typography/evaluate_multilingual.py /tmp/chromo-catalog /tmp/chromo-multilingual-review
 ```
+
+## Full browser regression
+
+Playwright passed 600 tests across Chromium and WebKit on desktop, tablet,
+mobile and compact viewports. Sixteen private mascot tests were skipped
+because the private assets were unavailable. The catalog font and artwork
+upgrade checks passed in both engines at all four sizes. The run used
+`26dac273`. The subsequent artwork grant fixes affect server retention and
+passed all 252 TypeScript tests, including the database regression for
+withdrawn artwork.

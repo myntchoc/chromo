@@ -269,6 +269,63 @@ it("keeps restricted verified identification and font delivery independent", asy
   await db.update(typographyCatalog).set({ active: true }).where(eq(typographyCatalog.key, "open.regular"));
 });
 
+it("renders only a covered and authorized reviewed substitute for the attributed edition", async () => {
+  const root = await mkdtemp(join(tmpdir(), "chromo-reviewed-substitute-"));
+  const key = "substitute.original";
+  const path = join(root, "edition.json");
+  const substitute = {
+    role: "album-title", originalFontId: "closed.regular", originalFamily: "Fixture Original",
+    substituteFontId: "open.regular", reason: "The reviewed face is licensed for delivery and fits the title.",
+    reviewedOn: "2026-12-11",
+  };
+  const reference = { provider: "spotify", id: "substitute-original" } as const;
+  try {
+    await writeFile(path, JSON.stringify({
+      release: { ...release, key, artworkHash: null, references: [reference], reviewedSubstitutes: [substitute] },
+      knowledge: [{ id: "reviewed-original", claim: {
+        role: "album-title", fontId: "closed.regular", source: "https://foundry.example/reviewed-original",
+        citedOn: "2026-12-11", retrievedOn: "2026-12-11", tier: "official", status: "reviewed",
+        sourceType: "foundry-publication", customModification: false, letteringTreatment: "typeface",
+        evidenceSummary: "The foundry attributes the original typeface.", permissionStatus: "reference-only",
+        retentionPolicy: "claim-metadata-only", reviewMechanism: "human-source-review",
+        reviewedOn: "2026-12-11", note: "Official attribution for this edition.",
+      } }],
+    }));
+    await importRelease(db, path);
+    const selected = await repo.profile(reference);
+    expect(selected?.roles["album-title"]).toMatchObject({
+      method: "knowledge-based-substitute", identification: { status: "verified", fontId: "closed.regular" },
+      font: { id: "open.regular", hash: asset }, substitute,
+    });
+    expect(selected?.roles["artist-name"]?.font).toBeUndefined();
+    expect((await repo.profile({ provider: "youtube", id: "alternate" }))?.roles["album-title"]?.substitute).toBeUndefined();
+    expect(await request("font?id=closed.regular")).toHaveProperty("status", 404);
+
+    await db.update(typographyCatalog).set({ entry: sql`entry || '{"coverage":[[65,65]]}'::jsonb` })
+      .where(eq(typographyCatalog.key, "open.regular"));
+    expect((await repo.profile(reference))?.roles["album-title"]?.method).toBe("neutral-fallback");
+    await db.update(typographyCatalog).set({ entry: sql`entry || '{"coverage":[[32,126]]}'::jsonb`, active: false })
+      .where(eq(typographyCatalog.key, "open.regular"));
+    const withdrawn = await repo.profile(reference);
+    expect(withdrawn?.id).not.toBe(selected?.id);
+    expect(withdrawn?.roles["album-title"]).toMatchObject({
+      method: "neutral-fallback", identification: { status: "verified", fontId: "closed.regular" },
+    });
+    expect(await request(`asset?hash=${asset}`)).toHaveProperty("status", 404);
+
+    await db.update(typographyCatalog).set({ active: true }).where(eq(typographyCatalog.key, "open.regular"));
+    await db.update(typographyKnowledge).set({ active: false }).where(eq(typographyKnowledge.editionKey, key));
+    const noAttribution = await repo.profile(reference);
+    expect(noAttribution?.roles["album-title"]?.substitute).toBeUndefined();
+    expect(noAttribution?.roles["album-title"]?.identification).toBeUndefined();
+  } finally {
+    await db.update(typographyCatalog).set({ entry: sql`entry || '{"coverage":[[32,126]]}'::jsonb`, active: true })
+      .where(eq(typographyCatalog.key, "open.regular"));
+    await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it("serves only active font subsets and selects them for covered text", async () => {
   const compact = "2".repeat(64);
   await db.insert(typographyAssets).values({ hash: compact, contentType: "font/woff2", bytesBase64: "d09GMg==" });

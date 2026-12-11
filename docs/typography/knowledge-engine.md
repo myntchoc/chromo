@@ -21,10 +21,10 @@ model or add another database or job queue.
 | 7B Identity | Operator imports link Spotify, Apple, YouTube, artwork hashes, and canonical MusicBrainz/Discogs release identifiers, validated UPC/EANs and local-audio hashes to a distinct edition key. Hash-bound local metadata accepts track title, ISRC, disc/track numbers and duration. | Automated metadata disambiguation, persisted resolution evidence and conflict status. MusicBrainz release-group IDs are metadata only and cannot resolve an edition by themselves. |
 | 7C Acquisition | Reviewed imports require source type, retrieval date, evidence summary, lettering treatment, access and retention status, and a review mechanism/date. Provider results require equivalent provenance and stay proposed. | A separately moderated community submission path and a legitimately sourced evaluation cohort. |
 | 7D Evidence | Imports preserve immutable claim rows, increment revisions and link superseded claims. Official or documented identity stays verified even when the cover treatment is modified; rendering authorization remains separate. | Independent-source checks, family alias normalization, richer conflict resolution, role/edition scope enforcement, and withdrawal invalidation tests. |
-| 7E Substitutes | The resolver serves an authorized documented original, custom lettering or visual candidate. | Reviewed original-to-substitute relationships, a stored reason, license checks, coverage checks, and measurable human comparison. |
+| 7E Substitutes | Edition manifests can record a reviewed substitute for the album title or artist name. The resolver requires a matching verified attribution, licensed catalog delivery, and glyph coverage. The inspector shows the original family and stored reason. | Resolve licensed variants of the same family and measure human fidelity on independent covers. |
 | 7F Resolution | Profile reads reuse completed recognition per role. A reviewed album-title attribution skips new title work without blocking an unresolved artist-name role. New jobs cover the exact set of missing roles; legacy jobs cover both. Personal overrides stay separate. Chromium and WebKit verify a late catalog lyric font applies on the next cue without interrupting local audio. | Verify other upgrade paths and the warm-cache discovery guarantee. |
 | 7G Persistence | Editions, references, versioned knowledge, profiles and deduplicated recognition jobs persist. Catalog and model changes affect profile identity. Withdrawing an artwork analysis grant restricts queued and completed jobs and clears derived recognition results, including when a profile read finds the artwork hash and grant removed. Profile reads requeue a stale role scope when a reviewed claim is withdrawn. | Persist discovery misses across runs, wire a production request budget and shared rate gate, audit source policies, and expand invalidation for knowledge and substitute changes. |
-| 7H Corrections | The inspector accepts factual corrections with HTTPS evidence links and visual feedback. Operators can list factual corrections by release without exposing account IDs in command output. | Record moderation decisions and link accepted evidence to reviewed revisions. Add rollback and explain original versus rendered substitutes. |
+| 7H Corrections | The inspector accepts factual corrections with HTTPS evidence links and visual feedback. Operators can list factual corrections by release without exposing account IDs in command output. | Record moderation decisions and link accepted evidence to reviewed revisions. Add rollback and expand the original-versus-rendered explanation to other roles. |
 | 7I Evaluation | A 45-cover, five-manifest licensed OCR set and masked player comparisons are available. | Independent typeface labels and held-out knowledge cases, cohort metrics, all ten end-to-end scenarios, hosted rehearsal and an honest production-readiness report. |
 
 ## Reproduced branch baseline
@@ -233,3 +233,26 @@ identity. The database regression verifies the flag clears when the artist
 job completes. Four desktop and mobile browser checks verify that a resolved
 fixture profile with pending work triggers another request and that the
 resulting font waits for a cue boundary.
+
+## Reviewed substitute selection
+
+Add a `reviewedSubstitutes` array to an operator-reviewed release edition
+manifest. Each record names the role, the original font ID and family, the
+substitute font ID, the review date, and the reason. The importer accepts
+one record per supported role. Reimporting the edition without the record
+removes the relationship from subsequent profiles.
+
+The resolver preserves the original attribution. It first tries an authorized
+original or lettering asset. A reviewed substitute requires a matching
+verified attribution, an active catalog font with a delivery asset and
+license notice, and coverage for the edition title or artist name. The
+inspector shows the selected font, original family, and reason separately.
+
+The integration test verifies operator import, role and edition isolation,
+coverage rejection, catalog withdrawal, attribution withdrawal, and that
+the restricted original cannot be downloaded. The fixture exercises the
+selection path. No real album substitute has passed a human comparison.
+
+Chromium and WebKit desktop checks loaded the fixture font during playback
+and verified that the inspector showed the original family and substitution
+reason. The local TypeScript suite passed all 242 tests.

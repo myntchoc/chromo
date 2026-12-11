@@ -309,6 +309,11 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
   const bytes = await readFile("node_modules/@fontsource/archivo-black/files/archivo-black-latin-400-normal.woff2");
   const hash = createHash("sha256").update(bytes).digest("hex");
   const family = `Chromo-${hash}`;
+  const font = {
+    id: "fixture.regular", family: "Fixture", variant: "Regular", hash, notice: "a".repeat(64),
+    classification: "sans", weight: 400, italic: false, axes: [], scripts: ["Latn"], languages: ["en"],
+    coverage: [[32, 126]],
+  };
   let releaseProfile: (() => void) | undefined;
   const profileReady = new Promise<void>((resolve) => { releaseProfile = resolve; });
   let requests = 0;
@@ -323,11 +328,14 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
         artworkHash, references: [], evidence: "Browser test fixture." },
       direction: neutralDirection, recognition: null,
       ...(initial ? { recognitionPending: true } : {}),
-      roles: initial ? {} : { "primary-lyrics": { method: "verified-original", alternatives: [], font: {
-        id: "fixture.regular", family: "Fixture", variant: "Regular", hash, notice: "a".repeat(64),
-        classification: "sans", weight: 400, italic: false, axes: [], scripts: ["Latn"], languages: ["en"],
-        coverage: [[32, 126]],
-      } } },
+      roles: initial ? {} : {
+        "primary-lyrics": { method: "verified-original", alternatives: [], font },
+        "album-title": { method: "knowledge-based-substitute", alternatives: [], font, substitute: {
+          role: "album-title", originalFontId: "fixture.original", originalFamily: "Fixture Original",
+          substituteFontId: font.id, reason: "The original license does not allow delivery.",
+          reviewedOn: "2026-12-11",
+        } },
+      },
     } } });
   });
   await page.route(`**/api/typography/asset?hash=${hash}`, (route) =>
@@ -387,6 +395,10 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
   await expect(line).toHaveText("Next phrase");
   await expect(line).toHaveCSS("font-family", new RegExp(family));
   await expect(audio).toHaveJSProperty("paused", false);
+  await page.getByRole("button", { name: "Album theme", exact: true }).click();
+  await expect(page.getByText("Reviewed substitute · Fixture Regular", { exact: true })).toBeVisible();
+  await expect(page.getByText("Original typeface: Fixture Original", { exact: true })).toBeVisible();
+  await expect(page.getByText("The original license does not allow delivery.", { exact: true })).toBeVisible();
 });
 
 test("a decoded cover from a discarded queue cannot take over the current sleeve", async ({ page }) => {

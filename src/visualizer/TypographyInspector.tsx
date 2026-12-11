@@ -67,6 +67,10 @@ export function TypographyInspector({ text, profile, titleRole = "album-title", 
     </div>
     <p>{loaded.failed ? "Reading fallback" : display.label}
       {loaded.family && display.font ? ` · ${display.font.family} ${display.font.variant}` : ""}</p>
+    {display.substitute && <>
+      <p>Original typeface: {display.substitute.originalFamily}</p>
+      {loaded.family && <p>{display.substitute.reason}</p>}
+    </>}
     {display.font && <a href={typographyAsset(display.font.notice)}>Font license</a>}
     {identification && <details>
       <summary>{identification.status === "conflicting" ? "Conflicting typeface attributions" : "Typeface evidence"}</summary>

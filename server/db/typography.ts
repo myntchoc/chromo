@@ -68,8 +68,19 @@ function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Cat
     const font = authorizedFont(catalog, id);
     return font ? [catalogFont.parse(font)] : [];
   }).slice(0, 12);
-  if (verified) return { method: "verified-original", font: verified, identification, alternatives };
+  const text = role === "album-title" ? release.title : role === "artist-name" ? release.artist : undefined;
+  if (verified && (!text || fontCovers(verified, text.normalize("NFC")))) {
+    return { method: "verified-original", font: verified, identification, alternatives };
+  }
   if (asset) return { method: "authorized-lettering", lettering: asset, identification, alternatives };
+  const substitute = identification?.status === "verified" && hasReviewedOriginalTypeface(claims, role)
+    ? release.reviewedSubstitutes?.find((record) =>
+      record.role === role && record.originalFontId === identification.fontId)
+    : undefined;
+  const substituteFont = substitute && authorizedFont(catalog, substitute.substituteFontId);
+  if (substituteFont && text && fontCovers(substituteFont, text.normalize("NFC"))) {
+    return { method: "knowledge-based-substitute", font: substituteFont, substitute, identification, alternatives };
+  }
   const matches = new Set(regions.flatMap((region) => region.match ? [region.match] : []));
   const match = matches.size === 1 ? regions.find((region) => region.match)?.match : undefined;
   const font = match ? authorizedFont(catalog, match) : undefined;
@@ -199,6 +210,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       }
       const ids = [...new Set([
         ...claims.map((claim) => claim.fontId),
+        ...release.reviewedSubstitutes?.map(({ substituteFontId }) => substituteFontId) ?? [],
         ...analysis?.regions.flatMap(({ candidates }) => candidates.map(({ fontId }) => fontId)) ?? [],
       ])];
       const catalog = ids.length && catalogVersion ? await db.select().from(typographyCatalog).where(and(
@@ -223,7 +235,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       }
       const snapshot = {
         schemaVersion: 1, status: analysis || Object.values(roles).some((role) =>
-          role.method === "verified-original" || role.method === "authorized-lettering") ? "resolved" : "provisional",
+          role.method === "verified-original" || role.method === "authorized-lettering" || role.method === "knowledge-based-substitute") ? "resolved" : "provisional",
         edition: release, resolverVersion, catalogVersion, modelVersion: analysis?.model ?? null,
         roles, direction: release.direction ?? neutralDirection, recognition: grant?.publishEvidence === true ? analysis : null,
       } satisfies Omit<AlbumTypographyProfile, "id" | "resolvedAt">;

@@ -167,10 +167,20 @@ export const letteringAsset = z.object({
 });
 export type LetteringAsset = z.infer<typeof letteringAsset>;
 
+const reviewedSubstitute = z.object({
+  role: z.enum(["album-title", "artist-name"]),
+  originalFontId: fontId, originalFamily: label, substituteFontId: fontId,
+  reason: z.string().trim().min(1).max(500),
+  reviewedOn: z.iso.date(),
+}).strict().refine(({ originalFontId, substituteFontId }) => originalFontId !== substituteFontId,
+  "A substitute must differ from the original font");
+
 export const edition = z.object({
   key: fontId, title: label, artist: label, edition: label, artworkHash: assetHash.nullable(),
   references: z.array(releaseReference).max(100), evidence: z.string().min(1).max(1000),
   localAudio: localAudio.optional(),
+  reviewedSubstitutes: z.array(reviewedSubstitute).max(2).refine((records) =>
+    new Set(records.map(({ role }) => role)).size === records.length, "Each role can have one reviewed substitute").optional(),
   musicBrainzReleaseGroup: musicBrainzId.optional(),
   direction: direction.optional(),
 }).refine((release) => release.localAudio === undefined || release.references.some((reference) =>
@@ -183,8 +193,8 @@ export const profileResponse = z.object({
   resolverVersion: z.string(), modelVersion: z.string().nullable(), catalogVersion: assetHash.nullable(),
   schemaVersion: z.literal(1), resolvedAt: z.iso.datetime(), status: z.enum(["provisional", "resolved"]),
   roles: z.partialRecord(typographyRole, z.object({
-    method: z.enum(["verified-original", "visual-match", "authorized-lettering", "procedural", "neutral-fallback"]),
-    font: renderingFont.optional(), lettering: letteringAsset.optional(),
+    method: z.enum(["verified-original", "knowledge-based-substitute", "visual-match", "authorized-lettering", "procedural", "neutral-fallback"]),
+    font: renderingFont.optional(), lettering: letteringAsset.optional(), substitute: reviewedSubstitute.optional(),
     identification: z.object({ status: z.enum(["verified", "probable", "conflicting"]),
       fontId: fontId.optional(), claims: z.array(knowledgeClaim) }).optional(),
     axes: axes.optional(), alternatives: z.array(catalogFont).max(12),

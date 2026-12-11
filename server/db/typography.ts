@@ -15,7 +15,7 @@ import {
   typographyReferences,
 } from "./schema";
 
-import { purgeUnauthorizedTypography, typographyJobId, typographyModelVersion } from "./typography-job";
+import { purgeUnauthorizedTypography, retainsArtworkRecognition, typographyJobId, typographyModelVersion } from "./typography-job";
 
 const resolverVersion = "typography-1";
 function decodeStoredArray<T>(schema: z.ZodType<T[]>) {
@@ -285,12 +285,18 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
         .where(eq(typographyProfiles.id, id));
       if (cached) return withRecognitionState(cached.profile);
       const profile: AlbumTypographyProfile = { id, resolvedAt: new Date().toISOString(), ...snapshot };
-      const [saved] = await db.insert(typographyProfiles).values({ id, editionKey: release.key, profile })
+      const insert = db.insert(typographyProfiles);
+      const [saved] = await (analysis ? insert.select(sql`
+        select ${id}, e.key, ${JSON.stringify(profile)}::jsonb, now()
+        from typography_editions e
+        where e.key = ${release.key} and ${retainsArtworkRecognition(sql`${analysis.artworkHash}`)}
+        for share of e
+      `) : insert.values({ id, editionKey: release.key, profile }))
         .onConflictDoNothing().returning({ profile: typographyProfiles.profile });
       if (saved) return withRecognitionState(saved.profile);
       const [winner] = await db.select({ profile: typographyProfiles.profile }).from(typographyProfiles)
         .where(eq(typographyProfiles.id, id));
-      return withRecognitionState(winner?.profile ?? profile);
+      return winner ? withRecognitionState(winner.profile) : analysis ? null : withRecognitionState(profile);
     },
 
     async catalog(query: string) {

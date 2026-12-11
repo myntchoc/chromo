@@ -575,3 +575,9 @@ upgrade checks passed in both engines at all four sizes. The run used
 `26dac273`. The subsequent artwork grant fixes affect server retention and
 passed all 252 TypeScript tests, including the database regression for
 withdrawn artwork.
+
+An OCR-derived profile insert locks its edition row for the grant check.
+If withdrawal wins the lock, the request cannot recreate a purged profile.
+If the insert wins, withdrawal waits and then deletes the saved profile.
+A database regression withdraws the grant after lookup reads the OCR result
+and before it saves the profile.

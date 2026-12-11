@@ -1098,6 +1098,22 @@ it("purges OCR jobs and derived profile snapshots when artwork permission is wit
     expect(await db.select().from(typographyProfiles).where(eq(typographyProfiles.id, original.id))).toEqual([]);
     const [withdrawn] = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
     expect(withdrawn).toMatchObject({ status: "restricted", result: null, lease: null });
+
+    await db.update(typographyEditions).set({ artworkGrant: grant }).where(eq(typographyEditions.key, key));
+    await db.update(typographyJobs).set({ status: "completed", result }).where(eq(typographyJobs.editionKey, key));
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    const pauseBeforeSnapshot = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (algorithm, data) => {
+      await importRelease(db, withdrawalManifest);
+      return digest(algorithm, data);
+    });
+    try {
+      const raced = await repo.profile(reference);
+      expect(raced?.recognition ?? null).toBeNull();
+      expect(await db.select().from(typographyProfiles).where(eq(typographyProfiles.id, original.id))).toEqual([]);
+    } finally {
+      pauseBeforeSnapshot.mockRestore();
+    }
+
   } finally {
     await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
     await rm(root, { recursive: true, force: true });

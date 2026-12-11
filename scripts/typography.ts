@@ -25,6 +25,8 @@ const exec = promisify(execFile);
 const digest = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 const log = (data: object) => process.stdout.write(`${JSON.stringify(data)}\n`);
 const deliveryLicenses = new Set(["OFL-1.1", "Apache-2.0", "LicenseRef-ChromoReviewedWeb"]);
+const recognitionLeaseSeconds = 90;
+const recognitionSaveReserveMs = 15_000;
 
 const grant = z.object({
   source: z.enum(["owned", "licensed"]), analyze: z.literal(true), retainDerived: z.literal(true),
@@ -263,9 +265,9 @@ async function deliverReviewedFonts(db: Db, folder: string, catalogVersion: stri
   }
 }
 
-async function runPython(command: string, args: string[]) {
+async function runPython(command: string, args: string[], timeout = 50_000) {
   return exec(process.env.TYPOGRAPHY_PYTHON ?? "python3", [resolve("typography", command), ...args],
-    { timeout: 50_000, maxBuffer: 512 * 1024 });
+    { timeout, maxBuffer: 512 * 1024 });
 }
 
 function claimLineage(id: string) {
@@ -709,7 +711,7 @@ export async function claimTypography(db: Db, catalogVersion: string) {
       order by available_at, id for update skip locked limit 1
     )
     update typography_jobs set status = 'processing', attempts = attempts + 1, lease = ${token},
-      available_at = now() + interval '90 seconds', updated_at = now()
+      available_at = now() + ${recognitionLeaseSeconds}::int * interval '1 second', updated_at = now()
     where id in (select id from candidate)
   `);
   const [job] = await db.select().from(typographyJobs).where(eq(typographyJobs.lease, token));
@@ -729,10 +731,10 @@ async function hasResolvedRecognitionRole(db: Db, job: typeof typographyJobs.$in
 
 export async function consumeTypography(db: Db, catalog: string, catalogVersion: string, artworkRoot: string, limit: number) {
   for (let count = 0; count < limit; count += 1) {
+    const start = performance.now();
     const job = await claimTypography(db, catalogVersion);
     if (!job?.lease) return;
     const lease = and(eq(typographyJobs.id, job.id), eq(typographyJobs.lease, job.lease));
-    const start = performance.now();
     const currentJob = sql`${typographyJobId(job.catalogVersion, job.roleScope)} = ${job.id}`;
     const currentGrant = retainsArtworkRecognition(sql`${job.artworkHash}`);
     let temporary: string | undefined;
@@ -762,9 +764,11 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
       await writeFile(join(temporary, "source"), bytes);
       const manifest = join(temporary, "grant.json");
       await writeFile(manifest, JSON.stringify({ ...artwork, file: "source" }));
+      const recognitionTimeout = Math.floor(recognitionLeaseSeconds * 1000 - recognitionSaveReserveMs - (performance.now() - start));
+      if (recognitionTimeout <= 0) throw new Error("Recognition lease has insufficient time remaining");
       const { stdout } = await runPython("recognize.py", [manifest, catalog, "--title", release.title,
         "--artist", release.artist, "--languages", [...new Set(artwork.languages.split("+"))].join("+"),
-        "--roles", ...job.roleScope]);
+        "--roles", ...job.roleScope], recognitionTimeout);
       const result = recognition.parse(JSON.parse(stdout));
       if (result.artworkHash !== job.artworkHash || result.catalogVersion !== job.catalogVersion || result.model !== modelVersion) {
         throw new Error("Analysis returned a different input version");

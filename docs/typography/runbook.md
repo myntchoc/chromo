@@ -218,6 +218,8 @@ model name for development comparisons.
 
 The job key scopes artwork, release text, catalog and model versions. Jobs have
 90-second leases, at most three attempts and exponential retry backoff.
+Recognition can use up to 75 seconds from the start of the claim attempt.
+The remaining lease time gives the worker time to prepare and publish the result.
 Log fields include job ID, duration, rejection count and outcome. The API
 does not publish worker input filenames, raw image bytes, credentials or
 unreviewed feedback. Add an alert for rising failed jobs and use bounded

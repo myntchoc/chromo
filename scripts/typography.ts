@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isDeepStrictEqual, promisify } from "node:util";
 import { PGlite } from "@electric-sql/pglite";
-import { neon } from "@neondatabase/serverless";
+import { Client } from "@neondatabase/serverless";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { drizzle as neonDrizzle } from "drizzle-orm/neon-http";
+import { drizzle as neonDrizzle } from "drizzle-orm/neon-serverless";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { drizzle as pgliteDrizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
@@ -135,6 +135,10 @@ async function runPython(command: string, args: string[]) {
     { timeout: 50_000, maxBuffer: 512 * 1024 });
 }
 
+function lockTypographyEdition(db: Db, editionKey: string) {
+  return db.execute(sql`select pg_advisory_xact_lock(hashtext('chromo.typography.edition'), hashtext(${editionKey}))`);
+}
+
 export async function importRelease(db: Db, path: string) {
   const folder = dirname(resolve(path));
   const config = operatorRelease.parse(JSON.parse((await readLocal(folder, path.split("/").at(-1) ?? "", 256 * 1024)).toString()));
@@ -179,12 +183,13 @@ export async function importRelease(db: Db, path: string) {
     }
   }
   await db.transaction(async (tx) => {
+    await lockTypographyEdition(tx, release.key);
     const history = await tx.select({ id: typographyKnowledge.id, claim: typographyKnowledge.claim,
       active: typographyKnowledge.active, createdAt: typographyKnowledge.createdAt })
       .from(typographyKnowledge).where(eq(typographyKnowledge.editionKey, release.key));
     const claims = config.knowledge.map(({ id, claim: incoming }) => {
       const prefix = `${release.key}/${id}/`;
-      const versions = history.filter((row) => row.id.startsWith(prefix)).sort((left, right) => {
+      const versions = history.filter((row) => row.id.slice(0, row.id.lastIndexOf("/") + 1) === prefix).sort((left, right) => {
         const versionDelta = knowledgeClaim.parse(right.claim).claimVersion - knowledgeClaim.parse(left.claim).claimVersion;
         return versionDelta || right.createdAt.getTime() - left.createdAt.getTime();
       });
@@ -437,43 +442,46 @@ export async function reviseTypographyClaim(db: Db, request: z.input<typeof clai
     throw new Error("Claim revisions must belong to one imported edition and claim lineage");
   }
 
-  const rows = await db.select().from(typographyKnowledge).where(and(
-    eq(typographyKnowledge.editionKey, editionKey), inArray(typographyKnowledge.id, [currentRevision, sourceId]),
-  ));
-  const current = rows.find(({ id, active }) => active && id === currentRevision);
-  const source = rows.find(({ id }) => id === sourceId);
-  if (!current || !source || source.claim.role !== current.claim.role ||
-      (decision.action === "restore" && (source.active || source.claim.status !== "reviewed")) ||
-      (decision.action === "withdraw" && current.claim.status !== "reviewed")) {
-    throw new Error("Claim decision requires a current revision and a valid source revision");
-  }
+  return db.transaction(async (tx) => {
+    await lockTypographyEdition(tx, editionKey);
+    const rows = await tx.select().from(typographyKnowledge).where(and(
+      eq(typographyKnowledge.editionKey, editionKey), inArray(typographyKnowledge.id, [currentRevision, sourceId]),
+    ));
+    const current = rows.find(({ id, active }) => active && id === currentRevision);
+    const source = rows.find(({ id }) => id === sourceId);
+    if (!current || !source || source.claim.role !== current.claim.role ||
+        (decision.action === "restore" && (source.active || source.claim.status !== "reviewed")) ||
+        (decision.action === "withdraw" && current.claim.status !== "reviewed")) {
+      throw new Error("Claim decision requires a current revision and a valid source revision");
+    }
 
-  const claim = importedKnowledgeClaim.parse({
-    ...source.claim, status: decision.action === "restore" ? "reviewed" : "withdrawn",
-    claimVersion: current.claim.claimVersion + 1, supersedesId: current.id, decision,
+    const claim = importedKnowledgeClaim.parse({
+      ...source.claim, status: decision.action === "restore" ? "reviewed" : "withdrawn",
+      claimVersion: current.claim.claimVersion + 1, supersedesId: current.id, decision,
+    });
+    const id = `${lineage}${digest(JSON.stringify(claim))}`;
+    const saved = await tx.execute(sql`
+      with retired as (
+        update typography_knowledge set active = false
+        where id = ${currentRevision} and edition_key = ${editionKey} and active
+          and (${decision.reportId ?? null}::uuid is null or exists (
+            select 1 from typography_feedback
+            where id = ${decision.reportId ?? null}::uuid
+              and report->>'release' = ${editionKey}
+              and report->>'role' = ${claim.role}
+              and report->>'kind' = 'factual-correction'
+          ))
+        returning edition_key
+      )
+      insert into typography_knowledge (id, edition_key, claim, active)
+      select ${id}, edition_key, ${JSON.stringify(claim)}::jsonb, true from retired
+      returning id
+    `);
+    const result = z.union([z.object({ rows: z.array(z.unknown()) }).transform(({ rows }) => rows),
+      z.array(z.unknown())]).parse(saved);
+    if (!result.length) throw new Error("Claim revision changed or the correction does not match");
+    return id;
   });
-  const id = `${lineage}${digest(JSON.stringify(claim))}`;
-  const saved = await db.execute(sql`
-    with retired as (
-      update typography_knowledge set active = false
-      where id = ${currentRevision} and edition_key = ${editionKey} and active
-        and (${decision.reportId ?? null}::uuid is null or exists (
-          select 1 from typography_feedback
-          where id = ${decision.reportId ?? null}::uuid
-            and report->>'release' = ${editionKey}
-            and report->>'role' = ${claim.role}
-            and report->>'kind' = 'factual-correction'
-        ))
-      returning edition_key
-    )
-    insert into typography_knowledge (id, edition_key, claim, active)
-    select ${id}, edition_key, ${JSON.stringify(claim)}::jsonb, true from retired
-    returning id
-  `);
-  const result = z.union([z.object({ rows: z.array(z.unknown()) }).transform(({ rows }) => rows),
-    z.array(z.unknown())]).parse(saved);
-  if (!result.length) throw new Error("Claim revision changed or the correction does not match");
-  return id;
 }
 
 async function main() {
@@ -483,14 +491,20 @@ async function main() {
     throw new Error("Set TYPOGRAPHY_TESSDATA_DIR to the installed pinned OCR packs before processing");
   }
   const local = workspace.startsWith("local:") ? new PGlite(resolve(workspace.slice(6))) : undefined;
+  let hosted: Client | undefined;
   try {
-    const db = local ? pgliteDrizzle(local) : (() => {
+    let db: Db;
+    if (local) {
+      db = pgliteDrizzle(local);
+    } else {
       if (workspace !== "neon") throw new Error("Choose local:<database-dir> or neon");
       const env = parseDatabaseEnv({ DATABASE_URL: process.env.TYPOGRAPHY_DATABASE_URL,
         NEON_DATABASE_HOST: process.env.TYPOGRAPHY_NEON_DATABASE_HOST });
       if (!env.success) throw new Error("Typography database target is invalid");
-      return neonDrizzle(neon(env.data.DATABASE_URL, { fetchOptions: { redirect: "error" } }));
-    })();
+      hosted = new Client({ connectionString: env.data.DATABASE_URL, connectionTimeoutMillis: 10_000 });
+      await hosted.connect();
+      db = neonDrizzle({ client: hosted });
+    }
     if (local) await migrate(pgliteDrizzle(local), { migrationsFolder: "drizzle" });
     if (action === "publish") await publishCatalog(db, resolve(source));
     else if (action === "import") await importRelease(db, resolve(source));
@@ -522,6 +536,7 @@ async function main() {
       await consumeTypography(db, resolve(source), catalogVersion, resolve(extra), limit);
     } else throw new Error("Unknown typography command or missing artwork root");
   } finally {
+    await hosted?.end();
     await local?.close();
   }
 }

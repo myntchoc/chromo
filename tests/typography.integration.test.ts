@@ -189,7 +189,7 @@ it("persists provenance-rich claim revisions without overwriting reviewed histor
 
   try {
     await writeFile(path, JSON.stringify(manifest("The foundry names this family for the album title.")));
-    await importRelease(db, path);
+    await Promise.all([importRelease(db, path), importRelease(db, path)]);
     const first = await db.select().from(typographyKnowledge).where(eq(typographyKnowledge.editionKey, revisionRelease.key));
     expect(first).toHaveLength(1);
     const firstClaim = first[0];
@@ -217,6 +217,17 @@ it("persists provenance-rich claim revisions without overwriting reviewed histor
     expect(latestEvidence)
       .toBe("The foundry confirms the family and its modified cover treatment.");
     expect(profile?.roles["album-title"]?.method).toBe("neutral-fallback");
+
+    const conflictingImport = manifest("This revision should never be published.");
+    await writeFile(path, JSON.stringify({
+      ...conflictingImport,
+      release: { ...revisionRelease, title: "Rejected edition update", references: [{ provider: "apple", id: "a123" }] },
+    }));
+    await expect(importRelease(db, path)).rejects.toThrow();
+    const afterRejectedImport = await repo.profile({ provider: "spotify", id: "claim-history-item" });
+    expect(afterRejectedImport?.id).toBe(profile?.id);
+    expect((await repo.profile({ provider: "apple", id: "a123" }))?.edition.key).toBe(release.key);
+    expect(await listTypographyClaimHistory(db, revisionRelease.key, 25)).toHaveLength(2);
 
     const correction = await request("feedback", {
       method: "POST", headers: { authorization: "Bearer user_rollback", "content-type": "application/json" },

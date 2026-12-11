@@ -288,6 +288,17 @@ and source evidence with the new version, without exposing moderation details.
 
 The local integration test submits a correction, races two withdrawals,
 restores the first reviewed revision, and checks the public profile and the
-operator audit trail. Hosted verification remains open. The installed Neon
-HTTP driver rejects interactive transactions, which the existing edition
-import path still uses.
+operator audit trail.
+
+## Hosted operator transaction path
+
+The operator CLI uses a Neon WebSocket client for hosted commands. Edition
+imports and moderation decisions take the same transaction-scoped lock per
+edition before reading claim history. The public profile endpoint keeps its
+HTTP database client.
+
+Local tests verify that concurrent identical imports preserve a single
+revision and that a rejected reference collision leaves the previous
+profile and claim history intact. The local CLI also imported a fixture into
+an isolated database and resolved it through `inspect`. The hosted Neon
+rehearsal remains open.

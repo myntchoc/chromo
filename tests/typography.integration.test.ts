@@ -847,10 +847,11 @@ it("recognizes an unresolved artist role when a reviewed title no longer needs O
     } }).where(eq(typographyJobs.id, job.id));
 
     const finishedResponse = await request("profile?provider=spotify&id=role-scope-reviewed-title");
-    expect(finishedResponse.headers.get("cache-control")).toBe("public, max-age=45");
+    expect(finishedResponse.headers.get("cache-control")).toBe("no-store");
     const profile = profileBody.parse(await finishedResponse.json()).profile;
     expect(profile?.roles["album-title"]?.identification).toMatchObject({ status: "verified", fontId: "open.regular" });
     expect(profile?.roles["artist-name"]?.method).toBe("visual-match");
+    expect(profile?.recognition).toBeNull();
     expect(profile?.recognitionPending).toBeUndefined();
     expect((await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key)))
       .map(({ roleScope, status }) => [roleScope, status])).toEqual(expect.arrayContaining([
@@ -1063,7 +1064,10 @@ it("purges OCR jobs and derived profile snapshots when artwork permission is wit
       model_version, status, result) select ${typographyJobId(catalog)}, e.key, e.release->>'artworkHash',
       ${catalog}, ${typographyModelVersion}, 'completed', ${JSON.stringify(result)}::jsonb
       from typography_editions e where e.key = ${key}`);
-    const original = await repo.profile(reference);
+    const profilePath = `profile?provider=spotify&id=${reference.id}`;
+    const response = await request(profilePath);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const { profile: original } = profileBody.parse(await response.json());
     expect(original?.recognition).toEqual(result);
     if (!original) throw new Error("Expected a persisted recognition profile");
 

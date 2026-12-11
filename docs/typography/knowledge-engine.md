@@ -581,3 +581,8 @@ If withdrawal wins the lock, the request cannot recreate a purged profile.
 If the insert wins, withdrawal waits and then deletes the saved profile.
 A database regression withdraws the grant after lookup reads the OCR result
 and before it saves the profile.
+
+The profile API sends `Cache-Control: no-store` for pending recognition
+and for resolved profiles derived from OCR. This applies even when the
+grant permits derived rendering but withholds the raw OCR evidence. Warm
+lookups can still reuse the persisted profile while the grant remains valid.

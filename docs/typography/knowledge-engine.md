@@ -812,3 +812,17 @@ The operator requests the first page, so a later page cannot establish a
 miss or a unique candidate. The lookup cache version was bumped to exclude
 observations from the older validation rules. The integration test checks
 that a simulated later-page response does not cache a miss.
+
+## Held-out typeface source audit
+
+Three held-out cases were checked for documentary title-typeface evidence.
+The sources establish artwork, release identity or label identity. None
+establishes the exact typeface on the evaluated front cover.
+
+| Case | Source evidence | Label decision |
+| --- | --- | --- |
+| Jazz Sabbath | The [licensed cover record](https://commons.wikimedia.org/wiki/File:JazzSabbathCover.jpg) identifies the artwork. Published lettering research on Black Sabbath concerns a different band and artwork. | Leave unlabeled. |
+| Calennig, Trade Winds | The [release reference](https://www.folkwales.org.uk/albums.html) identifies the album. The [Sain identity case study](https://celt.design/work/sain) describes later label branding. | Leave unlabeled. |
+| Fiona Bennett, Moving On | The [Apple Music listing](https://music.apple.com/us/album/moving-on/198377685) identifies the 1993 Sain release. The Sain identity case study does not attribute its cover title. | Leave unlabeled. |
+
+No benchmark association or scoring threshold changed.

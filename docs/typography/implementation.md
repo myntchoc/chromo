@@ -1065,3 +1065,7 @@ The operator requests the first page, so a later page cannot establish a
 miss or a unique candidate. The lookup cache version was bumped to exclude
 observations from the older validation rules. The integration test checks
 that a simulated later-page response does not cache a miss.
+
+The [held-out source audit](knowledge-engine.md#held-out-typeface-source-audit)
+records why three cases still lack a typeface label. Album identity and
+later label branding cannot establish the evaluated cover title's typeface.

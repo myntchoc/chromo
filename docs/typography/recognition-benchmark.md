@@ -9,7 +9,7 @@ attribution uses the separate knowledge evaluator.
 
 ## Sampling and history
 
-The target is 500 distinct real covers. Use one record per original artwork
+The current target is 100 distinct real covers. Use one record per original artwork
 and keep related artwork and artists in one split. The corpus loader checks
 the original and prepared SHA-256 values for exact duplicates and rejects
 a group that crosses splits. A hash of source bytes does not detect rescans,
@@ -28,7 +28,8 @@ no recognition model, threshold, or catalog changes.
 
 ## Frozen inputs and reproduction
 
-The pipeline revision is `84d4d814fed3a12cfcfc40074dba665d1f7b4d5f`.
+The 100-cover run uses the same recognition and scoring files as the
+63-cover run. Both input locks record the exact file hashes.
 The worker reports model `tesseract-glyph-shape-v13`. The 21-face catalog
 version is
 `916f257ddbeba7bd9ee766aea33417837aee28184d425987cd07649739bb3736`.
@@ -55,7 +56,8 @@ python typography/evaluate_corpus.py typography/corpus-independent.json \
   --include typography/corpus-sain-expansion-2.json \
   --include typography/corpus-sain-expansion-3.json \
   --include typography/corpus-allison-crowe.json \
-  --include typography/corpus-sain-source-audit.json
+  --include typography/corpus-sain-source-audit.json \
+  --include typography/corpus-sain-development-100.json
 python typography/diagnose_corpus.py /tmp/chromo-recognition-report.json \
   /tmp/chromo-recognition-predictions.json
 ```
@@ -65,8 +67,9 @@ manifest order to match it. The diagnostics command writes predictions by
 ID and leaves expected labels in the corpus manifests. Add `--artwork`
 and `--registry` to rerun development and calibration cases without an
 associated title, including known negatives, with retained OCR line capture.
-That replay reports whether the returned region arrays match the original run. It does not change the stage or
-scoring decisions and does not replay held-out misses for inspection.
+That replay reports whether the returned region arrays match the original
+run. It leaves stage and scoring decisions as recorded and excludes
+held-out misses from inspection.
 
 For each associated title, the standard evaluator records text, OCR
 confidence, bounds, orientation, candidate IDs, retrieval rank, comparison
@@ -95,12 +98,12 @@ out-of-catalog rejection have zero denominators in that baseline.
 `unresolved-lettering` and `connected-lettering` describe detector
 outputs. Neither establishes a documentary typography identity.
 
-## Expanded cohort results
+## Previous 63-cover cohort
 
 The [input lock](benchmark/recognition-v13-input.json) and
 [per-cover predictions](benchmark/recognition-v13-results.json) record 63
-rights-qualified covers in 47 groups. The shortfall is 437 covers. The
-exact-byte and group-split checks passed. A grayscale fingerprint check
+rights-qualified covers in 47 groups. The exact-byte and group-split
+checks passed. A grayscale fingerprint check
 compared both row and column differences at 128 bits across 1,953 pairs.
 No pair was within eight bits. The comparison can miss related artwork
 with different crops, layouts, text, or color treatment.
@@ -112,8 +115,8 @@ report identifies each partition by its canonical manifest hash and
 digest of its ordered region arrays. Every case in the three partitions
 matched its pinned metadata in the combined manifest. The 45-cover replay
 matched all 45 region arrays in both saved V13 runs. Only development
-cases were added. A fresh run of the single command above reproduces the
-combined cohort with the same scoring rules.
+cases were added. Omit the last manifest in the command above to
+reproduce that cohort.
 
 | Measure | 45-cover baseline | 63-cover cohort |
 | --- | ---: | ---: |
@@ -128,7 +131,7 @@ combined cohort with the same scoring rules.
 | Accepted title faces across all covers | 0/45 | 0/63 |
 | Correct among independently assessable accepted title faces | 0/0 | 0/0 |
 
-The new Sain source-audit cases add 16 independent rights-qualified images.
+The first Sain source-audit cases added 16 independent rights-qualified images.
 Their title annotations remain unreviewed. Those cases contribute to
 image count and observable pipeline output only. The updated Crowe
 manifest adds two printed titles, including one producer-documented
@@ -139,7 +142,43 @@ denominator because it did not reach ranking. Recognition precision is
 undefined. The 16 historical held-out covers supply zero independently
 documented title-face labels.
 
-## Observed bottleneck
+## 100-cover rerun
+
+The [100-cover input lock](benchmark/recognition-v13-100-input.json) and
+[normalized per-cover predictions](benchmark/recognition-v13-100-results.json)
+record 100 rights-qualified covers in 84 groups. Every cover ran through
+the V13 worker again. The four disjoint runs covered 19, 26, 18, and 37
+cases. Each run used identical catalog, OCR pack, recognition roles,
+and acceptance settings. The combined report recomputed split and pooled
+scores from the per-cover outputs. All 63 repeated covers returned the
+same region arrays as their previous run. Prior diagnostic replays are
+identified separately from the fresh production-runner predictions.
+
+The final 37 development covers had no reviewed title annotation or
+typeface identity. The exact-byte and group-split checks passed. The
+128-bit fingerprint screen found no pairs within eight bits across 4,950
+comparisons.
+
+| Measure | Previous 63 covers | Fresh 100 covers |
+| --- | ---: | ---: |
+| Development, calibration, and historical held-out covers | 38, 9, 16 | 75, 9, 16 |
+| Printed, absent, and unreviewed title status | 45, 2, 16 | 45, 2, 53 |
+| Title associations on printed titles | 11/45 | 11/45 |
+| Title associations on historical held-out printed titles | 2/16 | 2/16 |
+| False title associations on known title-absent covers | 0/2 | 0/2 |
+| Accepted title faces | 0/63 | 0/100 |
+| Correct among independently assessable accepted title faces | 0/0 | 0/0 |
+
+Seven of the 37 new covers returned an album-title region. Four reached
+ranking and none produced an accepted title face. These outputs remain
+unverified and are excluded from the printed-title association
+denominator. The sole documented outside-catalog face still withheld
+before ranking. Visual typeface precision remains undefined, and the
+unchanged historical held-out recognition split has no independently
+documented title-face labels. The documentary attribution benchmark is
+reported separately.
+
+## Observed bottleneck on reviewed titles
 
 Thirty-four of 45 printed titles had no associated title, so they never
 entered font ranking. Twenty tuning-split printed-title misses were

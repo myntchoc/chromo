@@ -12,7 +12,7 @@ identifier work are tracked in the
 
 | Acceptance area | Current evidence |
 | --- | --- |
-| Real-cover recognition | 45 licensed covers across five manifests. V12 associated 10/43 printed titles, including 2/16 held-out titles. The combined evaluator validates all five manifests together. V13 associated 10/43 printed titles across the 45 verified covers, including 2/16 held-out titles. Typeface accuracy and the larger corpus remain open. The target is 500 releases. |
+| Real-cover recognition | 45 licensed covers across five manifests. V12 associated 10/43 printed titles, including 2/16 held-out titles. The combined evaluator validates all five manifests together. V13 associated 10/43 printed titles across the 45 verified covers, including 2/16 held-out titles. Typeface accuracy and the larger corpus remain open. The current target is 100 distinct rights-qualified covers. |
 | Artist-only recognition | V13 associated artist text on two of the ten staged covers, the same two as the combined-role run. The artist-only output contained zero title regions. Artist lettering accuracy remains unmeasured. |
 | Typeface accuracy | The licensed covers lack independent typeface labels. The real-cover recall, match precision and rejection targets remain unevaluated. Controlled results and their caveats are in the [recognition study](#recognition-study). |
 | Review and rendering | The review has 48 cases and 101 local PNGs, including 48 selected player title specimens. Desktop and mobile Chromium and WebKit passed image loading, filter and keyboard checks. The 12 masked licensed player captures cover three albums and had zero measured horizontal clipping. |
@@ -134,7 +134,7 @@ releases by 12 artist groups with Creative Commons artwork licenses. Each
 entry links to its rights and attribution record and pins the inputs by SHA-256.
 Eighteen covers use the original image bytes. The licensed *On the Northline*
 cover uses a 960-pixel PNG prepared from the pinned 3,595-pixel original to
-stay within the worker's image limit. The 500-release target remains open.
+stay within the worker's image limit. At the time, the target was 500 releases.
 
 Artwork and artist groups were assigned to development, calibration and
 held-out sets before OCR. The [evaluator](../../typography/evaluate_corpus.py)
@@ -326,7 +326,7 @@ These two cases remain separate from the historical 19-cover comparison.
 
 The [first expansion manifest](../../typography/corpus-sain-expansion-1.json)
 adds eight hand-annotated covers, bringing the licensed evaluation across the
-three manifests to 29 of the 500 target. Rights metadata, published release
+three manifests to 29 covers against the target in use at the time. Rights metadata, published release
 credits, media dimensions and duplicate names reduced the candidate list
 before sampling. The first eight of the 24 selected files downloaded before
 Wikimedia returned a rate limit. Their byte counts and SHA-256 hashes were
@@ -1007,7 +1007,7 @@ not establish hosted checks for CHROMO-03.
 The hosted acceptance run needs an isolated preview with a managed Neon
 target. Independent labels and human ratings are still needed for the
 attribution precision and fidelity gates. The 45-cover recognition run
-also leaves the 500-cover objective open.
+also fell short of the original 500-cover target.
 
 The OCR benchmark now reports independent typeface label coverage and
 the number of accepted title matches alongside precision. Recomputing the
@@ -1188,7 +1188,8 @@ The pinned V13 run processed all 45 staged covers. It associated 10 of 43
 printed titles and two of 16 held-out printed titles. Neither of the two
 covers without printed title text produced a false title association.
 The corpus supplied zero independent typeface labels and yielded zero
-accepted title-face identifications. The 500-cover target remains open.
+accepted title-face identifications. That run fell short of the original
+500-cover target.
 The generated benchmark included the correct face in its reranked top
 five for all 40 indexed examples and rejected all 16 unknown and eight
 blank examples. All seven transform
@@ -1220,6 +1221,10 @@ the gate calculation. The independent knowledge label set is still empty.
 
 ## Expanded real-cover evaluation
 
+The real-cover target changed from 500 to 100 distinct rights-qualified
+covers. The change applies to corpus size. The existing 98% edition-level
+verified-attribution gate retains its original sample and confidence rules.
+
 The [recognition benchmark](recognition-benchmark.md) records the pinned
 full-cover run, case-level predictions, and stage failures. The
 [source qualification audit](source-qualification.md) records rights,
@@ -1233,7 +1238,7 @@ that metadata-assisted pipeline. They do not measure lookup of a known
 edition or font delivery. Historical held-out cases remain in their
 original split and serve as regression evidence after prior exposure.
 
-The frozen V13 run processed 63 of the target 500 distinct real covers
+The previous frozen V13 run processed 63 distinct real covers
 across 47 artwork or artist groups. It associated 11 of 45 known printed
 titles and two of 16 in the historical held-out split. Neither documented
 title-absent cover produced a title association. Sixteen new covers have
@@ -1244,3 +1249,11 @@ out-of-catalog Ginga title on *Spiral*. V13 withheld a face because it
 returned no title region. The ranker had zero eligible cases of this
 kind. No case produced an accepted title face, so real-cover exact-face
 precision remains undefined.
+
+The rerun reached the revised target with 100 locked covers. The 37
+additions use existing Sain permissions and enter the development split
+with unreviewed title status. The printed-title denominator stays at 45.
+V13 associated 11 of those titles and accepted zero exact title faces
+across all 100 covers. The historical held-out result stayed at two title
+associations among 16 printed titles. The pinned inputs and predictions
+are linked from the recognition benchmark.

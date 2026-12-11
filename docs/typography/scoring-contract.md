@@ -165,3 +165,58 @@ decision rows directly.
 | 188 / 188 | 0.9799751461622505233484291206912369 |
 | 189 / 189 | 0.9800789871065164362876059937274945 |
 | 197 / 200 | 0.9568335194437211193072830749007710 |
+
+## Unseeded documentary coverage
+
+Three exact releases with independent edition and text-role documentation
+form a separate held-out coverage cohort. The labels record the original
+typographic evidence, release identifier, artwork variant, and source
+lineage. They are external documentary identities. The unchanged precision
+scorer needs an expected product edition key and font identifier. The
+existing catalog and knowledge records provide no such identity mapping
+for these cases.
+
+| Exact release | Documentary role and label | Specificity |
+| --- | --- | --- |
+| Joy Division, *Substance*, original 1988 Factory CD | Album title, New Alphabet | Historic design in a stylized treatment that predates digitization |
+| Alex Van Pelt, *Cabin Fever*, 2025 US Apple Music release | Album title, Solæ | Source typeface for the hand-drawn title logotype |
+| Aloïse Sauvage, *Dévorantes*, 2020 LP | Artist name, Surt Extended | Documented width and family. The weight is unspecified. |
+
+The assessment uses the exact lookup references from
+[the documentary labels](benchmark/held-out-documentary-labels.json)
+with a fresh in-memory database at baseline `e8ea00f3`. It imports only the
+three existing fixtures used in the known-record replay. The local API
+returned HTTP 200 for all three queries. All three returned
+`profile: null`, so edition resolution and verified attribution coverage
+were both 0/3. There were three abstentions, zero missing observations, and
+zero accepted roles. A documented real edition without a profile contributes one coverage
+miss and zero accepted roles. Since none
+returned a profile, neutral rendering was unobserved for this cohort.
+See the [actual observations](benchmark/held-out-documentary-observations.json).
+
+```sh
+work=$(mktemp -d)
+./node_modules/.bin/tsx scripts/typography-known-record-check.ts \
+  docs/typography/benchmark/held-out-documentary-labels.json \
+  "$work/documentary-observations.json"
+diff -u docs/typography/benchmark/held-out-documentary-observations.json \
+  "$work/documentary-observations.json"
+```
+
+A new independent precision sample still has zero comparable accepted
+editions and no measurable interval. The unchanged gate therefore remains
+inconclusive. The formal scorer was also rerun on freshly captured
+known-record profiles. It reproduced the development lower bound
+0.34237195288961925 and the empty held-out interval. The coverage cohort
+added no product claims, mappings, artwork bytes, or tuning rows.
+
+The K-Type documentation for *A Moon Shaped Pool* describes Deansgate on
+physical packaging and a commissioned Light weight. It does not specify
+the exact text role and width on the release considered here. The Shawn
+Mendes project describes a custom typeface for the *Shawn* campaign.
+R.E.M. describes fonts created for albums and used across campaigns.
+Those broader credits remain candidates because they do not identify a
+comparable cover-role production identity for an exact edition.
+[K-Type](https://www.k-type.com/a-moon-shaped-font/) ·
+[Simon Abranowicz](https://simon.abranowicz.com/shawn-mendes/) ·
+[R.E.M.](https://remhq.com/news/r-e-m-releases-font-collection-3/)

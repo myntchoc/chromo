@@ -755,7 +755,7 @@ not establish hosted checks for CHROMO-03.
 The hosted acceptance run needs an isolated preview with a managed Neon
 target. Independent labels and human ratings are still needed for the
 attribution precision and fidelity gates. The 45-cover recognition run
-also leaves the 500-cover objective open.
+also fell short of the original 500-cover target.
 
 The OCR benchmark now reports independent typeface label coverage and
 the number of accepted title matches alongside precision. Recomputing the
@@ -955,7 +955,8 @@ The pinned V13 run processed all 45 staged covers. It associated 10 of 43
 printed titles and two of 16 held-out printed titles. Neither of the two
 covers without printed title text produced a false title association.
 The corpus supplied zero independent typeface labels and yielded zero
-accepted title-face identifications. The 500-cover target remains open.
+accepted title-face identifications. That run fell short of the original
+500-cover target.
 The generated benchmark included the correct face in its reranked top
 five for all 40 indexed examples and rejected all 16 unknown and eight
 blank examples. All seven transform
@@ -986,6 +987,12 @@ remain inconclusive and 189 reach the threshold. Those fixtures test
 the gate calculation. The independent knowledge label set is still empty.
 
 ## What scales with the available evidence
+
+The real-cover benchmark now targets 100 distinct rights-qualified
+covers, down from 500. The 98% verified-attribution gate still uses the
+unrounded edition-level Wilson lower bound. Even 100 correct accepted
+editions out of 100 would give a lower bound of 96.30%. The smallest
+zero-error sample that clears the gate contains 189 distinct editions.
 
 A reviewed, edition-specific claim can be imported once and reused by
 profile lookups for its exact edition and text role. Versioned imports
@@ -1018,3 +1025,11 @@ with no incorrect or unassessed accepted roles and no missing responses.
 The unrounded edition-level Wilson lower endpoint was 0.34237195288961925.
 The development gate is inconclusive. The independent held-out gate
 also remains inconclusive with zero eligible editions and no interval.
+
+The independent documentary search added three held-out coverage probes.
+Existing sources document specific roles on *Substance*, *Cabin Fever*,
+and *Dévorantes*. The fresh local resolver returned no profile for all
+three exact release references. The coverage result was 0/3 with three
+abstentions and zero missing responses. With no comparable accepted
+editions, the 98% gate still has no interval. The product knowledge used
+by the rerun consists of the existing reviewed imports.

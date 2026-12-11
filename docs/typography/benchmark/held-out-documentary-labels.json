@@ -1,0 +1,73 @@
+[
+  {
+    "id": "substance-factory-1988-cd",
+    "split": "held-out",
+    "group": "joy-division-substance-1988",
+    "references": [{ "provider": "musicbrainz-release", "id": "e82593ba-55f7-4e03-a003-fff0643ff972" }],
+    "edition": "Joy Division, Substance, 1988 UK Factory CD, FACD 250, barcode 5016839502504",
+    "artworkVariant": "Original Peter Saville Associates front cover with a green stylized album title",
+    "sourceInspectedOn": "2026-12-11",
+    "editionSources": [
+      "https://musicbrainz.org/release/e82593ba-55f7-4e03-a003-fff0643ff972",
+      "https://petersaville.info/sleeves/1987-1990.html"
+    ],
+    "attribution": {
+      "role": "album-title",
+      "name": "New Alphabet",
+      "specificity": "Historical design and stylized title treatment, no digital variant",
+      "evidence": "MoMA documents the use of a stylized New Alphabet on the 1988 cover and dates its subsequent digitization to 1997. The sleeve archive lists the original arrangement by Brett Wickens for the FACD 250 design and shows the title treatment.",
+      "source": "https://www.moma.org/collection/works/139322",
+      "lineage": "Museum object documentation of Wim Crouwel's design, corroborated with the cataloged sleeve design and original release metadata."
+    },
+    "artworkPermission": "No cover processing grant established.",
+    "gateEligibility": "No exact resolver edition key or recognized product identity for the historical treatment."
+  },
+  {
+    "id": "cabin-fever-apple-us-2025",
+    "split": "held-out",
+    "group": "alex-van-pelt-cabin-fever",
+    "references": [{ "provider": "apple", "id": "1821208531" }],
+    "edition": "Alex Van Pelt, Cabin Fever, 2025 US Apple Music release 1821208531",
+    "artworkVariant": "The release displaying the Cabin Fever title logotype drawn by Gwennina Moigne",
+    "sourceInspectedOn": "2026-12-11",
+    "editionSources": [
+      "https://music.apple.com/us/album/cabin-fever/1821208531",
+      "https://alexvanpelt.bandcamp.com/album/cabin-fever"
+    ],
+    "attribution": {
+      "role": "album-title",
+      "name": "Solæ",
+      "specificity": "Source typeface for the custom title logotype, no exact retail face",
+      "evidence": "The title designer credits Solæ for the album lettering in her portfolio and labels its specific use in her original archive contribution.",
+      "source": "https://gwenninamoigne.com/solae-typeface/",
+      "corroboration": "https://fontsinuse.com/uses/74499/alex-van-pelt-cabin-fever-album-art",
+      "lineage": "Both designer sources are the same lineage. Blaze Type's article refers to the archive contribution and does not create a second origin."
+    },
+    "artworkPermission": "The cited archive marks the cover all rights reserved.",
+    "gateEligibility": "No exact resolver edition key, and the label identifies a modified logotype rather than a supported exact face."
+  },
+  {
+    "id": "devorantes-2020-vinyl",
+    "split": "held-out",
+    "group": "aloise-sauvage-devorantes",
+    "references": [{ "provider": "barcode", "id": "0602508656729" }],
+    "edition": "Aloïse Sauvage, Dévorantes, 2020 LP, barcode 0602508656729",
+    "artworkVariant": "Fakepaper front cover of the original vinyl album",
+    "sourceInspectedOn": "2026-12-11",
+    "editionSources": [
+      "https://fakepaper.fr/aloise-sauvage-lp",
+      "https://www.cdhal.nl/aloise-sauvage-devorantes-lp"
+    ],
+    "attribution": {
+      "role": "artist-name",
+      "name": "Surt Extended",
+      "specificity": "Documented family and Extended width, no weight",
+      "evidence": "Fakepaper's original archive submission identifies Surt Extended throughout the vinyl and digisleeve. The foundry's account identifies this design with the wide artist-name lettering.",
+      "source": "https://fontsinuse.com/uses/31272/aloise-sauvage-devorantes-album-art",
+      "corroboration": "https://blazetype.eu/blog/album-cover-fonts/",
+      "lineage": "The archive contribution comes from the sleeve designer. The foundry article cites the same design and does not establish a separate source origin."
+    },
+    "artworkPermission": "The cited archive marks the cover all rights reserved.",
+    "gateEligibility": "No exact resolver edition key or product font ID at the documented width."
+  }
+]

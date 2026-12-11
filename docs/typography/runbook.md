@@ -225,10 +225,12 @@ covers before scheduling it. In a local half-core replay, one cover hit
 the previous 50-second subprocess limit and finished in 57.9 seconds
 with the updated lease budget. An earlier run at the same quota still
 requested a retry. Check retry counts alongside completed-job durations.
-Log fields include job ID, duration, rejection count and outcome. The API
-does not publish worker input filenames, raw image bytes, credentials or
-unreviewed feedback. Add an alert for rising failed jobs and use bounded
-scheduled runs for predictable cost. Cloudflare request rate policies still
+Log fields include job ID, duration, rejection count and outcome. Failed
+attempts identify the artwork, recognition, or publication stage. A
+recognizer killed after reaching its subprocess deadline reports
+`recognition-timeout`. The API does not publish worker input filenames,
+raw image bytes, credentials or unreviewed feedback. Add an alert for rising
+failed jobs and use bounded scheduled runs for predictable cost. Cloudflare request rate policies still
 need to be configured for a public rollout.
 
 ## Troubleshooting and rollback

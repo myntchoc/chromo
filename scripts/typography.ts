@@ -738,6 +738,7 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
     const currentJob = sql`${typographyJobId(job.catalogVersion, job.roleScope)} = ${job.id}`;
     const currentGrant = retainsArtworkRecognition(sql`${job.artworkHash}`);
     let temporary: string | undefined;
+    let stage: "artwork" | "recognition" | "publication" = "artwork";
     try {
       const rows = await db.execute(sql`
         select release, artwork_grant, ${currentJob} as current_job from typography_editions e
@@ -764,6 +765,7 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
       await writeFile(join(temporary, "source"), bytes);
       const manifest = join(temporary, "grant.json");
       await writeFile(manifest, JSON.stringify({ ...artwork, file: "source" }));
+      stage = "recognition";
       const recognitionTimeout = Math.floor(recognitionLeaseSeconds * 1000 - recognitionSaveReserveMs - (performance.now() - start));
       if (recognitionTimeout <= 0) throw new Error("Recognition lease has insufficient time remaining");
       const { stdout } = await runPython("recognize.py", [manifest, catalog, "--title", release.title,
@@ -773,6 +775,7 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
       if (result.artworkHash !== job.artworkHash || result.catalogVersion !== job.catalogVersion || result.model !== modelVersion) {
         throw new Error("Analysis returned a different input version");
       }
+      stage = "publication";
       const renditions = await prepareFontRenditions(db, catalog, release, result);
       const updated = await db.transaction(async (tx) => {
         await lockTypographyEdition(tx, job.editionKey);
@@ -793,11 +796,15 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
       if (updated?.status === "completed") log({ event: "typography_analysis_completed", job: job.id,
         regions: result.regions.length, rejected: result.regions.filter((region) => !region.match).length,
         durationMs: Math.round(performance.now() - start) });
-    } catch {
+    } catch (error) {
       const status = job.attempts < 3 ? "retryable" : "failed";
+      const timedOut = stage === "recognition" && error instanceof Error &&
+        "killed" in error && error.killed === true && "signal" in error && error.signal === "SIGTERM" &&
+        "code" in error && error.code === null;
       await db.update(typographyJobs).set({ status, lease: null, updatedAt: new Date(),
         availableAt: new Date(Date.now() + 60_000 * 2 ** (job.attempts - 1)) }).where(lease);
-      log({ event: "typography_analysis_error", job: job.id, status, attempt: job.attempts });
+      log({ event: "typography_analysis_error", job: job.id, status, attempt: job.attempts, stage,
+        reason: timedOut ? "recognition-timeout" : undefined, durationMs: Math.round(performance.now() - start) });
     } finally {
       if (temporary) await rm(temporary, { recursive: true, force: true });
     }

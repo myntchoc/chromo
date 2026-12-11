@@ -35,6 +35,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
+      - name: Install Tesseract
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
       - name: Test typography catalog, recognition, and scoring
         run: |
           python -m pip install --only-binary=:all: -r typography/requirements.txt pytest==9.0.2

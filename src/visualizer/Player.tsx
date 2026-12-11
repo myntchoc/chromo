@@ -21,7 +21,7 @@ import { LyricStage } from "./LyricStage";
 import { LyricTranscript } from "./LyricTranscript";
 import { needsReadingFont, needsReadingFontForText } from "./lyric-layout";
 import { type ArtworkCache, artworkFont, useLocalArtwork } from "./local-artwork";
-import { listeningColors, type ThemeRecipe } from "./palette";
+import { listeningColors, sleeveColors, type ThemeRecipe } from "./palette";
 import { TypographyTitle } from "./TypographyTitle";
 import { typographyPresentation, useLocalTypographyRelease, useLyricRoleFonts, useReadingFonts, useSelectedFont, useTypographyFont,
   useTypographyPreference, useTypographyProfile } from "./typography";
@@ -79,6 +79,25 @@ function useAlbumLayout(layout: AlbumLayout, lyrics: Lyrics, position: number, s
 
 export function ListeningPage({ inspecting, children }: { inspecting?: boolean; children: ReactNode }) {
   return <main className={inspecting ? "demo-main demo-main-inspector" : "demo-main"}>{children}</main>;
+}
+
+export function useListeningTheme(player: RefObject<HTMLElement | null>,
+  { colors, lighting, family, style, contrast, reducedMotion, angular, accent }: {
+    colors: ReturnType<typeof listeningColors>; lighting: string; family: string; style: string;
+    contrast: boolean; reducedMotion: boolean; angular: boolean; accent: boolean;
+  }) {
+  useLayoutEffect(() => {
+    const shell = player.current?.closest<HTMLElement>(".chromo-demo");
+    if (!shell) return;
+    shell.toggleAttribute("data-instant-album", reducedMotion || contrast);
+    shell.toggleAttribute("data-listening-contrast", contrast);
+    shell.toggleAttribute("data-listening-local-accent", accent);
+    shell.toggleAttribute("data-listening-angular", angular);
+    for (const [role, value] of Object.entries(colors)) shell.style.setProperty(`--listen-${role}`, value);
+    shell.style.setProperty("--listen-title", family);
+    shell.style.setProperty("--listen-title-style", style);
+    shell.style.setProperty("--album-light", lighting);
+  }, [accent, angular, colors, contrast, family, lighting, player, reducedMotion, style]);
 }
 
 export function NowPlayingHeader({ title, artist, cover, mascot }: {
@@ -335,27 +354,13 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
       face={display.artist.font} axes={display.artist.axes} lettering={display.artist.lettering} /> : artist;
   const title = display?.track ? <TypographyTitle text={track.title} accessible={contrast} direction={display.track.direction} family={display.track.family}
     face={display.track.font} axes={display.track.axes} lettering={display.track.lettering} /> : track.title;
-  useLayoutEffect(() => {
-    const shell = playerRef.current?.closest<HTMLElement>(".chromo-demo");
-    if (!shell) return;
-    shell.toggleAttribute("data-instant-album", reducedMotion || contrast);
-    shell.toggleAttribute("data-listening-contrast", contrast);
-    shell.toggleAttribute("data-listening-local-accent", Boolean(profile?.accentLight));
-    shell.toggleAttribute("data-listening-angular", Boolean(angular));
-    for (const [role, value] of Object.entries(colors)) shell.style.setProperty(`--listen-${role}`, value);
-    shell.style.setProperty("--listen-title", titleFont.family);
-    shell.style.setProperty("--listen-title-style", titleFont.style);
-    shell.style.setProperty("--album-light", lighting);
-  }, [angular, colors, contrast, lighting, profile?.accentLight, reducedMotion, titleFont]);
+  useListeningTheme(playerRef, { colors, lighting, contrast, reducedMotion, angular,
+    accent: Boolean(profile?.accentLight), family: titleFont.family, style: titleFont.style });
 
   const stageStyle: CSSProperties & Record<`--${string}`, string> = {
     "--display": font.family, "--display-style": font.style,
 
-    ...(palette && {
-      "--sleeve": palette.surface, "--ink": palette.primary, "--lyric-muted": palette.muted,
-      "--lyric-accent": palette.accent, "--lyric-badge": palette.badge, "--badge-ink": palette.badgeInk,
-      "--crease": palette.border, "--focus": palette.accent,
-    }),
+    ...sleeveColors(palette),
     ...(treatment && {
       "--cover-width": `${treatment.coverWidth}px`, "--cover-rail": `${treatment.railShare}%`,
       "--cover-portrait": `${treatment.portraitWidth}px`, "--cover-cue-motion": String(options.theme ? 1 : treatment.cueMotion),

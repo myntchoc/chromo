@@ -3,7 +3,8 @@ import { type AlbumFont, albumFonts, recipeFonts } from "./album-fonts";
 import { albumTitle, coverComposition, coverSignature, coverTreatment, sameCover } from "./cover-composition";
 import { artworkProfile, type ThemeRecipe } from "./palette";
 import type { LocalTrack } from "./playback";
-import { artworkDirection } from "./typography";
+import { artworkDirection, hashBytes, typographyAsset } from "./typography";
+import { maxPublishedCoverBytes } from "../../shared/typography";
 
 const previewSize = 256;
 const sampleSize = 36;
@@ -29,7 +30,7 @@ const sameArtwork = (first: Artwork, second: Artwork) =>
   first.profile.accentLight === second.profile.accentLight &&
   Math.abs(Math.log(first.aspectRatio / second.aspectRatio)) <= .025 && sameCover(first.signature, second.signature);
 
-async function sampleArtwork(file: File, size = previewSize, known = () => true) {
+async function sampleArtwork(file: Blob, size = previewSize, known = () => true) {
   const canvas = document.createElement("canvas");
   canvas.width = sampleSize;
   canvas.height = sampleSize;
@@ -52,6 +53,30 @@ async function sampleArtwork(file: File, size = previewSize, known = () => true)
   } finally {
     bitmap.close();
   }
+}
+
+export function usePublishedArtwork(hash: string | undefined) {
+  const [loaded, setLoaded] = useState<{
+    hash: string; preview: string; aspectRatio: number;
+    profile: Artwork["profile"];
+  }>();
+  useEffect(() => {
+    if (!hash) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(7_000)]);
+    void (async () => {
+      const response = await fetch(typographyAsset(hash), { signal, redirect: "error", cache: "no-cache" });
+      if (!response.ok || response.headers.get("content-type") !== "image/png") return;
+      const data = await response.arrayBuffer();
+      if (data.byteLength > maxPublishedCoverBytes || await hashBytes(data) !== hash) return;
+      const sample = await sampleArtwork(new Blob([data], { type: "image/png" }));
+      if (!sample || signal.aborted) return;
+      setLoaded({ hash, preview: sample.canvas.toDataURL("image/png"), aspectRatio: sample.aspectRatio,
+        profile: sample.profile });
+    })().catch(() => {});
+    return () => controller.abort();
+  }, [hash]);
+  return hash && loaded?.hash === hash ? loaded : undefined;
 }
 
 export function createArtworkCache() {

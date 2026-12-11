@@ -4,7 +4,7 @@ import { albumFonts, albumFontSample, preloadReadingFaces, recipeFonts } from ".
 import { Mascot, PlayerNavIcon, preloadDemoCover } from "../visualizer/Artwork";
 import { albumLabels, demoTracks } from "../visualizer/demo";
 import { createEmbeddedMediaReader } from "../visualizer/embedded-media";
-import { createArtworkCache, preloadLocalArtwork } from "../visualizer/local-artwork";
+import { createArtworkCache, preloadLocalArtwork, usePublishedArtwork } from "../visualizer/local-artwork";
 import { needsReadingFont } from "../visualizer/lyric-layout";
 import { resolvePlaybackSources } from "../visualizer/playback-sources";
 import type { LocalTrack, PlaybackTrack } from "../visualizer/playback";
@@ -75,6 +75,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const youtubePlayback = pathname === "/player" && youtubeRoute && library && parameters.get("list") === library.key
     ? youtubePlaybackFor(library, youtubeRow) : undefined;
   const youtubeAlbumProfile = useTypographyProfile(youtubePlayback?.albumReference);
+  const youtubeAlbumArtwork = usePublishedArtwork(youtubeAlbumProfile?.cover?.hash);
   const nextYoutube = youtubePlayback ? youtubePlaybackFor(library, youtubeRow + 1) : undefined;
   const demo = youtubeRoute ? undefined : trackId ? demoTracks.find((sample) => sample.id === trackId) : demoTracks[0];
   const paired = useMemo(() => Object.values(library?.files ?? {}), [library?.files]);
@@ -251,7 +252,8 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
     </header>
     <div ref={page} id="studio-content" tabIndex={-1}>
       {pathname === "/player" ? youtubePlayback ? <YouTubePlayer
-        key={`${library?.key}:${youtubeRow}`} playback={youtubePlayback} albumProfile={youtubeAlbumProfile} getToken={getToken}
+        key={`${library?.key}:${youtubeRow}`} playback={youtubePlayback} albumProfile={youtubeAlbumProfile}
+        albumArtwork={youtubeAlbumArtwork} getToken={getToken}
         preferences={preferences} sourceSettingsReady={settings.ready}
         positionKey={`${library?.key}:${youtubeRow}:${youtubePlayback.id}`} positions={youtubePositions}
         lyricsEnabled={youtubeLyricsLibrary === library?.key}

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { defaultPreferences } from "../../shared/contracts";
 import { youtubeReadScope } from "../../shared/playlists";
@@ -11,6 +13,9 @@ test("only plays an eligible YouTube video in its visible native player", async 
   const embed = `https://www.youtube-nocookie.com/embed/${eligible.id}`;
   let embedRequests = 0;
   const typographyLookups: string[] = [];
+  const cover = await readFile(new URL("./fixtures/typography-wordmark.png", import.meta.url));
+  const coverHash = createHash("sha256").update(cover).digest("hex");
+  let coverRequests = 0;
   await context.route(/^https?:/, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -65,7 +70,12 @@ test("only plays an eligible YouTube video in its visible native player", async 
         edition: { key: "fixture.youtube-release", title: "Reviewed edition", artist: "Fixture artist",
           edition: "Original", artworkHash: null, references: [{ provider: "youtube", id: playlistId }], evidence: "Browser fixture." },
         direction: neutralDirection, recognition: null, roles: {},
+        cover: { hash: coverHash, source: "https://example.com/approved", rightsHolder: "Fixture creator", license: "Fixture license" },
       } : null } });
+    }
+    if (url.pathname === "/api/typography/asset" && url.searchParams.get("hash") === coverHash) {
+      coverRequests += 1;
+      return route.fulfill({ body: cover, contentType: "image/png" });
     }
     if (url.pathname === "/api/playlists/capabilities") {
       return route.fulfill({ json: { spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false } });
@@ -106,6 +116,9 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(player.getByRole("link", { name: "Open on YouTube (new tab)" })).toHaveAttribute("href", `https://www.youtube.com/watch?v=${eligible.id}`);
   await expect(page.locator("audio")).toHaveCount(0);
   await expect(player.getByText("Reviewed edition", { exact: true })).toBeVisible();
+  await expect(player.locator('.demo-sleeve[data-artwork-palette] .demo-cover img')).toBeVisible();
+  await expect(player.getByRole("link", { name: "Cover art by Fixture creator" })).toBeVisible();
+  await expect(iframe).toBeInViewport({ ratio: 0.51 });
   const timeline = player.getByRole("slider", { name: "Playback position" });
   await expect(timeline).toHaveAttribute("aria-valuetext", "0:01 of 3:05");
   await player.getByRole("button", { name: "Pause", exact: true }).click();
@@ -119,6 +132,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
   await expect(page.getByText("Reviewed edition", { exact: true })).toBeVisible();
   expect(typographyLookups).toEqual([playlistId]);
+  expect(coverRequests).toBe(1);
   await expect(page.locator("html")).toHaveAttribute("data-fixture-clock", "Second recording");
   await expect(page.getByRole("button", { name: "Next playlist track" })).toHaveCount(0);
   await page.getByRole("link", { name: "Library", exact: true }).click();

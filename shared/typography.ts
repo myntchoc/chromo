@@ -289,8 +289,16 @@ export function matchingCoverLettering(
   return text === undefined ? undefined : lettering.find((item) => item.role === role && item.text === text);
 }
 
+export const publishedCover = z.object({
+  hash: assetHash,
+  source: z.url({ protocol: /^https$/ }).max(2048),
+  rightsHolder: label,
+  license: label,
+});
+export const maxPublishedCoverBytes = 4 * 1024 * 1024;
+
 export const profileResponse = z.object({
-  id: z.string(), edition,
+  id: z.string(), edition, cover: publishedCover.optional(),
   resolverVersion: z.string(), modelVersion: z.string().nullable(), catalogVersion: assetHash.nullable(),
   schemaVersion: z.literal(1), resolvedAt: z.iso.datetime(), status: z.enum(["provisional", "resolved"]),
   roles: z.partialRecord(typographyRole, z.object({

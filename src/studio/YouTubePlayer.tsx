@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Preferences } from "../../shared/contracts";
 import { lyricLookupRequest, lrclibLookupResponse, type LyricLookupRequest } from "../../shared/lyric-lookup";
@@ -5,9 +6,13 @@ import { type Lyrics, lyricsTier, lyricsWithDisplayEnds } from "../../shared/lyr
 import { playlistEntryUrl } from "../../shared/playlists";
 import { playlistTypographyReference, youtubeAlbumTypographyReference } from "../../shared/playlist-typography";
 import type { ImportedLibrary } from "./StudioViews";
-import { ListeningPage, NowPlayingHeader, PlaybackTimeline } from "../visualizer/Player";
+import { ListeningPage, NowPlayingHeader, PlaybackTimeline, useListeningTheme } from "../visualizer/Player";
 import type { AlbumTypographyProfile, ReleaseReference } from "../../shared/typography";
 import { readSessionToken } from "../session-token";
+import { Cover } from "../visualizer/Artwork";
+import { albumFonts } from "../visualizer/album-fonts";
+import { usePublishedArtwork } from "../visualizer/local-artwork";
+import { listeningColors, sleeveColors } from "../visualizer/palette";
 import { LyricStage } from "../visualizer/LyricStage";
 import { LyricTranscript } from "../visualizer/LyricTranscript";
 import { needsReadingFont } from "../visualizer/lyric-layout";
@@ -117,8 +122,9 @@ function systemAccessibility() {
   };
 }
 
-export function YouTubePlayer({ playback, albumProfile, getToken, preferences, sourceSettingsReady, previous, next, onEnded, lyricsEnabled, enableQueueLyrics, positionKey, positions }: {
-  playback: YouTubePlayback; albumProfile?: AlbumTypographyProfile | null; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
+export function YouTubePlayer({ playback, albumProfile, albumArtwork, getToken, preferences, sourceSettingsReady, previous, next, onEnded, lyricsEnabled, enableQueueLyrics, positionKey, positions }: {
+  playback: YouTubePlayback; albumProfile?: AlbumTypographyProfile | null;
+  albumArtwork?: ReturnType<typeof usePublishedArtwork>; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
   previous?: () => void; next?: () => void; onEnded?: () => void;
   lyricsEnabled: boolean; enableQueueLyrics: () => void;
   positionKey: string; positions: Map<string, number>;
@@ -126,6 +132,14 @@ export function YouTubePlayer({ playback, albumProfile, getToken, preferences, s
   const { id, title, recording, sourceUrl, typographyReference, live } = playback;
   const trackProfile = useTypographyProfile(!playback.albumReference || albumProfile === null ? typographyReference : undefined);
   const profile = albumProfile ?? trackProfile;
+  const trackArtwork = usePublishedArtwork(trackProfile?.cover?.hash);
+  const artwork = albumArtwork ?? trackArtwork;
+  const appearance = artwork?.profile;
+  const recipe = appearance?.recipe ?? "blue-hour";
+  const lighting = appearance?.accentLight ?? appearance?.dominant ?? "#455474";
+  const colors = useMemo(() => listeningColors(recipe, appearance?.palette, lighting, appearance?.dominant),
+    [appearance, lighting, recipe]);
+  const player = useRef<HTMLElement>(null);
   const preference = useTypographyPreference(profile?.edition.key, "album-title", getToken);
   const font = useSelectedFont(preference.value?.fontId);
   const album = profile?.edition.title ?? playback.album ?? "";
@@ -138,6 +152,11 @@ export function YouTubePlayer({ playback, albumProfile, getToken, preferences, s
   const [offsetOverride, setOffsetOverride] = useState<number>();
   const offsetMs = offsetOverride ?? preferences.manualLyricOffsetMs;
   const [system, setSystem] = useState(systemAccessibility);
+  const contrast = preferences.highContrast || system.highContrast;
+  const reducedMotion = preferences.reducedMotion || system.reducedMotion;
+  const titleFont = artwork ? albumFonts.sans : albumFonts["serif-italic"];
+  useListeningTheme(player, { colors, lighting, contrast, reducedMotion, angular: recipe === "afterimage",
+    accent: Boolean(appearance?.accentLight), family: titleFont.family, style: titleFont.style });
   const host = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [lyrics, setLyrics] = useState<TimedLyrics>();
@@ -420,24 +439,26 @@ export function YouTubePlayer({ playback, albumProfile, getToken, preferences, s
   const heading = profile ? <TypographyTitle text={title} direction={shown.track.direction}
     face={shown.track.font} family={shown.trackFamily} axes={shown.track.axes} /> : title;
   return <ListeningPage>
-    <section className="demo-player studio-youtube-layout" aria-labelledby="track-title"
-      data-high-contrast={preferences.highContrast || system.highContrast || undefined}
+    <section ref={player} className="demo-player studio-youtube-layout" aria-labelledby="track-title"
+      data-high-contrast={contrast || undefined}
       style={{ ...readingStyle, ...shown.roleFonts }}>
-      <div className="demo-sleeve" data-theme="blue-hour">
-        <NowPlayingHeader title={heading} artist={playback.artist ?? "YouTube Music"} />
+      <div className="demo-sleeve" data-theme={recipe} data-artwork-palette={Boolean(artwork) || undefined}
+        style={{ ...sleeveColors(appearance?.palette), "--display": titleFont.family, "--display-style": titleFont.style } as CSSProperties}>
+        <NowPlayingHeader title={heading} artist={playback.artist ?? "YouTube Music"}
+          cover={artwork && <Cover theme={recipe} preview={artwork.preview} aspectRatio={artwork.aspectRatio} />} />
         <div className="studio-youtube-video" ref={host} />
         <section className="demo-lyric-column" aria-label={synced ? "Synced lyrics" : "Lyrics"}>
           <header className="demo-stage-heading">
             <span dir="auto">{profile && album ?
               <TypographyTitle text={album} direction={shown.selected.direction} face={shown.selected.font} family={shown.family}
-                accessible={preferences.highContrast || system.highContrast}
+                accessible={contrast}
                 axes={shown.selected.axes} lettering={shown.selected.lettering} /> : album}</span>
             <span className="demo-badge">{synced ? tierLabels[lyricsTier(timedStage)] : "Lyrics"}</span>
           </header>
           <LyricStage lyrics={synced ? timedStage : noLyrics} positionMs={(position ?? 0) + offsetMs}
             title={title} recordingId={id} fullscreen={false} playing={playing} seekCount={seekCount}
             titlePresentation={profile ? heading : undefined}
-            reducedMotion={preferences.reducedMotion || system.reducedMotion} readingFont={readingFont}
+            reducedMotion={reducedMotion} readingFont={readingFont}
             empty={{ artist: recording?.artist }} />
           <footer>
             {canLookUp && !lyrics && <div className="studio-actions">
@@ -487,6 +508,7 @@ export function YouTubePlayer({ playback, albumProfile, getToken, preferences, s
         {showTypography && <TypographyInspector text={album} profile={profile} preference={preference} getToken={getToken} />}
       </section>}
       <div className="studio-actions">
+        {artwork && profile?.cover && <a href={profile.cover.source}>Cover art by {profile.cover.rightsHolder}</a>}
         <a href={sourceUrl} target="_blank" rel="noreferrer">Open on YouTube (new tab)</a>
         <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube terms</a>
         <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google privacy policy</a>

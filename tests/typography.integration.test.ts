@@ -56,6 +56,39 @@ const payload = (owner: string, value: unknown) => ({
   body: JSON.stringify({ release: release.key, role: "album-title", value }),
 });
 
+it("delivers only covers with matching display and palette-analysis permission", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "chromo-cover-test-"));
+  const bytes = await readFile(new URL("./browser/fixtures/typography-wordmark.png", import.meta.url));
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const manifest = join(dir, "release.json");
+  const edition = { ...release, key: "approved-cover.test", artworkHash: hash, references: [{ provider: "youtube", id: "licensed-cover-fixture" }] };
+  const cover = { hash, artworkHash: edition.artworkHash, file: "cover.png", display: true, analyzePalette: true,
+    source: "https://example.com/fixture", rightsHolder: "Test creator", license: "Fixture license" };
+  const assetPath = `asset?hash=${hash}`;
+  const profilePath = "profile?provider=youtube&id=licensed-cover-fixture";
+  try {
+    await writeFile(join(dir, cover.file), bytes);
+    await writeFile(manifest, JSON.stringify({ release: edition, cover: { ...cover, analyzePalette: false } }));
+    await expect(importRelease(db, manifest)).rejects.toThrow();
+    expect((await request(assetPath)).status).toBe(404);
+    await writeFile(manifest, JSON.stringify({ release: edition, cover }));
+    await importRelease(db, manifest);
+    const profile = profileBody.parse(await (await request(profilePath)).json()).profile;
+    expect(profile.cover).toEqual({ hash, source: cover.source, rightsHolder: cover.rightsHolder, license: cover.license });
+    const response = await request(assetPath);
+    expect(response.headers.get("content-type")).toBe("image/png");
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+
+    // Retiring the grant removes access, even when the same bytes remain in storage.
+    await writeFile(manifest, JSON.stringify({ release: edition }));
+    await importRelease(db, manifest);
+    expect((await request(assetPath)).status).toBe(404);
+    expect(profileBody.parse(await (await request(profilePath)).json()).profile.cover).toBeUndefined();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 beforeAll(async () => {
   await migrate(db, { migrationsFolder: "drizzle" });
   const entry = { family: "Fixture Family", variant: "Regular", classification: "display", weight: 400, italic: false,

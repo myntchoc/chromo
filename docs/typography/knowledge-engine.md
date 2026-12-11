@@ -1091,3 +1091,23 @@ The typography inspector labeled the local visual direction
 “Artwork-inspired.” The profile supplied no typeface or variable axes.
 This was a visual smoke check with local test audio, outside the locked
 100-cover benchmark.
+
+### Listening check with independently published timed lyrics
+
+[Cairn's SAVE STATE release](https://listenhere.ai/cairn/save_state) supplies
+CC BY 4.0 cover art and an original SVG. The SHA-256-verified SVG declares
+an Arial Black–first fallback stack at weight 900 for the title. The stack
+does not establish which face was present when the publisher rasterized
+the cover. The raster entered the worker under its own verified hash
+without an authored font claim and resolved to a neutral title.
+
+The [title track](https://listenhere.ai/tracks/trk_b0262bd9710a939f48d15b60ffd1b7d7)
+also publishes the original MP3 and author-supplied timed lyrics under
+CC BY 4.0. Both files matched the publisher's hashes. The local smoke
+check reserialized the 56 cues into Chromo JSON using the original
+whitespace and every original line and word timestamp. One Play click
+advanced the real audio clock and displayed the first three word-synced
+cues in Chromium and WebKit. Both used the exact released cover and its
+palette in the listening player. This exercises a local-file session
+outside the benchmark. The Spotify preview still requires Cloudflare
+Access sign-in.

@@ -1129,10 +1129,10 @@ provide only one edition outcome for the precision gate.
 [Draft PR #11](https://github.com/myntchoc/chromo/pull/11) targets
 `album-presentations`. Its CI now runs for that stacked base. A protected
 [Pages preview](https://feat-album-typography.chromo03-preview.pages.dev)
-serves application commit `9b8edf64`. The dedicated Pages project has only
-preview deployments. The isolated Neon branch `chromo-03-preview` was
+first served guest-only application commit `9b8edf64`. The dedicated Pages
+project has only preview deployments. The isolated Neon branch `chromo-03-preview` was
 created from schema only and uses a fresh `chromo03` database with 11
-migrations and a restricted runtime role.
+migrations at initial setup and a restricted runtime role.
 
 The guest-only build uses `CF_PAGES=1`, `CHROMO_BUILD_ENV=preview` and
 `CHROMO_PREVIEW_GUEST_ONLY=1` with no Clerk publishable key. The build
@@ -1202,6 +1202,8 @@ The repository now compares both values in schema order. Two concurrent
 feedback requests also exceeded the rolling hourly cap. Migration 0011
 serializes submissions per account before it checks the quota. The
 two-session PostgreSQL regression ended at 10 reports after the fix.
+The isolated preview branch applied migration 0011 and retained 12
+journal entries on reapply.
 
 With RAQM enabled, V12 and V13 produced identical result counts on
 the same 26 multilingual covers and 54 perspective fixtures. V13

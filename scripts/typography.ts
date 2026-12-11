@@ -12,7 +12,7 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { drizzle as pgliteDrizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
-import { assetHash, claimAcceptanceDecision, claimRevisionDecision, correctionRejection, edition, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, matchingCoverLettering, recognition, releaseBarcode, releaseReference, renderingFont, sourceBackedKnowledgeClaim, typographyRecognitionRoles, visualSubstituteCandidate, type KnowledgeClaim, type LetteringAsset, type ReleaseEdition } from "../shared/typography";
+import { assetHash, claimAcceptanceDecision, claimRevisionDecision, correctionRejection, edition, fontCovers, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, matchingCoverLettering, recognition, releaseBarcode, releaseReference, renderingFont, sourceBackedKnowledgeClaim, typographyRecognitionRoles, visualSubstituteCandidate, type KnowledgeClaim, type LetteringAsset, type ReleaseEdition } from "../shared/typography";
 import { typographyAssets, typographyCatalog, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge, typographyLettering, typographyReferences } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { purgeUnauthorizedTypography, retainsArtworkRecognition, typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
@@ -24,6 +24,7 @@ type Db = PgDatabase<PgQueryResultHKT>;
 const exec = promisify(execFile);
 const digest = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 const log = (data: object) => process.stdout.write(`${JSON.stringify(data)}\n`);
+const deliveryLicenses = new Set(["OFL-1.1", "Apache-2.0", "LicenseRef-ChromoReviewedWeb"]);
 
 const grant = z.object({
   source: z.enum(["owned", "licensed"]), analyze: z.literal(true), retainDerived: z.literal(true),
@@ -89,7 +90,6 @@ async function storeFontRendition(db: Db, root: string, rendition: z.infer<typeo
 async function publishCatalog(db: Db, folder: string) {
   const catalog = registry.parse(JSON.parse((await readLocal(folder, "registry.json", 48 * 1024 * 1024)).toString()));
   const rows = [];
-  const whitelist = new Set(["OFL-1.1", "Apache-2.0", "LicenseRef-ChromoReviewedWeb"]);
   for (const [id, entry] of Object.entries(catalog.fonts)) {
     let renderHash: string | null = null;
     let noticeHash: string | null = null;
@@ -97,7 +97,7 @@ async function publishCatalog(db: Db, folder: string) {
       throw new Error("Subset publication requires a smaller rendition of a reviewed OFL web font");
     }
     if (entry.delivery) {
-      if (!entry.license.web || !entry.license.conversion || !whitelist.has(entry.license.id) || !entry.license.notice) {
+      if (!entry.license.web || !entry.license.conversion || !deliveryLicenses.has(entry.license.id) || !entry.license.notice) {
         throw new Error("Delivery requires a reviewed web grant and a notice");
       }
       renderHash = entry.delivery.sha256;
@@ -137,18 +137,35 @@ async function publishCatalog(db: Db, folder: string) {
 }
 
 async function prepareFontRenditions(db: Db, folder: string, release: ReleaseEdition, analysis: z.infer<typeof recognition>) {
-  const ids = [...new Set(typographyRecognitionRoles.flatMap((role) => {
+  const candidates = [...new Set(analysis.regions.flatMap((region) => region.candidates.map(({ fontId }) => fontId)))];
+  if (!candidates.length) return [];
+  const catalog = await db.select().from(typographyCatalog).where(and(
+    inArray(typographyCatalog.key, candidates), eq(typographyCatalog.catalogVersion, analysis.catalogVersion),
+    eq(typographyCatalog.active, true),
+  ));
+  const available = new Map(catalog.flatMap((row) => {
+    const coverage = renderingFont.shape.coverage.safeParse(row.entry.coverage);
+    if (!coverage.success) return [];
+    if (!(row.renderHash && row.noticeHash)) {
+      const license = registry.shape.fonts.valueType.shape.license.safeParse(row.entry.license).data;
+      if (!license?.web || !license.conversion || !license.notice || !deliveryLicenses.has(license.id)) return [];
+    }
+    return [[row.key, { coverage: coverage.data }] as const];
+  }));
+  const ids = new Set(typographyRecognitionRoles.flatMap((role) => {
     const regions = analysis.regions.filter((region) => region.role === role);
     const matches = [...new Set(regions.flatMap((region) => region.match ? [region.match] : []))];
-    if (matches.length === 1) return matches;
-    const selected = visualSubstituteCandidate(regions, role === "album-title" ? release.title : release.artist);
+    const [match] = matches;
+    const text = (role === "album-title" ? release.title : release.artist).normalize("NFC");
+    const eligible = (id: string) => {
+      const face = available.get(id);
+      return face !== undefined && fontCovers(face, text);
+    };
+    if (matches.length === 1 && match && eligible(match)) return [match];
+    const selected = visualSubstituteCandidate(regions, text, eligible);
     return selected ? [selected.fontId] : [];
-  }))];
-  if (!ids.length) return [];
-  const entries = await db.select().from(typographyCatalog).where(and(
-    inArray(typographyCatalog.key, ids), eq(typographyCatalog.catalogVersion, analysis.catalogVersion),
-    eq(typographyCatalog.active, true), sql`${typographyCatalog.renderHash} is null`,
-  ));
+  }));
+  const entries = catalog.filter(({ key, renderHash }) => ids.has(key) && !renderHash);
   if (!entries.length) return [];
   const { stdout } = await runPython("catalog.py", ["--materialize-delivery", folder, analysis.catalogVersion,
     ...entries.map(({ key }) => key)]);
@@ -666,10 +683,7 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
       if (result.artworkHash !== job.artworkHash || result.catalogVersion !== job.catalogVersion || result.model !== modelVersion) {
         throw new Error("Analysis returned a different input version");
       }
-      const renditions = await prepareFontRenditions(db, catalog, release, result).catch(() => {
-        log({ event: "typography_font_delivery_deferred", job: job.id });
-        return [];
-      });
+      const renditions = await prepareFontRenditions(db, catalog, release, result);
       const updated = await db.transaction(async (tx) => {
         await lockTypographyEdition(tx, job.editionKey);
         const resolved = await hasResolvedRecognitionRole(tx, job, release);

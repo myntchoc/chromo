@@ -124,7 +124,7 @@ function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Cat
   const font = match ? authorizedFont(catalog, match) : undefined;
   const axes = matchedRegion?.candidates.find((candidate) => candidate.fontId === match)?.axes;
   if (font && (!text || fontCovers(font, text))) return { method: "visual-match", font, axes, ...evidence };
-  const approximation = text ? visualSubstituteCandidate(regions, text) : undefined;
+  const approximation = text ? visualSubstituteCandidate(regions, text, (id) => alternatives.some((face) => face.id === id)) : undefined;
   const substituteFace = approximation && authorizedFont(catalog, approximation.fontId);
   if (approximation && substituteFace && text && fontCovers(substituteFace, text)) {
     const observed = regions[0]?.text;

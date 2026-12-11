@@ -84,21 +84,25 @@ export const recognition = z.object({
 });
 export type Recognition = z.infer<typeof recognition>;
 
-export function visualSubstituteCandidate(regions: readonly Recognition["regions"][number][], text: string) {
+export function visualSubstituteCandidate(regions: readonly Recognition["regions"][number][], text: string,
+  eligible: (id: string) => boolean = () => true) {
   const [region] = regions;
-  if (regions.length !== 1 || !region || region.match || region.classification !== "unresolved-lettering" ||
-    region.ocrConfidence < .8) return;
+  if (regions.length !== 1 || !region || region.ocrConfidence < .8) return;
+  const undeliverableMatch = region.classification === "typeface-like" && region.match && !eligible(region.match);
+  if (region.match ? !undeliverableMatch : region.classification !== "unresolved-lettering") return;
   const comparable = (value: string) => value.normalize("NFKC").toLowerCase()
     .replace(/[^\p{L}\p{N}\p{M}]/gu, "");
   if (comparable(region.text) !== comparable(text)) return;
-  const [closest] = region.candidates;
-  if (!closest || closest.similarity < .72) return;
+  const closest = region.candidates.find((candidate) => eligible(candidate.fontId) &&
+    candidate.similarity >= .72 && candidate.shape !== undefined && candidate.shape >= .60 &&
+    candidate.proportions !== undefined && candidate.proportions >= .80);
+  if (closest) return closest;
   // Similar faces can be equally plausible substitutes. Exact identification has its own margin.
-  if (closest.shape !== undefined && closest.proportions !== undefined) {
-    return closest.shape >= .60 && closest.proportions >= .80 ? closest : undefined;
-  }
-  const rival = region.candidates.find((candidate) => candidate.familyId !== closest.familyId);
-  if (rival && closest.similarity - rival.similarity >= .04) return closest;
+  const [legacy] = region.candidates;
+  if (!legacy || legacy.shape !== undefined || legacy.proportions !== undefined ||
+    legacy.similarity < .72 || !eligible(legacy.fontId)) return;
+  const rival = region.candidates.find((candidate) => candidate.familyId !== legacy.familyId);
+  if (rival && legacy.similarity - rival.similarity >= .04) return legacy;
 }
 
 const evidenceSourceType = z.enum([

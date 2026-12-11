@@ -852,6 +852,36 @@ it("skips title OCR for reviewed editions and still queues unknown editions", as
   }
 });
 
+it("uses a supported licensed substitute when visual recognition favors an unavailable face", async () => {
+  const key = "visual-substitution.edition";
+  const record: ReleaseEdition = { ...release, key, references: [{ provider: "apple", id: "visual-substitution" }] };
+  try {
+    await db.insert(typographyEditions).values({
+      key, release: record, artworkGrant: { sha256: artwork, source: "owned", analyze: true, retainDerived: true },
+    });
+    await db.insert(typographyReferences).values({ key: "apple:visual-substitution", editionKey: key });
+    const result = { model: typographyModelVersion, catalogVersion: catalog, artworkHash: artwork, regions: [{
+      text: "FIELD NOTES", ocrConfidence: 0.99, bounds: [0.1, 0.1, 0.8, 0.2], orientation: 0,
+      role: "album-title", classification: "typeface-like", scripts: ["Latn"], match: "closed.regular",
+      candidates: [
+        { fontId: "closed.regular", familyId: "closed", similarity: 0.93, retrievalRank: 1, axes: {} },
+        { fontId: "open.regular", familyId: "open", similarity: 0.79, retrievalRank: 2, shape: 0.70, proportions: 0.91, axes: {} },
+      ],
+    }] };
+    await db.execute(sql`insert into typography_jobs (id, edition_key, artwork_hash, catalog_version, model_version, status, result)
+      select ${typographyJobId(catalog)}, e.key, e.release->>'artworkHash', ${catalog}, ${typographyModelVersion},
+        'completed', ${JSON.stringify(result)}::jsonb
+      from typography_editions e where e.key = ${key}`);
+    const profile = await repo.profile({ provider: "apple", id: "visual-substitution" });
+    expect(profile?.roles["album-title"]).toMatchObject({
+      method: "visual-substitute", font: { id: "open.regular" }, direction: { letterCase: "uppercase" },
+    });
+    expect(profile?.roles["album-title"]?.identification).toBeUndefined();
+  } finally {
+    await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
+  }
+});
+
 it("recognizes an unresolved artist role when a reviewed title no longer needs OCR", async () => {
   const key = "role-scope.reviewed-title";
   const artworkHash = "6".repeat(64);

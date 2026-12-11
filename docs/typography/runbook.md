@@ -117,6 +117,11 @@ metadata provider is enabled for automatic discovery.
   the image. Enable `publishEvidence` only if the grant permits public OCR and region evidence. Spotify, Apple Music and YouTube provider artwork stays out of analysis
   by default. The local inspector can read approved artwork on-device and only
   sends its hash to the catalog when the listener requests that lookup.
+  When a linked recording has local artwork, the player can look up its
+  known source release by provider ID. It applies that profile only when
+  the cover's on-device hash matches the edition's approved artwork hash.
+  An alternate local cover keeps its own styling and may be looked up
+  separately from the inspector.
 - Reviewed claim imports require a source type, retrieval date, evidence
   summary, lettering treatment, source permission, retention policy and review
   mechanism/date. An `id` names one claim lineage within its release manifest.

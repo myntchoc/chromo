@@ -220,11 +220,17 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
   const automaticRecipe = artwork?.profile.recipe ?? track.theme;
   const recipe = options.theme ?? automaticRecipe;
   const fontId = track.kind === "demo" ? recipeFonts[recipe] : artworkFont(recipe, options.theme);
-  const localRelease = useLocalTypographyRelease(artwork?.file, localTrack?.artist ?? "", localTrack?.album ?? "", track.title);
-  const [lookupApproved, setLookupApproved] = useState(false);
-  const typography = useTypographyProfile(lookupApproved && localRelease.hash ? { provider: "artwork", id: localRelease.hash } :
-    localTrack?.artwork || embedded.media?.cover || embedded.reading ? undefined : localTrack?.providerTypography);
-  const providerEdition = localTrack?.providerTypography && !artwork?.file ? typography?.edition.key : undefined;
+  const localCover = localTrack?.artwork ?? embedded.media?.cover;
+  const localRelease = useLocalTypographyRelease(localCover, localTrack?.artist ?? "", localTrack?.album ?? "", track.title);
+  const [approvedCoverHash, setApprovedCoverHash] = useState<string>();
+  const artworkLookup = approvedCoverHash === localRelease.hash ? approvedCoverHash : undefined;
+  const artworkTypography = useTypographyProfile(artworkLookup ? { provider: "artwork", id: artworkLookup } : undefined);
+  const sourceTypography = useTypographyProfile(localTrack?.providerTypography);
+  // Corroborate the known release in the browser. A separate artwork lookup still needs consent.
+  const sourceMatchesCover = Boolean(localRelease.hash && sourceTypography?.edition.artworkHash === localRelease.hash);
+  const sourceWithoutCover = !localCover && !embedded.reading;
+  const typography = artworkTypography ?? (sourceMatchesCover || sourceWithoutCover ? sourceTypography : undefined);
+  const providerEdition = sourceWithoutCover ? sourceTypography?.edition.key : undefined;
   const typographyKey = localTrack ? providerEdition ?? localRelease.key : undefined;
   const albumPreference = useTypographyPreference(typographyKey, "album-title", getToken);
   const trackPreference = useTypographyPreference(typographyKey, "track-title", getToken);
@@ -492,7 +498,8 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
       override={options.theme} readingFont={readingFont} preferReadingFont={preferences.preferReadingFont}
       onOverride={(theme) => changeOptions((before) => ({ ...before, theme }))}
       typography={typography} getToken={getToken} albumPreference={albumPreference} trackPreference={trackPreference}
-      canLookup={Boolean(localRelease.hash) && !lookupApproved} onLookup={() => setLookupApproved(true)}
+      canLookup={Boolean(localRelease.hash) && !artworkLookup && !sourceMatchesCover}
+      onLookup={() => setApprovedCoverHash(localRelease.hash)}
       onBack={() => setInspecting(false)} />}
     <section ref={playerRef} className="demo-player"
       style={{ ...readingStyle, ...activeLayout.roleFonts }} aria-labelledby="track-title" hidden={inspecting}

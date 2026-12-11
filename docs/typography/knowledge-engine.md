@@ -1033,3 +1033,10 @@ three exact release references. The coverage result was 0/3 with three
 abstentions and zero missing responses. With no comparable accepted
 editions, the 98% gate still has no interval. The product knowledge used
 by the rerun consists of the existing reviewed imports.
+
+The follow-up traced those three null profiles to missing edition
+aliases in the local replay. Importing independently sourced release
+metadata alone resolved all three to provisional neutral profiles.
+The rerun accepted zero verified roles and the 98% gate remained
+inconclusive. The [metadata-only replay](scoring-contract.md#metadata-only-resolver-replay)
+records the before and after cases and the exact source references.

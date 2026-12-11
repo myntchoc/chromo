@@ -220,3 +220,56 @@ comparable cover-role production identity for an exact edition.
 [K-Type](https://www.k-type.com/a-moon-shaped-font/) ·
 [Simon Abranowicz](https://simon.abranowicz.com/shawn-mendes/) ·
 [R.E.M.](https://remhq.com/news/r-e-m-releases-font-collection-3/)
+
+## Metadata-only resolver replay
+
+The three original probes returned HTTP 200 with `profile: null` because
+the replay database had no active edition aliases for their exact
+MusicBrainz, Apple Music, and barcode references. The profile API reads
+stored aliases. It resolves an edition only when all supplied references
+match the same active edition. External provider discovery stays in the
+separate operator workflow.
+
+The second replay imports only release identity and exact provider aliases
+through the existing release importer. The benchmark command validates
+those optional inputs against a strict metadata-only shape. It accepts
+a null artwork hash and rejects claim, lettering, or artwork grant fields.
+The three fixture manifests live under the benchmark directory. The
+documentary font labels are separate from the imported release metadata.
+
+| Measure | Existing imports | With metadata-only fixtures |
+| --- | ---: | ---: |
+| Exact edition coverage | 0/3 | 3/3 |
+| Provisional neutral title profiles | 0/3 | 3/3 |
+| Verified accepted roles | 0 | 0 |
+| Missing observations | 0 | 0 |
+| Held-out Wilson lower bound | No interval | No interval |
+| 98% attribution gate | Inconclusive | Inconclusive |
+
+*Substance*, *Cabin Fever*, and *Dévorantes* each returned the independently
+identified edition with neutral rendering. All three abstained from a
+verified typeface. The scoring inputs declare the expected edition keys
+and leave product font identifiers unassessed. The existing development
+records still returned two accepted family matches with a lower bound
+of 0.34237195288961925.
+
+Run from the repository root with the pinned Node and Python dependencies.
+
+```sh
+bench=docs/typography/benchmark
+work=$(mktemp -d)
+./node_modules/.bin/tsx scripts/typography-known-record-check.ts \
+  "$bench/held-out-documentary-labels.json" "$work/held-out.json" \
+  "$bench"/held-out-editions/*.json
+./node_modules/.bin/tsx scripts/typography-known-record-check.ts \
+  "$bench/known-record-labels.json" "$work/development.json"
+jq -s add "$bench/known-record-labels.json" \
+  "$bench/held-out-metadata-expected.json" > "$work/expected.json"
+jq -s add "$work/development.json" "$work/held-out.json" > "$work/observed.json"
+python typography/evaluate_knowledge.py "$work/expected.json" "$work/observed.json"
+```
+
+The [API capture](benchmark/held-out-metadata-observations.json) and
+[combined scorer output](benchmark/held-out-metadata-results.json)
+record this controlled replay. The original unseeded capture still
+records the missing-alias case.

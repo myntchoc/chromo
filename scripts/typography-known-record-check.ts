@@ -6,10 +6,10 @@ import { z } from "zod";
 import { handleApi } from "../server/api";
 import { createRepository } from "../server/db/repository";
 import { typographyRepository } from "../server/db/typography";
-import { profileResponse, releaseReference } from "../shared/typography";
+import { edition, profileResponse, releaseReference } from "../shared/typography";
 import { importRelease } from "./typography";
 
-const { 2: labelsPath, 3: outputPath } = process.argv;
+const [labelsPath, outputPath, ...metadataPaths] = process.argv.slice(2);
 if (!labelsPath || !outputPath) {
   throw new Error("Pass an expected labels file and a prediction output path.");
 }
@@ -18,6 +18,17 @@ const lookupCases = z.array(z.object({
   id: z.string(),
   references: z.array(releaseReference).min(1).max(8),
 })).parse(JSON.parse(await readFile(labelsPath, "utf8")));
+const metadataOnly = z.object({
+  release: z.object({
+    key: edition.shape.key,
+    title: edition.shape.title,
+    artist: edition.shape.artist,
+    edition: edition.shape.edition,
+    references: edition.shape.references,
+    evidence: edition.shape.evidence,
+    artworkHash: z.null(),
+  }).strict(),
+}).strict();
 
 const engine = new PGlite();
 try {
@@ -29,6 +40,10 @@ try {
     "taylor-swift-the-life-of-a-showgirl-2025.json",
   ]) {
     await importRelease(db, `typography/knowledge/${filename}`);
+  }
+  for (const path of metadataPaths) {
+    metadataOnly.parse(JSON.parse(await readFile(path, "utf8")));
+    await importRelease(db, path);
   }
 
   const origin = "http://localhost:8788";

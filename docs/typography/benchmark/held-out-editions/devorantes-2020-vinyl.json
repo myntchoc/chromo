@@ -1,0 +1,16 @@
+{
+  "release": {
+    "key": "devorantes",
+    "title": "Dévorantes",
+    "artist": "Aloïse Sauvage",
+    "edition": "2020 vinyl LP",
+    "artworkHash": null,
+    "references": [
+      {
+        "provider": "barcode",
+        "id": "0602508656729"
+      }
+    ],
+    "evidence": "CD Hal identifies the LP and EAN 0602508656729. https://www.cdhal.nl/aloise-sauvage-devorantes-lp"
+  }
+}

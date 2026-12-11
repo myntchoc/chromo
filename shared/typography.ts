@@ -74,7 +74,7 @@ export const catalogFont = z.object({
 });
 const fraction = z.number().min(0).max(1);
 const candidate = z.object({
-  fontId, familyId: fontId, similarity: z.number().min(0).max(1), retrievalRank: z.int().min(1).max(12),
+  fontId, familyId: fontId, similarity: z.number().min(0).max(1), retrievalRank: z.int().min(1).max(24),
   shape: fraction.optional(), proportions: fraction.optional(),
   relativeWidth: z.number().min(.1).max(10).optional(), axes,
 });

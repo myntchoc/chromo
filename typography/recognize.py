@@ -2,7 +2,6 @@
 
 import argparse
 import csv
-import heapq
 import io
 import json
 import math
@@ -10,7 +9,7 @@ import os
 import subprocess
 import time
 import unicodedata as ud
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from itertools import accumulate, combinations, pairwise
 from pathlib import Path
@@ -22,11 +21,15 @@ from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageFont, ImageOp
 from catalog import ASSET_ID, UnusableSpecimen, canonical, digest, read_local, specimen_mask, write_atomic
 from ocr_models import language_names, verify_packs
 
-MODEL = "tesseract-glyph-shape-v16"
+MODEL = "tesseract-glyph-shape-v17"
+# Keep the existing specimen cache when only the shortlist policy changes.
+DESCRIPTOR_VERSION = "tesseract-glyph-shape-v16"
 MAX_ARTWORK_BYTES = 16 * 1024 * 1024
 MAX_PIXELS = 12_000_000
 MAX_REGIONS = 12
 CANDIDATE_LIMIT = 12
+RERANK_LIMIT = 24
+FAMILY_VARIANT_LIMIT = 2
 MIN_MATCH = 0.84
 MIN_MARGIN = 0.065
 
@@ -693,7 +696,7 @@ def stats(mask):
 
 
 def index_catalog(root, registry):
-    identity = [1, MODEL, registry["version"]]
+    identity = [1, DESCRIPTOR_VERSION, registry["version"]]
     artifact = root / "private" / (digest(canonical(identity)) + ".index.json")
     if artifact.is_file():
         compiled = json.loads(artifact.read_bytes())
@@ -706,7 +709,7 @@ def index_catalog(root, registry):
         analysis = font.get("analysis")
         if not analysis or not font["license"]["analysis"]:
             continue
-        key = digest(canonical([MODEL, font["sourceHash"], analysis["text"]]))
+        key = digest(canonical([DESCRIPTOR_VERSION, font["sourceHash"], analysis["text"]]))
         cache = root / "private" / (key + ".features.json")
         if not cache.exists():
             with Image.open(root / "private" / analysis["specimen"]) as sample:
@@ -750,6 +753,20 @@ def distance(first, second):
     return sum(abs(a - b) for a, b in zip(first, second)) / len(first)
 
 
+def shortlist_candidates(rows):
+    selected = []
+    variants = Counter()
+    for row in sorted(rows):
+        family = row[2]["familyId"]
+        if variants[family] >= FAMILY_VARIANT_LIMIT:
+            continue
+        selected.append(row)
+        variants[family] += 1
+        if len(selected) == RERANK_LIMIT:
+            break
+    return selected
+
+
 def rank_candidates(root, fonts, index, text, observed):
     observed_stats = stats(observed)
     uppercase = text.isupper()
@@ -764,10 +781,10 @@ def rank_candidates(root, fonts, index, text, observed):
         estimate = sum(advances[char] for char in text)
         return general + .16 * abs(math.log(estimate / aspect)) if estimate > 0 else general
 
-    retrieved = heapq.nsmallest(CANDIDATE_LIMIT, (
+    retrieved = shortlist_candidates(
         (retrieval_distance(vector), identifier, font)
         for identifier, font, vector in compatible_fonts(fonts, index, text)
-    ))
+    )
     target = silhouette(observed, (144, 32))
     ranking = []
     for rank, (retrieval_distance, identifier, font) in enumerate(retrieved, 1):
@@ -811,7 +828,7 @@ def rank_candidates(root, fonts, index, text, observed):
         if best is not None:
             best["joinedRun"] = longest_joined_run(best_mask) if uppercase else 0
             ranking.append(best)
-    return sorted(ranking, key=lambda item: (-item["similarity"], item["fontId"]))
+    return sorted(ranking, key=lambda item: (-item["similarity"], item["fontId"]))[:CANDIDATE_LIMIT]
 
 
 def select_match(candidates):

@@ -1,7 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { TypographyRecognitionRole } from "../../shared/typography";
 
-export const typographyModelVersion = "tesseract-glyph-shape-v16";
+export const typographyModelVersion = "tesseract-glyph-shape-v17";
 
 export function typographyJobId(catalogVersion: string, roleScope?: readonly TypographyRecognitionRole[]) {
   const identity = sql`jsonb_build_array(e.key, e.release->>'artworkHash', e.release->>'title',

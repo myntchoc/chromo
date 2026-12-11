@@ -9,10 +9,17 @@ from PIL import Image, ImageDraw
 
 from catalog import digest
 from lettering import normalize
-from recognize import DetectedLine, approved_artwork, detect_lines, ocr_line, parse_ocr_lines, role_of, select_match, specimen_text, split_shared_credit, title_fragments
+from recognize import DetectedLine, approved_artwork, detect_lines, ocr_line, parse_ocr_lines, role_of, select_match, shortlist_candidates, specimen_text, split_shared_credit, title_fragments
 
 
 class RecognitionTest(unittest.TestCase):
+    def test_shortlist_limits_family_variants_and_keeps_distance_order(self):
+        nearest_family = [(variant / 1000, f"family-a.{variant}", {"familyId": "family-a"}) for variant in range(30)]
+        other_families = [(1 + family, f"family-{family}.regular", {"familyId": f"family-{family}"})
+                          for family in range(30)]
+        selected = shortlist_candidates(reversed([*nearest_family, *other_families]))
+        self.assertEqual(selected, nearest_family[:2] + other_families[:22])
+
     def test_faint_title_on_gradient_has_original_bounds(self):
         from PIL import ImageDraw, ImageFont
         from recognize import observed_mask

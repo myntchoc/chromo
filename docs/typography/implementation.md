@@ -1123,3 +1123,38 @@ WebKit, including variable-font playback upgrades. Sixteen private mascot
 checks were skipped because their assets were unavailable. The knowledge
 benchmark regression verifies that 250 repeated observations of one edition
 provide only one edition outcome for the precision gate.
+
+## Hosted CHROMO-03 preview
+
+[Draft PR #11](https://github.com/myntchoc/chromo/pull/11) targets
+`album-presentations`. Its CI now runs for that stacked base. A protected
+[Pages preview](https://feat-album-typography.chromo03-preview.pages.dev)
+serves application commit `9b8edf64`. The dedicated Pages project has only
+preview deployments. The isolated Neon branch `chromo-03-preview` was
+created from schema only and uses a fresh `chromo03` database with 11
+migrations and a restricted runtime role.
+
+The guest-only build uses `CF_PAGES=1`, `CHROMO_BUILD_ENV=preview` and
+`CHROMO_PREVIEW_GUEST_ONLY=1` with no Clerk publishable key. The build
+rejects this mode for production. Preview middleware still gates every
+route. Automated checks verified an anonymous denial, a secure session
+cookie and denial on the immutable deployment hostname. Clerk account
+flows are outside this guest-only preview.
+
+The live API resolved the seeded BRAT claim and reused its profile ID.
+Pinned V13 OCR on the licensed Frame cover returned title and artist
+regions through the hosted API. Archivo's downloaded WOFF2 matched its
+advertised hash and its conditional request returned 304. The restricted
+preview role needed column-level UPDATE on `typography_editions.key` for
+the guarded snapshot's PostgreSQL row lock. Its grants exclude UPDATE on
+release, artwork grant and active state, and exclude INSERT and DELETE on
+the edition table. This grant was applied only to the isolated branch.
+No production deployment or database changes were made.
+
+The hosted browser matrix passed 24 checks in Chromium and WebKit across
+desktop, tablet, mobile and compact viewports. The cue-boundary,
+variable-font, wordmark and profile-refresh checks use intercepted
+typography fixtures against the deployed frontend. Separate unmocked
+checks in both engines verified that guest audio controls load and the
+live BRAT and Frame profiles are reachable. Independent attribution
+precision and fidelity remain inconclusive.

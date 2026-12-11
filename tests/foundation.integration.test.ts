@@ -87,7 +87,7 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
     const result = await db.execute<{ count: number }>(
       sql`select count(*)::int as count from drizzle.__drizzle_migrations`,
     );
-    expect(result.rows).toEqual([{ count: 9 }]);
+    expect(result.rows).toEqual([{ count: 10 }]);
   });
 
   it("adds appearance and source defaults to existing rows while keeping the saved settings", async () => {

@@ -16,7 +16,7 @@ import { assetHash, claimDecision, edition, fontId, fontSubset, hasReviewedOrigi
 import { typographyAssets, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
-import { typographyDiscoveryMissStore, typographyProviderRateGate } from "../server/db/typography-provider-state";
+import { readLatestMusicBrainzEvidence, typographyDiscoveryMissStore, typographyMusicBrainzEvidenceStore, typographyProviderRateGate } from "../server/db/typography-provider-state";
 import { lookupMusicBrainzRelease } from "../server/typography-musicbrainz";
 import { parseDatabaseEnv } from "../server/env";
 
@@ -488,7 +488,7 @@ export async function reviseTypographyClaim(db: Db, request: z.input<typeof clai
 
 async function main() {
   const [workspace, action, source, extra, budget] = process.argv.slice(2);
-  if (!workspace || !action || !source) throw new Error("Use: typography.ts local:<database-dir>|neon import|publish|process|inspect|corrections|claim-history|revise-claim|lookup-musicbrainz <source> [extra] [job-limit]");
+  if (!workspace || !action || !source) throw new Error("Use: typography.ts local:<database-dir>|neon import|publish|process|inspect|corrections|claim-history|revise-claim|lookup-musicbrainz|musicbrainz-evidence <source> [extra] [job-limit]");
   if (action === "process" && !process.env.TYPOGRAPHY_TESSDATA_DIR) {
     throw new Error("Set TYPOGRAPHY_TESSDATA_DIR to the installed pinned OCR packs before processing");
   }
@@ -514,6 +514,10 @@ async function main() {
       const input = JSON.parse((await readLocal(dirname(resolve(source)), source.split("/").at(-1) ?? "", 16 * 1024)).toString());
       log({ revision: await reviseTypographyClaim(db, claimRevisionRequest.parse(input)) });
     }
+    else if (action === "musicbrainz-evidence") {
+      const editionKey = fontId.parse(source);
+      log({ editionKey, evidence: await readLatestMusicBrainzEvidence(db, editionKey) });
+    }
     else if (action === "lookup-musicbrainz") {
       const key = fontId.parse(source);
       const [record] = await db.select({ release: typographyEditions.release }).from(typographyEditions)
@@ -524,6 +528,7 @@ async function main() {
         access: { mode: process.env.TYPOGRAPHY_MUSICBRAINZ_ACCESS, contact: process.env.TYPOGRAPHY_MUSICBRAINZ_CONTACT },
         rateLimitGate: typographyProviderRateGate(db, hourlyLimit),
         missStore: typographyDiscoveryMissStore(db),
+        evidenceStore: typographyMusicBrainzEvidenceStore(db, key),
       });
       log({ provider: "musicbrainz", editionKey: key, result });
     }

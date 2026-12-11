@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { defaultPreferences, type Preferences } from "../../shared/contracts";
+import type { MusicBrainzLookupEvidence } from "../typography-musicbrainz";
 import type { SongOverrideValues } from "../../shared/song-overrides";
 import type { AlbumTypographyProfile, KnowledgeClaim, LetteringAsset, Recognition, ReleaseEdition, TypographyFeedback, TypographyOverride, TypographyRecognitionRole, TypographyRole } from "../../shared/typography";
 
@@ -167,3 +168,10 @@ export const typographyDiscoveryMisses = pgTable("typography_discovery_misses", 
   key: text().primaryKey(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 }, (table) => [index("typography_discovery_misses_expiry").on(table.expiresAt)]);
+
+export const typographyMusicBrainzEvidence = pgTable("typography_musicbrainz_evidence", {
+  editionKey: text("edition_key").primaryKey().references(() => typographyEditions.key, { onDelete: "cascade" }),
+  fingerprint: text().notNull(),
+  observation: jsonb().$type<MusicBrainzLookupEvidence>().notNull(),
+  savedAt: timestamp("saved_at", { withTimezone: true }).notNull().defaultNow(),
+});

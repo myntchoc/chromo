@@ -22,20 +22,33 @@ const searchResults = z.object({
   })).max(25),
 });
 
-type Candidate = {
-  id: string;
-  title: string;
-  artist: string;
-  date?: string;
-  country?: string;
-  disambiguation?: string;
+export const musicBrainzLookupEvidence = z.object({
+  status: z.enum(["proposed", "ambiguous"]),
+  provider: z.literal("musicbrainz"),
+  method: z.literal("barcode-title-artist"),
+  verification: z.literal("unreviewed"),
+  barcode: z.string(),
+  candidates: z.array(z.object({
+    id: releaseId, title: z.string(), artist: z.string(),
+    date: z.string().optional(), country: z.string().optional(), disambiguation: z.string().optional(),
+  })).max(25),
+  truncated: z.boolean(),
+  checkedAt: z.iso.datetime(),
+});
+
+export type MusicBrainzLookupEvidence = z.infer<typeof musicBrainzLookupEvidence>;
+type Candidate = MusicBrainzLookupEvidence["candidates"][number];
+
+export type MusicBrainzEvidenceStore = {
+  read(fingerprint: string): Promise<MusicBrainzLookupEvidence | undefined>;
+  save(fingerprint: string, observation: MusicBrainzLookupEvidence): Promise<void>;
 };
 
 type ReleaseLookup =
   | { status: "blocked"; reason: "access-policy" | "missing-barcode" | "request-limit" }
   | { status: "failed"; reason: "request-failed" | "invalid-response" }
   | { status: "none" }
-  | { status: "proposed" | "ambiguous"; candidates: Candidate[]; truncated: boolean; checkedAt: string };
+  | MusicBrainzLookupEvidence;
 
 const accessPolicy = z.object({
   mode: z.enum(["noncommercial", "commercial-approved"]),
@@ -49,6 +62,7 @@ export async function lookupMusicBrainzRelease(
     access: unknown;
     rateLimitGate: ProviderRateLimitGate;
     missStore: DiscoveryMissStore;
+    evidenceStore?: MusicBrainzEvidenceStore;
     fetcher?: typeof fetch;
   },
 ): Promise<ReleaseLookup> {
@@ -57,8 +71,11 @@ export async function lookupMusicBrainzRelease(
   const barcodes = [...new Set(edition.references.flatMap((ref) => ref.provider === "barcode" ? [ref.id] : []))];
   const [barcode] = barcodes;
   if (!barcode || barcodes.length !== 1) return { status: "blocked", reason: "missing-barcode" };
-  const fingerprint = JSON.stringify(["musicbrainz-release-search-v1", barcode, normalized(edition.title), normalized(edition.artist)]);
+  const fingerprint = JSON.stringify(["musicbrainz-release-search-v2", access.data.mode, edition.key, barcode,
+    normalized(edition.title), normalized(edition.artist), edition.edition, edition.artworkHash]);
   try {
+    const known = await options.evidenceStore?.read(fingerprint);
+    if (known) return known;
     if (await options.missStore.has(fingerprint)) return { status: "none" };
     const signal = AbortSignal.timeout(5_000);
     if (!await options.rateLimitGate("musicbrainz", 1_000, signal)) {
@@ -93,10 +110,13 @@ export async function lookupMusicBrainzRelease(
       await options.missStore.save(fingerprint, 60 * 60 * 1_000);
       return { status: "none" };
     }
-    return {
+    const observation: MusicBrainzLookupEvidence = {
+      provider: "musicbrainz", method: "barcode-title-artist", verification: "unreviewed", barcode,
       status: candidates.size === 1 && !truncated ? "proposed" : "ambiguous",
       candidates: [...candidates.values()], truncated, checkedAt: new Date().toISOString(),
     };
+    await options.evidenceStore?.save(fingerprint, observation);
+    return observation;
   } catch {
     return { status: "failed", reason: "request-failed" };
   }

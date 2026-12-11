@@ -1,7 +1,8 @@
 import { and, eq, gt, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import type { DiscoveryMissStore, ProviderRateLimitGate } from "../typography-knowledge-providers";
-import { typographyDiscoveryMisses, typographyProviderWindows } from "./schema";
+import { musicBrainzLookupEvidence, type MusicBrainzEvidenceStore } from "../typography-musicbrainz";
+import { typographyDiscoveryMisses, typographyMusicBrainzEvidence, typographyProviderWindows } from "./schema";
 
 type Database = PgDatabase<PgQueryResultHKT>;
 
@@ -32,7 +33,7 @@ export function typographyProviderRateGate(db: Database, hourlyLimit: number): P
   };
 }
 
-async function missKey(fingerprint: string) {
+async function fingerprintHash(fingerprint: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(fingerprint));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -41,12 +42,12 @@ export function typographyDiscoveryMissStore(db: Database): DiscoveryMissStore {
   return {
     async has(fingerprint) {
       const [row] = await db.select({ key: typographyDiscoveryMisses.key }).from(typographyDiscoveryMisses)
-        .where(and(eq(typographyDiscoveryMisses.key, await missKey(fingerprint)),
+        .where(and(eq(typographyDiscoveryMisses.key, await fingerprintHash(fingerprint)),
           gt(typographyDiscoveryMisses.expiresAt, sql`statement_timestamp()`)));
       return Boolean(row);
     },
     async save(fingerprint, ttlMs) {
-      const key = await missKey(fingerprint);
+      const key = await fingerprintHash(fingerprint);
       const expiresAt = sql`statement_timestamp() + ${ttlMs}::double precision * interval '1 millisecond'`;
       await db.insert(typographyDiscoveryMisses).values({ key, expiresAt }).onConflictDoUpdate({
         target: typographyDiscoveryMisses.key,
@@ -58,6 +59,33 @@ export function typographyDiscoveryMissStore(db: Database): DiscoveryMissStore {
           order by expires_at limit 128
         )
       `);
+    },
+  };
+}
+
+export async function readLatestMusicBrainzEvidence(db: Database, editionKey: string) {
+  const [row] = await db.select({ observation: typographyMusicBrainzEvidence.observation })
+    .from(typographyMusicBrainzEvidence).where(eq(typographyMusicBrainzEvidence.editionKey, editionKey));
+  return row ? musicBrainzLookupEvidence.parse(row.observation) : null;
+}
+
+export function typographyMusicBrainzEvidenceStore(db: Database, editionKey: string): MusicBrainzEvidenceStore {
+  return {
+    async read(fingerprint) {
+      const [saved] = await db.select({ observation: typographyMusicBrainzEvidence.observation })
+        .from(typographyMusicBrainzEvidence).where(and(
+          eq(typographyMusicBrainzEvidence.editionKey, editionKey),
+          eq(typographyMusicBrainzEvidence.fingerprint, await fingerprintHash(fingerprint)),
+          gt(typographyMusicBrainzEvidence.savedAt, sql`statement_timestamp() - interval '1 hour'`),
+        ));
+      return saved ? musicBrainzLookupEvidence.parse(saved.observation) : undefined;
+    },
+    async save(fingerprint, observation) {
+      const value = { fingerprint: await fingerprintHash(fingerprint), observation, savedAt: sql`statement_timestamp()` };
+      await db.insert(typographyMusicBrainzEvidence).values({ editionKey, ...value }).onConflictDoUpdate({
+        target: typographyMusicBrainzEvidence.editionKey,
+        set: value,
+      });
     },
   };
 }

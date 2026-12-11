@@ -64,6 +64,13 @@
       "when": 1796956585368,
       "tag": "0008_typography_provider_state",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796956793413,
+      "tag": "0009_typography_musicbrainz_evidence",
+      "breakpoints": true
     }
   ]
 }

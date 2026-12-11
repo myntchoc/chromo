@@ -16,8 +16,9 @@ import {
 } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { typographyJobId, typographyModelVersion } from "../server/db/typography-job";
-import { typographyDiscoveryMissStore, typographyProviderRateGate } from "../server/db/typography-provider-state";
+import { readLatestMusicBrainzEvidence, typographyDiscoveryMissStore, typographyMusicBrainzEvidenceStore, typographyProviderRateGate } from "../server/db/typography-provider-state";
 import { createTypographyDiscoveryBatch, type TypographyKnowledgeProvider } from "../server/typography-knowledge-providers";
+import { lookupMusicBrainzRelease } from "../server/typography-musicbrainz";
 import type { Env } from "../server/env";
 import { userId } from "../shared/contracts";
 import { type AlbumTypographyProfile, type KnowledgeClaim, type ReleaseEdition, neutralDirection, preferredFontHash, profileResponse, renderingFont, typographyRoles } from "../shared/typography";
@@ -119,6 +120,42 @@ it("enforces the provider interval across independent gate instances", async () 
   const canceled = new AbortController();
   canceled.abort();
   expect(await second(providerId, 0, canceled.signal)).toBe(false);
+});
+
+it("reuses persisted MusicBrainz ambiguity without creating reviewed references", async () => {
+  const firstId = "0e1a7c1b-d13b-4f31-b2b2-bd3b7ba27c30";
+  const otherId = "af390a37-46c8-4c87-903a-acee23a78529";
+  const barcode = "4006381333931";
+  const input: ReleaseEdition = { ...release, references: [...release.references, { provider: "barcode", id: barcode }] };
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({
+    count: 2, releases: [firstId, otherId].map((id) => ({
+      id, barcode, title: input.title, "artist-credit": [{ name: input.artist }],
+    })),
+  }));
+  const controls = () => ({
+    access: { mode: "noncommercial", contact: "https://example.com/contact" },
+    rateLimitGate: typographyProviderRateGate(db, 1),
+    missStore: typographyDiscoveryMissStore(db),
+    evidenceStore: typographyMusicBrainzEvidenceStore(db, input.key), fetcher,
+  });
+
+  const initial = await lookupMusicBrainzRelease(input, controls());
+  expect(initial).toMatchObject({
+    status: "ambiguous", provider: "musicbrainz", method: "barcode-title-artist", verification: "unreviewed",
+    candidates: [{ id: firstId }, { id: otherId }],
+  });
+  await expect(lookupMusicBrainzRelease(input, controls())).resolves.toEqual(initial);
+  await expect(readLatestMusicBrainzEvidence(db, input.key)).resolves.toEqual(initial);
+  await expect(lookupMusicBrainzRelease({ ...input, edition: "Remaster" }, controls())).resolves.toEqual({
+    status: "blocked", reason: "request-limit",
+  });
+  await db.execute(sql`update typography_musicbrainz_evidence set saved_at = now() - interval '2 hours'
+    where edition_key = ${input.key}`);
+  await expect(lookupMusicBrainzRelease(input, controls())).resolves.toEqual({
+    status: "blocked", reason: "request-limit",
+  });
+  expect(fetcher).toHaveBeenCalledOnce();
+  await expect(repo.profile({ provider: "musicbrainz-release", id: firstId })).resolves.toBeNull();
 });
 
 it("preserves completed jobs from before the role-scope migration", async () => {

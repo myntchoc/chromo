@@ -14,6 +14,8 @@ const profilePayload = z.object({ profile: profileResponse.nullable() });
 const fontPayload = z.object({ font: renderingFont });
 const overridePayload = z.object({ version: z.int().min(0), value: typographyOverride.nullable() });
 const faces = new Map<string, { promise: Promise<FontFace>; users: number }>();
+// Seven refreshes at 12-second intervals cover the worker's 75-second recognition budget.
+const maxProfileAttempts = 8;
 
 export const typographyAsset = (hash: string) => `/api/typography/asset?hash=${hash}`;
 export const typographyLabels = {
@@ -59,7 +61,7 @@ export function useTypographyProfile(reference: ReleaseReference | undefined) {
     let attempts = 0;
 
     function scheduleRefresh(lookupKey: string) {
-      if (latest && shouldRefreshProfile(latest) && attempts < 3) {
+      if (latest && shouldRefreshProfile(latest) && attempts < maxProfileAttempts) {
         timer = setTimeout(() => { void update(lookupKey); }, 12_000);
       }
     }

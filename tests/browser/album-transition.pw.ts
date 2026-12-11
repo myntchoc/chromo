@@ -305,8 +305,9 @@ test("late artwork keeps the current lyric steady and activates at the next time
 });
 
 
-test("a catalog typography upgrade waits for the next lyric cue during playback", async ({ page }) => {
+test("a catalog typography upgrade after the worker budget waits for the next lyric cue", async ({ page }) => {
   test.setTimeout(45_000);
+  await page.clock.install();
   await page.goto("/local-audio");
   const wordmark = await readFile(new URL("./fixtures/typography-wordmark.png", import.meta.url));
   const wordmarkHash = createHash("sha256").update(wordmark).digest("hex");
@@ -329,20 +330,20 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
   await page.route("**/api/typography/profile?*", async (route) => {
     const artworkHash = new URL(route.request().url()).searchParams.get("id");
     const attempt = ++requests;
-    const initial = attempt === 1;
+    const pending = attempt < 8;
     if (attempt === 2) {
       await route.fulfill({ status: 503 });
       return;
     }
-    if (!initial) await profileReady;
+    if (!pending) await profileReady;
     await route.fulfill({ json: { profile: {
-      id: initial ? "fixture-pending" : "fixture-resolved", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
+      id: pending ? "fixture-pending" : "fixture-resolved", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
       resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: hash, modelVersion: null,
       edition: { key: "fixture.release", title: "Fixture album", artist: "Fixture artist", edition: "Original",
         artworkHash, references: [], evidence: "Browser test fixture." },
       direction: neutralDirection, recognition: null,
-      ...(initial ? { recognitionPending: true } : {}),
-      roles: initial ? {
+      ...(pending ? { recognitionPending: true } : {}),
+      roles: pending ? {
         "album-title": { method: "authorized-lettering", alternatives: [], lettering },
         "track-title": { method: "authorized-lettering", alternatives: [], lettering: { ...lettering, role: "track-title" } },
       } : {
@@ -382,6 +383,7 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
   const request = page.waitForRequest("**/api/typography/profile?*");
   await page.getByRole("button", { name: "Check the catalog for this cover" }).click();
   await request;
+  await expect(page.locator('[data-profile-id="fixture-pending"]').first()).toBeVisible();
   await page.getByRole("button", { name: "Back to lyrics" }).filter({ visible: true }).click();
   await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Import lyrics", exact: true }).click();
@@ -395,11 +397,20 @@ test("a catalog typography upgrade waits for the next lyric cue during playback"
   });
   await expect(page.getByText("Imported and selected for this track.")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect.poll(() => requests, { timeout: 15_000 }).toBe(2);
+  const unavailable = page.waitForResponse("**/api/typography/profile?*", { timeout: 5_000 });
+  await page.clock.fastForward(12_000);
+  expect((await unavailable).status()).toBe(503);
   await page.getByRole("button", { name: "Album theme", exact: true }).click();
   await expect(page.locator('[data-profile-id="fixture-pending"]').first()).toBeVisible();
   await page.getByRole("button", { name: "Back to lyrics" }).filter({ visible: true }).click();
-  await expect.poll(() => requests, { timeout: 15_000 }).toBe(3);
+  for (let attempt = 3; attempt < 8; attempt += 1) {
+    const response = page.waitForResponse("**/api/typography/profile?*", { timeout: 5_000 });
+    await page.clock.fastForward(12_000);
+    expect((await (await response).json()).profile.recognitionPending).toBe(true);
+    expect(requests).toBe(attempt);
+  }
+  await page.clock.fastForward(12_000);
+  await expect.poll(() => requests).toBe(8);
   await page.getByRole("button", { name: "Play", exact: true }).click();
   const audio = page.locator("audio");
   const line = sleeve(page).locator(".lyric-active");

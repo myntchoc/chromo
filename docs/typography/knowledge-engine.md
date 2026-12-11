@@ -129,8 +129,8 @@ regions for an artist-only job.
 Typeface candidates and matches are now retained for both supported roles.
 Older v12 results are not treated as coverage for the v13 recognizer, so the
 new artist matching behavior can be generated rather than hidden by a legacy
-completed job. Current v13 cohort accuracy and workload metrics remain
-unmeasured.
+completed job. The available-cover V13 run is recorded under combined
+licensed corpus evaluation. Full cohort and workload metrics remain open.
 
 ## CHROMO-03 role-scope verification follow-up
 
@@ -470,3 +470,13 @@ establish typeface precision or rejection accuracy.
 
 The Python suite passed 51 tests and 33 subtests, including a regression that
 rejects artist-group leakage across manifests before recognition.
+
+V13 completed one local run on the ten staged covers with the pinned English
+pack and a rebuilt 21-face catalog. It associated 2 of 8 printed titles,
+including 0 of 4 held-out titles. Neither of the two no-title covers had a
+false title association. The pooled Wilson 95% interval for title association
+was 0.072 to 0.591. The staging order selected this subset, and the run did
+not measure a change from V12. Typeface precision had zero labeled
+observations. V13 also omits OCR regions outside its requested roles, so the
+transcription metric is not directly comparable with older reports that kept
+unassigned regions.

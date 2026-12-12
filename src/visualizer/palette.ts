@@ -187,6 +187,25 @@ export function sleeveColors(palette: Palette | undefined) {
   } : undefined;
 }
 
+export function artworkLighting({ palette, dominant, accentLight }: ArtworkProfile) {
+  const surface = colorChannels(palette.surface);
+  const foregrounds = [palette.primary, palette.muted, palette.accent].map(colorChannels);
+  const compatibleWash = (color: string) => {
+    const swatch = colorChannels(color);
+    let safe = surface;
+    for (let strength = .05; strength <= .46; strength += .05) {
+      const next = mix(surface, swatch, strength);
+      if (foregrounds.some((foreground) => ratio(foreground, next) < 4.52)) break;
+      safe = next;
+    }
+    return hex(safe);
+  };
+  return {
+    "--cover-light-base": compatibleWash(dominant),
+    "--cover-light-accent": compatibleWash(accentLight ?? dominant),
+  };
+}
+
 export function listeningColors(recipe: ThemeRecipe, generated: Palette | undefined, lighting: string, dominant?: string) {
   const sleeve = generated ?? sleevePresets[recipe];
   const surface = colorChannels(sleeve.surface);

@@ -928,6 +928,7 @@ test("applies eligible remote art across a release and clears it on the next rel
   await expect(page.getByRole("heading", { name: "First movement", exact: true })).toBeVisible();
   const sleeve = page.locator(".demo-sleeve[data-artwork-palette]");
   await expect(sleeve.locator(".demo-cover img")).toHaveAttribute("src", coverUrl);
+  await expect(sleeve).toHaveCSS("background-image", /radial-gradient.*radial-gradient/);
   await expect(sleeve).toHaveAttribute("data-theme", /paper-sun|blue-hour|afterimage/);
   await expect(page.getByText("Exact remote edition")).toBeVisible();
   const player = page.locator(".studio-youtube-layout");

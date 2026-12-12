@@ -13,11 +13,12 @@ import {
 
 const catalogResponse = z.object({ fonts: z.array(catalogFont).max(30) });
 
-export function TypographyInspector({ text, profile, titleRole = "album-title", provisional, preference, getToken }: {
+export function TypographyInspector({ text, profile, titleRole = "album-title", provisional, reviewedTitle, preference, getToken }: {
   text: string;
   profile: AlbumTypographyProfile | null | undefined;
   titleRole?: "album-title" | "track-title";
   provisional?: TypographyDirection;
+  reviewedTitle?: { family: string; fontFamily: string; source: string; sourceLabel: string; licenseUrl: string };
   preference: ReturnType<typeof useTypographyPreference>;
   getToken?: () => Promise<string | null>;
 }) {
@@ -29,6 +30,7 @@ export function TypographyInspector({ text, profile, titleRole = "album-title", 
   const [reporting, setReporting] = useState(false);
   const [saving, setSaving] = useState(false);
   const choice = editing ? draft : preference.value;
+  const reviewed = editing ? undefined : reviewedTitle;
   const selected = useSelectedFont(choice?.fontId);
   const display = typographyPresentation(profile, titleRole, provisional, choice, selected);
   const loaded = useTypographyFont(display.font, text);
@@ -61,13 +63,17 @@ export function TypographyInspector({ text, profile, titleRole = "album-title", 
   const choices = Array.from(new Map([...alternatives, ...fonts, ...(selected ? [selected] : [])]
     .map((font) => [font.id, font])).values());
   return <div className="album-inspector-typography" data-profile-id={profile?.id}>
-    <div className="album-typography-preview">
+    <div className="album-typography-preview" style={reviewed && { fontFamily: reviewed.fontFamily }}>
       <TypographyTitle text={text} direction={display.direction} face={display.font} family={loaded.family}
         axes={display.axes} lettering={display.lettering} />
     </div>
-    <p>{loaded.failed ? "Reading fallback" : display.label}
+    {reviewed ? <>
+      <p>Reviewed display typeface · {reviewed.family}</p>
+      <p><a href={reviewed.source} rel="noreferrer" target="_blank">{reviewed.sourceLabel}</a></p>
+      <a href={reviewed.licenseUrl}>Font license</a>
+    </> : <p>{loaded.failed ? "Reading fallback" : display.label}
       {loaded.family && display.font ? ` · ${display.font.family}` : ""}
-      {loaded.family && display.font && !(display.label === typographyLabels.procedural && display.axes) ? ` ${display.font.variant}` : ""}</p>
+      {loaded.family && display.font && !(display.label === typographyLabels.procedural && display.axes) ? ` ${display.font.variant}` : ""}</p>}
     {display.sameFamilyOriginal && <p>Original typeface: {display.sameFamilyOriginal.family} {display.sameFamilyOriginal.variant}</p>}
     {display.substitute && <>
       <p>Original typeface: {display.substitute.originalFamily}</p>

@@ -3,6 +3,7 @@ import type { ImportedLibrary } from "./StudioViews";
 
 const presentations = [{
   reference: submarine.release.references[0],
+  title: submarine.release.title,
   // Ordered recording IDs corroborated by the public playlist import.
   recordings: [
     "AG_Yk-aPoPc", "-4sgxcdqCpQ", "_dDh0ebqp14", "Kp9g2_SoRHU", "5Y3rAfAafcQ", "MXxdiltmWOM", "thB6wpwJYEk",
@@ -16,7 +17,9 @@ const presentations = [{
   },
   typography: {
     family: "Oxanium",
-    // Verified on the heading at https://www.themarias.us/submarine-2.
+    source: "https://www.themarias.us/submarine-2",
+    sourceLabel: "Artist’s album website heading",
+    licenseUrl: "/licenses/oxanium.txt",
   },
 }] as const;
 

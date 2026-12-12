@@ -67,4 +67,62 @@ describe("open album front artwork", () => {
       else expect(actual).toBeUndefined();
     },
   );
+
+  it.each(["match", "exact front available", "unreviewed", "alternate cover", "back cover", "different publisher", "restricted"] as const)(
+    "uses a credited CC BY front only when Commons corroborates the exact release: %s", async (result) => {
+      const wrap = (value: string) => ({ value });
+      const attribution = "Album Artist";
+      const url = "https://upload.wikimedia.org/wikipedia/commons/f/f0/Edition_cover.jpg";
+      const source = "https://commons.wikimedia.org/wiki/File:Edition_cover.jpg";
+      const fetcher = vi.fn<typeof fetch>().mockImplementation(async (request) => {
+        const requestUrl = new URL(String(request));
+        if (requestUrl.pathname === "/ws/2/url") {
+          return Response.json({ resource: publisher, relations: [{ type: "purchase for download", release: { id } }] });
+        }
+        if (requestUrl.pathname === `/ws/2/release/${id}`) {
+          return Response.json({
+            id, title: "Digital Edition", "artist-credit": [{ name: "Artist" }],
+            relations: [{ type: "purchase for download", url: { resource: publisher } },
+              ...(result === "exact front available" ? [{ type: "download for free", url: { resource: archive } }] : [])],
+          });
+        }
+        if (result === "exact front available" && requestUrl.hostname === "coverartarchive.org") {
+          return Response.json({ images: [{ front: true, approved: true, image: `https://coverartarchive.org/release/${id}/62.jpg` }] });
+        }
+        if (result === "exact front available" && requestUrl.pathname === `/metadata/${index}`) {
+          return Response.json({ files: [{ name: `${index}-62.jpg`, format: "JPEG", sha1: hash, source: "original" }] });
+        }
+        if (result === "exact front available" && requestUrl.pathname === "/metadata/public-edition") {
+          return Response.json({ metadata: { identifier: "public-edition", "external-identifier": [`urn:mb_release_id:${id}`],
+            licenseurl: "https://creativecommons.org/publicdomain/zero/1.0/" },
+          files: [{ name: "cover.jpg", format: "Item Image", sha1: hash, size: "50000", source: "original" }] });
+        }
+        if (requestUrl.searchParams.get("generator") === "exturlusage") {
+          expect(requestUrl.searchParams.get("geuquery")).toBe(publisher.slice("https://".length));
+          return Response.json({ query: { pages: [{ imageinfo: [{
+            url, descriptionurl: source, size: 15000, sha1: hash, extmetadata: {
+              License: wrap("cc-by-4.0"), LicenseUrl: wrap("https://creativecommons.org/licenses/by/4.0"),
+              Restrictions: wrap(result === "restricted" ? "Other restrictions" : ""),
+              Categories: wrap(result === "unreviewed" ? "Covers of music albums" :
+                "Covers of music albums|Files from external sources with reviewed licenses"),
+              Credit: wrap(`<a href="${result === "different publisher" ? `${publisher}-deluxe` : publisher}">Publisher</a>`),
+              Artist: wrap(attribution), ObjectName: wrap(result === "alternate cover" ? "Digital Edition Deluxe Cover" : "Digital Edition Cover"),
+              ImageDescription: wrap(result === "back cover" ? "Back cover for Digital Edition" : "Album cover for Digital Edition, by Album Artist"),
+            },
+          }] }] } });
+        }
+        return new Response(null, { status: 404 });
+      });
+      const artwork = await resolveOpenAlbumArtwork(publisher, { ...options, fetcher });
+      if (result === "match") expect(artwork).toEqual({
+        reference: { provider: "musicbrainz-release", id }, title: "Digital Edition", artist: "Artist",
+        url, source, sha1: hash, attribution, license: "CC-BY-4.0",
+      });
+      else if (result === "exact front available") expect(artwork).toMatchObject({
+        reference: { provider: "musicbrainz-release", id }, url: "https://archive.org/download/public-edition/cover.jpg",
+        source: archive, sha1: hash, license: "CC0-1.0",
+      });
+      else expect(artwork).toBeUndefined();
+    },
+  );
 });

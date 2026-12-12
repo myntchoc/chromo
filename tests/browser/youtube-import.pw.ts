@@ -614,6 +614,7 @@ test("applies eligible remote art across a release and clears it on the next rel
   const playlistId = "PL0123456789_abcdef";
   const publisher = "https://example.bandcamp.com/album/remote-art";
   const coverUrl = "https://archive.org/download/remote-art/cover.png";
+  const attributedCoverUrl = "https://upload.wikimedia.org/wikipedia/commons/f/f0/Remote-art.png";
   const cover = await readFile(new URL("./fixtures/typography-wordmark.png", import.meta.url));
   const sha1 = createHash("sha1").update(cover).digest("hex");
   const sha256 = createHash("sha256").update(cover).digest("hex");
@@ -622,8 +623,9 @@ test("applies eligible remote art across a release and clears it on the next rel
   let lookups = 0;
   let exactProfileRequests = 0;
   let pixelsReadable = true;
+  let withAttribution = false;
   let delayedUnavailable: Promise<void> | undefined;
-  await page.route(coverUrl, (route) => route.fulfill({
+  await page.route((url) => [coverUrl, attributedCoverUrl].includes(url.href), (route) => route.fulfill({
     contentType: "image/png", body: cover, headers: {
       "cache-control": "no-store", "access-control-allow-origin": pixelsReadable ? "*" : "https://unrelated.example",
     },
@@ -666,7 +668,9 @@ test("applies eligible remote art across a release and clears it on the next rel
     return route.fulfill({ json: {
       artwork: {
         title: "Exact remote edition", artist: "Fixture artist", url: coverUrl, sha1,
-        source: "https://archive.org/details/remote-art", license: "CC0-1.0",
+        ...(withAttribution ? { source: "https://commons.wikimedia.org/wiki/File:Remote-art.png",
+          license: "CC-BY-4.0", attribution: "Fixture cover artist", url: attributedCoverUrl }
+          : { source: "https://archive.org/details/remote-art", license: "CC0-1.0" }),
         reference: exactRelease,
       },
       typography: { reference: exactCover, sha256 },
@@ -772,6 +776,7 @@ test("applies eligible remote art across a release and clears it on the next rel
 
   await page.getByRole("link", { name: "Library", exact: true }).click();
   pixelsReadable = true;
+  withAttribution = true;
   let releaseLookup = () => {};
   delayedUnavailable = new Promise<void>((resolve) => { releaseLookup = resolve; });
   const previousLookups = lookups;
@@ -787,4 +792,9 @@ test("applies eligible remote art across a release and clears it on the next rel
   }
   await expect(player).toHaveAttribute("data-album-theme", "artwork");
   expect(lookups - previousLookups).toBe(2);
+  await expect(player.locator(".demo-cover img")).toHaveAttribute("src", attributedCoverUrl);
+  await expect(page.getByRole("link", { name: "Cover by Fixture cover artist" }))
+    .toHaveAttribute("href", "https://commons.wikimedia.org/wiki/File:Remote-art.png");
+  await expect(page.getByRole("link", { name: "CC BY 4.0", exact: true }))
+    .toHaveAttribute("href", "https://creativecommons.org/licenses/by/4.0/");
 });

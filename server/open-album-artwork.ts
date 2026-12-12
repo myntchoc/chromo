@@ -53,6 +53,19 @@ const commonsMatches = z.object({
     }),
   })).max(4) }),
 });
+const commonsPublisherFiles = z.object({
+  continue: z.unknown().optional(),
+  query: z.object({ pages: z.array(z.object({
+    imageinfo: z.array(z.object({
+      url: z.url(), descriptionurl: z.url(), sha1, size: z.number().int().positive().max(maxOpenAlbumArtworkBytes),
+      extmetadata: z.object({
+        License: metadataValue, LicenseUrl: metadataValue, Restrictions: metadataValue,
+        Credit: metadataValue, Artist: metadataValue, Categories: metadataValue,
+        ObjectName: metadataValue, ImageDescription: metadataValue, Attribution: metadataValue.optional(),
+      }),
+    })).max(1).optional(),
+  })).max(5) }),
+});
 
 const archiveReleaseUrl = /^https?:\/\/archive\.org\/details\/([A-Za-z0-9_.-]{1,180})\/?$/;
 function observedLabel(value: string | undefined, catalogText: string) {
@@ -99,14 +112,14 @@ export async function resolveOpenAlbumArtwork(publisherAlbumUrl: string, options
   const headers = { accept: "application/json", "user-agent": `Chromo/0.1 (${contact.href})` };
   const reserveMusicBrainz = () => rateLimitGate("musicbrainz", 1_000, signal);
   const delay = (milliseconds: number) => new Promise((done) => setTimeout(done, milliseconds));
-  const request = async <T>(url: URL, schema: z.ZodType<T>, archiveIndex?: string) => {
-    signal.throwIfAborted();
+  const request = async <T>(url: URL, schema: z.ZodType<T>, archiveIndex?: string, requestSignal = signal) => {
+    requestSignal.throwIfAborted();
     const musicBrainz = url.hostname === "musicbrainz.org";
     if (musicBrainz && !await reserveMusicBrainz()) {
       await delay(1_000);
       if (!await reserveMusicBrainz()) return;
     }
-    const init = { signal, redirect: archiveIndex ? "manual" : "error", headers } as const;
+    const init = { signal: requestSignal, redirect: archiveIndex ? "manual" : "error", headers } as const;
     let response = await fetcher(url, init);
     if (musicBrainz && (response.status === 429 || response.status === 503)) {
       const seconds = response.headers.get("retry-after");
@@ -159,6 +172,7 @@ export async function resolveOpenAlbumArtwork(publisherAlbumUrl: string, options
       } : undefined;
   };
 
+  let reviewedCover: Promise<z.infer<typeof openAlbumArtwork> | undefined> | undefined;
   try {
     const lookup = new URL("https://musicbrainz.org/ws/2/url");
     lookup.search = new URLSearchParams({ resource: publisher, inc: "release-rels", fmt: "json" }).toString();
@@ -174,6 +188,52 @@ export async function resolveOpenAlbumArtwork(publisherAlbumUrl: string, options
     const release = await request(details, releaseInfo);
     if (release?.id !== reference.id ||
         !release.relations.some(({ url }) => url?.resource === publisher)) return;
+    const artist = release["artist-credit"].map(({ name, joinphrase }) => name + joinphrase).join("");
+
+    // Commons can identify a reviewed front directly from its credited publisher,
+    // even when another catalog has a different encoding of the same cover.
+    const publisherFiles = new URL("https://commons.wikimedia.org/w/api.php");
+    publisherFiles.search = new URLSearchParams({
+      action: "query", generator: "exturlusage", geuprotocol: "https",
+      geuquery: publisher.slice("https://".length), geunamespace: "6", geulimit: "5",
+      prop: "imageinfo", iiprop: "sha1|url|size|extmetadata", format: "json", formatversion: "2",
+    }).toString();
+    const commonsDeadline = AbortSignal.any([signal, AbortSignal.timeout(2_000)]);
+    reviewedCover = request(publisherFiles, commonsPublisherFiles, undefined, commonsDeadline).then((files) => {
+      if (!files || files.continue) return;
+      const identity = (value: string) => value.normalize("NFC").trim().toLowerCase();
+      const title = identity(release.title);
+      const coverDescription = `album cover for ${title}`;
+      const fronts = files.query.pages.flatMap(({ imageinfo }) => imageinfo ?? []).filter(({ extmetadata }) => {
+        const categories = extmetadata.Categories.value.split("|");
+        const name = extmetadata.ObjectName.value.replace(/ (?:album )?cover$/i, "");
+        const description = identity(extmetadata.ImageDescription.value);
+        const source = identical([...extmetadata.Credit.value.matchAll(/<a\b[^<>]*?\shref="([^"<>]+)"[^<>]*>/gi)]
+          .flatMap((link) => link[1] ? [link[1]] : []));
+        return categories.includes("Covers of music albums") &&
+          categories.includes("Files from external sources with reviewed licenses") &&
+          identity(name) === title &&
+          (description === coverDescription || description.startsWith(`${coverDescription}, by `)) &&
+          !/\b(?:alternative|alternate|back|variant) (?:album )?(?:cover|art|sleeve)\b/.test(description) &&
+          source === publisher;
+      });
+      const front = fronts.length === 1 ? fronts[0] : undefined;
+      if (front) {
+        const { extmetadata } = front;
+        const attribution = (extmetadata.Attribution?.value || extmetadata.Artist.value).trim();
+        if (extmetadata.License.value === "cc-by-4.0" &&
+            /^https?:\/\/creativecommons\.org\/licenses\/by\/4\.0\/?$/.test(extmetadata.LicenseUrl.value) &&
+            !extmetadata.Restrictions.value.trim() && attribution && !/[<>&\p{C}]/u.test(attribution)) {
+          const url = new URL(front.url);
+          url.search = "";
+          const reviewed = commonsArtworkUrl.safeParse(url.href).success && openAlbumArtwork.safeParse({
+            reference, title: release.title, artist, license: "CC-BY-4.0", attribution,
+            url: url.href, source: front.descriptionurl, sha1: front.sha1,
+          }).data;
+          if (reviewed) return reviewed;
+        }
+      }
+    }).catch(() => undefined);
     const identifier = identical(release.relations.flatMap(({ type, url }) => {
       const match = type === "download for free" && url ? archiveReleaseUrl.exec(url.resource) : null;
       return match?.[1] ? [match[1]] : [];
@@ -186,12 +246,11 @@ export async function resolveOpenAlbumArtwork(publisherAlbumUrl: string, options
       request(new URL(`https://archive.org/metadata/mbid-${reference.id}`), archiveFiles),
     ]);
     const fronts = front?.images.filter((image) => image.front && image.approved);
-    if (fronts?.length !== 1 || !fronts[0]) return;
+    if (fronts?.length !== 1 || !fronts[0]) return reviewedCover;
     const exactName = archiveCoverName(fronts[0].image, reference.id);
-    if (!exactName) return;
+    if (!exactName) return reviewedCover;
     const frontFile = editionFiles?.files.find((entry) => entry.name === exactName && entry.source === "original");
-    if (!frontFile?.sha1) return;
-    const artist = release["artist-credit"].map(({ name, joinphrase }) => name + joinphrase).join("");
+    if (!frontFile?.sha1) return reviewedCover;
     const cover = (evidence: { url: string; source: string; sha1: string }) => openAlbumArtwork.safeParse({
       reference, title: release.title, artist, license: "CC0-1.0", ...evidence,
     }).data;
@@ -207,7 +266,7 @@ export async function resolveOpenAlbumArtwork(publisherAlbumUrl: string, options
           url: `https://archive.org/download/${identifier}/${encodeURIComponent(image.name)}`,
           source: `https://archive.org/details/${identifier}`,
           sha1: image.sha1,
-        });
+        }) ?? reviewedCover;
       }
     }
 
@@ -218,21 +277,21 @@ export async function resolveOpenAlbumArtwork(publisherAlbumUrl: string, options
       jpeg ? readCoverBytes(originalUrl, signal, fetcher) : undefined,
     ]);
     const original = jpeg ? jpegOriginal : direct && await readCoverBytes(originalUrl, signal, fetcher);
-    if (!original || await imageDigest("SHA-1", original) !== frontFile.sha1) return;
+    if (!original || await imageDigest("SHA-1", original) !== frontFile.sha1) return reviewedCover;
     const normalized = direct ? original : jpegWithoutHarmlessExif(original);
-    if (!normalized) return;
+    if (!normalized) return reviewedCover;
     const licensed = direct ?? await commonsCover(await imageDigest("SHA-1", normalized));
-    if (!licensed) return;
+    if (!licensed) return reviewedCover;
     const licensedBytes = await readCoverBytes(licensed.url, signal, fetcher);
-    if (!licensedBytes || await imageDigest("SHA-256", normalized) !== await imageDigest("SHA-256", licensedBytes)) return;
+    if (!licensedBytes || await imageDigest("SHA-256", normalized) !== await imageDigest("SHA-256", licensedBytes)) return reviewedCover;
     const letteringTitle = observedLabel(licensed.imageTitle, release.title);
     const letteringArtist = observedLabel(licensed.imageArtist, artist);
     return openAlbumArtwork.safeParse({
       reference, title: release.title, artist, license: "CC0-1.0",
       url: licensed.url, source: licensed.source, sha1: licensed.sha1,
       ...((letteringTitle || letteringArtist) && { lettering: { title: letteringTitle, artist: letteringArtist } }),
-    }).data;
+    }).data ?? reviewedCover;
   } catch {
-    return;
+    return reviewedCover;
   }
 }

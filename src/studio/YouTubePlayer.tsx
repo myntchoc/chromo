@@ -468,9 +468,12 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
         style={{ ...sleeveColors(appearance?.palette), "--display": titleFont.family, "--display-style": titleFont.style } as CSSProperties}>
         <NowPlayingHeader title={heading} artist={artistHeading}
           detail={openCover ? <small className="studio-artwork-credit">
-            <a href={openCover.album.source}>Cover from {
+            {openCover.album.license === "CC-BY-4.0" ? <>
+              <a href={openCover.album.source}>Cover by {openCover.album.attribution}</a> ·{" "}
+              <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
+            </> : <a href={openCover.album.source}>Cover from {
               openCover.album.source.startsWith("https://commons.wikimedia.org/") ? "Wikimedia Commons" : "Internet Archive"
-            } (CC0)</a>. {appearance ? "Theme by Chromo." : "Default theme."}
+            } (CC0)</a>}. {appearance ? "Theme by Chromo." : "Default theme."}
           </small> : !appearance && album ? <small className="studio-artwork-credit">Default theme</small> : undefined}
           cover={cover && <Cover theme={recipe} preview={cover} aspectRatio={artwork?.aspectRatio ?? openCover?.aspectRatio} />}
           mascot={appearance && <PlaybackMascot theme={recipe} palette={appearance?.palette.mascot} bands={restingBands} />} />

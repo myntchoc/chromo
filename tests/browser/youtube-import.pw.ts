@@ -49,7 +49,7 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
       : { version: overrideVersion, value: null } }));
 
     await page.goto("http://127.0.0.1:4188/tests/browser/fixtures/playlist-import.html");
-    await page.getByLabel("Playlist URL").fill(`https://music.youtube.com/playlist?list=${id}`);
+    await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${id}`);
     await page.getByRole("button", { name: "Import playlist", exact: true }).click();
     await page.getByRole("link", { name: "Open library" }).click();
     await page.getByRole("link", { name: "Play Ride, entry 1" }).click();
@@ -298,7 +298,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
   coverRequests = 0;
   playlistId = "PL-fixture-mixed-albums";
   await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
-  await page.getByLabel("Playlist URL").fill(`https://www.youtube.com/playlist?list=${playlistId}`);
+  await page.getByLabel("Playlist URL").pressSequentially(`https://www.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
   await open.click();
@@ -606,7 +606,7 @@ test("public YouTube lookup stays hidden while loading an account's saved LRCLIB
   });
 
   await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
-  await page.getByLabel("Playlist URL").fill(`https://music.youtube.com/playlist?list=${playlistId}`);
+  await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
   const capability = page.waitForResponse((response) => response.url().includes("/api/lyrics/capabilities?source=youtube"));
@@ -748,7 +748,7 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
 
   async function openStatic(id = playlistId) {
     await page.goto(fixture);
-    await page.getByLabel("Playlist URL").fill(`https://music.youtube.com/playlist?list=${id}`);
+    await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${id}`);
     await page.getByRole("button", { name: "Import playlist", exact: true }).click();
     await page.getByRole("link", { name: "Open library" }).click();
     await page.getByRole("link", { name: "Play Static, entry 1" }).click();

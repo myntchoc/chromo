@@ -217,15 +217,20 @@ test("rapid skips and a resize leave the current artwork, focus, and lyric contr
 });
 
 test("slightly different encodings of the same album cover share the presentation", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await pairRecordings(page, [recordings[0], recordings[3]]);
   await expect(sleeve(page)).toHaveAttribute("data-cover-layout", "start");
-  const shell = page.locator(".chromo-demo[data-listening]");
-  await expect.poll(() => shell.evaluate((stage) => stage.getAnimations().filter((animation) => animation.playState === "running").length)).toBe(0);
-  const original = await sleeve(page).evaluate((element) => ({
+  await expect(page.locator(".chromo-demo[data-listening]")).toHaveAttribute("data-instant-album", "");
+  const presentation = () => sleeve(page).evaluate((element) => ({
     palette: getComputedStyle(element).backgroundColor,
     lighting: getComputedStyle(element).getPropertyValue("--album-light"),
     width: getComputedStyle(element).getPropertyValue("--cover-width"),
   }));
+  let original = { palette: "", lighting: "", width: "" };
+  await expect.poll(async () => {
+    original = await presentation();
+    return Object.values(original).every(Boolean);
+  }).toBe(true);
   await back(page).click();
   await expect(page.getByRole("heading", { name: "Night Recording" })).toBeFocused();
   await expect(sleeve(page)).toHaveCSS("background-color", original.palette);

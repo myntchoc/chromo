@@ -9,7 +9,10 @@ export const typographyPrivatePaths = new Set(["/api/typography/override", "/api
 
 type Repository = ReturnType<typeof typographyRepository>;
 
-export async function handleTypography(request: Request, repository: Repository, headers: Headers, owner?: UserId) {
+export async function handleTypography(
+  request: Request, repository: Repository, headers: Headers, owner?: UserId,
+  dispatch?: (jobId: string) => Promise<void>,
+) {
   const url = new URL(request.url);
   const invalid = () => Response.json({ error: { code: "invalid_typography_request" } }, { status: 400, headers });
   const missing = () => Response.json({ error: { code: "typography_not_found" } }, { status: 404, headers });
@@ -27,7 +30,7 @@ export async function handleTypography(request: Request, repository: Repository,
     );
     if (!references.success) return invalid();
     const [reference, ...corroborating] = references.data;
-    const profile = await repository.profile(reference, corroborating);
+    const profile = await repository.profile(reference, corroborating, dispatch);
     headers.set("cache-control", "no-store");
     return json({ profile });
   }

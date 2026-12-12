@@ -84,7 +84,11 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
     const database = parseDatabaseEnv(env);
     if (!database.success) return error(503, "typography_unavailable");
     try {
-      return await handleTypography(request, (api.typography ?? neonTypographyRepository)(database.data.DATABASE_URL), headers);
+      const queue = env.TYPOGRAPHY_RECOGNITION_QUEUE;
+      return await handleTypography(
+        request, (api.typography ?? neonTypographyRepository)(database.data.DATABASE_URL), headers, undefined,
+        queue ? async (jobId) => { await queue.send(jobId); } : undefined,
+      );
     } catch {
       console.warn(JSON.stringify({ event: "typography_request_failed", requestId, path }));
       return error(503, "typography_unavailable");

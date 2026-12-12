@@ -40,7 +40,7 @@ export function StudioHome({ navigate, resume, collections = [], history = [] }:
       <p>The album cover sets the colors and type.</p>
       <div className="studio-actions">
         <StudioLink to="/import" navigate={navigate} className="studio-button demo-primary">Import playlist</StudioLink>
-        <StudioLink to={resume?.path ?? "/player"} navigate={navigate} className="studio-button">{resume ? "Continue listening" : "Try demo"}</StudioLink>
+        <StudioLink to="/player" navigate={navigate} className="studio-button">Try demo</StudioLink>
       </div>
     </section>
     {mascot && <div className="studio-record" aria-hidden="true">

@@ -621,8 +621,11 @@ test("applies eligible remote art across a release and clears it on the next rel
   const exactCover = { provider: "open-album-artwork", id: "1".repeat(64) };
   let lookups = 0;
   let exactProfileRequests = 0;
+  let pixelsReadable = true;
   await page.route(coverUrl, (route) => route.fulfill({
-    contentType: "image/png", body: cover, headers: { "access-control-allow-origin": "*" },
+    contentType: "image/png", body: cover, headers: {
+      "cache-control": "no-store", "access-control-allow-origin": pixelsReadable ? "*" : "https://unrelated.example",
+    },
   }));
   await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ body: "" }));
   await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ body: "" }));
@@ -737,4 +740,17 @@ test("applies eligible remote art across a release and clears it on the next rel
   await shuffle.click();
   await expect(shuffle).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("button", { name: "Next playlist track" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  pixelsReadable = false;
+  const blockedPixels = page.waitForEvent("requestfailed", (request) =>
+    request.url() === coverUrl && request.resourceType() === "fetch");
+  await page.getByRole("link", { name: "Play First movement, entry 1" }).click();
+  await blockedPixels;
+  const displayCover = player.locator(".demo-cover img");
+  await expect(displayCover).toHaveAttribute("src", coverUrl);
+  await displayCover.evaluate((image) => (image as HTMLImageElement).decode());
+  await expect(player).toHaveAttribute("data-album-theme", "default");
+  await expect(player).toHaveAttribute("data-album-recognition", "processed");
+  await expect(page.getByRole("link", { name: "Cover from Internet Archive (CC0)" })).toBeVisible();
 });

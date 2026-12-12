@@ -79,7 +79,16 @@ async function fetchOpenAlbumCover(link: string, getToken: () => Promise<string 
   const payload = openAlbumArtworkPayload.safeParse(await response.json()).data;
   const album = payload?.artwork;
   if (!album) return;
-  const cover = await fetch(album.url, { credentials: "omit", referrerPolicy: "no-referrer", signal });
+  const typography = payload.typography;
+  let cover: Response;
+  try {
+    cover = await fetch(album.url, { credentials: "omit", referrerPolicy: "no-referrer", signal });
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!(error instanceof TypeError)) throw error;
+    // An eligible image can display in an img even when its host blocks browser pixel access.
+    return { album, file: undefined, typographyReference: typography?.reference };
+  }
   const mime = cover.headers.get("content-type")?.split(";")[0];
   if (!cover.ok || !cover.body || !mime || !["image/jpeg", "image/png", "image/webp"].includes(mime)) {
     await cover.body?.cancel();
@@ -102,7 +111,6 @@ async function fetchOpenAlbumCover(link: string, getToken: () => Promise<string 
   const bytes = await file.arrayBuffer();
   const hash = await crypto.subtle.digest("SHA-1", bytes);
   if (Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("") !== album.sha1 || signal.aborted) return;
-  const typography = payload?.typography;
   const typographyReference = typography && await hashBytes(bytes) === typography.sha256
     ? typography.reference : undefined;
   return { album, file, typographyReference };
@@ -120,13 +128,15 @@ type OpenAlbumPresentation = {
 export function useOpenAlbumArtwork(link: string | undefined, getToken?: () => Promise<string | null>) {
   const [loaded, setLoaded] = useState<OpenAlbumPresentation>();
   useEffect(() => {
+    setLoaded(undefined);
     if (!link || !getToken) return;
     const controller = new AbortController();
     const { signal } = controller;
     const lookup = AbortSignal.any([signal, AbortSignal.timeout(24_000)]);
     void fetchOpenAlbumCover(link, getToken, lookup).then((cover) => {
-      if (!cover || signal.aborted) return;
+      if (!cover || lookup.aborted) return;
       setLoaded({ link, album: cover.album, typographyReference: cover.typographyReference });
+      if (!cover.file) return;
       void sampleArtwork(cover.file, previewSize, () => !signal.aborted).then((sample) => {
         if (!sample || signal.aborted) return;
         setLoaded((previous) => previous?.link === link ? {

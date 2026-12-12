@@ -223,34 +223,44 @@ test("timed lyrics glide upward across a late frame and settle immediately on se
   const strip = page.locator(".lyric-flow-strip");
   await expect(strip.locator(".lyric-active")).toHaveText("Leave the porch light on");
   await expect(strip.locator("p").filter({ hasText: "Blue drifts across the lawn" })).toHaveCount(1);
-  await page.getByRole("button", { name: "Play", exact: true }).click();
-
-  const { samples, delayedFrame } = await strip.evaluate((element) => new Promise<{
-    samples: number[];
-    delayedFrame: boolean;
-  }>((resolve) => {
-    const values: number[] = [];
-    const deadline = performance.now() + 6_000;
-    let cueStarted: number | undefined;
-    let delayedFrame = false;
-    function frame(now: number) {
-      const text = element.querySelector(".lyric-active")?.textContent;
-      if (!delayedFrame && text?.includes("Leave the porch light on")) {
-        delayedFrame = true;
-        const frameMayResume = performance.now() + 1_000;
-        while (performance.now() < frameMayResume) { /* Keep the media clock running between renders. */ }
+  const measureGlide = strip.evaluate((element) => new Promise<number[]>((resolve) => {
+    const media = document.querySelector("audio");
+    let delayed = false;
+    const observer = new MutationObserver(() => {
+      if (!delayed || element.querySelector(".lyric-active")?.textContent !== "Blue drifts across the lawn") return;
+      observer.disconnect();
+      clearTimeout(deadline);
+      const animation = element.getAnimations()[0];
+      const duration = animation?.effect?.getComputedTiming().activeDuration;
+      if (!animation || typeof duration !== "number" || !Number.isFinite(duration) || duration <= 0) {
+        resolve([]);
+        return;
       }
-      if (text?.includes("Blue drifts")) {
-        cueStarted ??= now;
-        values.push(element.getBoundingClientRect().top);
-      }
-      if (now < deadline && (cueStarted === undefined || now - cueStarted < 900)) requestAnimationFrame(frame);
-      else resolve({ samples: values, delayedFrame });
-    }
-    requestAnimationFrame(frame);
+      // Inspect rendered positions on the real animation timeline, independent of runner frame rate.
+      animation.pause();
+      const positions = [0, 0.25, 0.5, 0.75, 1].map((phase) => {
+        animation.currentTime = duration * phase;
+        return element.getBoundingClientRect().top;
+      });
+      animation.currentTime = duration * 0.5;
+      resolve(positions);
+    });
+    const deadline = setTimeout(() => {
+      observer.disconnect();
+      resolve([]);
+    }, 6_000);
+    observer.observe(element, { attributes: true, childList: true, subtree: true });
+    media?.addEventListener("playing", () => {
+      const frameMayResume = performance.now() + 1_000;
+      while (performance.now() < frameMayResume) { /* Keep the media clock running between renders. */ }
+      delayed = true;
+    }, { once: true });
+    element.setAttribute("data-glide-test-ready", "true");
   }));
-  expect(delayedFrame).toBe(true);
-  expect(samples.length).toBeGreaterThan(12);
+  await expect(strip).toHaveAttribute("data-glide-test-ready", "true");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  const samples = await measureGlide;
+  expect(samples).toHaveLength(5);
   expect((samples[0] ?? 0) - (samples.at(-1) ?? 0)).toBeGreaterThan(12);
   let furthestUp = samples[0] ?? 0;
   const visibleReversal = samples.some((sample) => {

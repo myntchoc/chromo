@@ -15,6 +15,7 @@ import { resendTestMailer } from "../server/email";
 import { type Env, parseAuthEnv, parseDatabaseEnv } from "../server/env";
 import { savePlaylistCursor } from "../server/playlist-import-cursor";
 import { originalPreferencesResponse, readabilityPreferencesResponse, userId } from "../shared/contracts";
+import { artworkPreviewOrigin } from "../shared/open-album-artwork";
 import { maxLivePlaylistEntries, type PlaylistContinuation, playlistImportResult, playlistLimitHeader, playlistPublisherAlbumHeader, youtubeReadScope } from "../shared/playlists";
 import { accountPreferences, preferenceChanges } from "../src/studio/preferences";
 import { accountSongOverrides } from "../src/studio/account-song-overrides";
@@ -531,6 +532,103 @@ describe("opt-in YouTube playlist import endpoint", () => {
       ] },
     });
     expect(playlistFetch).toHaveBeenCalledTimes(25);
+  });
+});
+
+describe("public YouTube imports on protected dev preview", () => {
+  const alternate = "https://alternate.example.test";
+  const playlistId = "OLAK5uy_fixturealbum";
+  const url = `https://music.youtube.com/playlist?list=${playlistId}`;
+  const preview: Env = {
+    ...env, APP_ENV: "preview", APP_URL: artworkPreviewOrigin, ALLOWED_ORIGINS: [artworkPreviewOrigin, alternate].join(","),
+    PLAYLIST_IMPORT_USER_ID: "user_alice", YOUTUBE_DATA_API_KEY: "youtube_test_fixture_credential",
+    ENABLE_PUBLIC_YOUTUBE_IMPORT: "true", ENABLE_PRIVATE_YOUTUBE_IMPORT: "true", ENABLE_PUBLIC_YOUTUBE_LYRIC_SYNC: "true",
+    YOUTUBE_OAUTH_CLIENT_ID: "fixture.apps.googleusercontent.com", YOUTUBE_OAUTH_CLIENT_SECRET: "fixture-secret-long",
+    SPOTIFY_CLIENT_ID: "b".repeat(32), APPLE_MUSIC_DEVELOPER_TOKEN: "test.apple.token",
+    TYPOGRAPHY_MUSICBRAINZ_ACCESS: "noncommercial", TYPOGRAPHY_MUSICBRAINZ_CONTACT: "https://chromo.live/",
+  };
+  const capabilities = "/api/playlists/capabilities";
+  const importPath = "/api/playlists/import";
+  const artworkPath = "/api/playlists/open-artwork";
+  const noProviders = { spotify: false, youtubePublic: false, youtubePrivate: false, appleCatalog: false, appleLibrary: false };
+  const call = (playlistFetch: typeof fetch, path: string, body?: unknown, options: {
+    bindings?: Env; at?: string; requestOrigin?: string; subject?: string | null;
+  } = {}) => {
+    const { bindings = preview, at = artworkPreviewOrigin, requestOrigin = at, subject = "user_bob" } = options;
+    const headers = new Headers({ origin: requestOrigin });
+    if (subject) headers.set("authorization", `Bearer ${token(subject, { azp: at })}`);
+    if (body !== undefined) headers.set("content-type", "application/json");
+    return handleApi(new Request(at + path, {
+      headers, ...(body !== undefined && { method: "POST", body: JSON.stringify(body) }),
+    }), bindings, { ...services, playlistFetch });
+  };
+
+  it("enables only public playlist imports for verified accounts on the opted-in canonical preview", async () => {
+    const provider = vi.fn<typeof fetch>(async (target) => {
+      if (new URL(String(target)).pathname.endsWith("/playlists")) {
+        return Response.json({ items: [{ snippet: { title: "Public album" } }] });
+      }
+      return Response.json({ items: [{ id: "entry-1", snippet: { playlistId, title: "Unavailable video" } }] });
+    });
+    expect((await call(provider, importPath, { url }, { subject: null })).status).toBe(401);
+    expect((await call(provider, importPath, { url }, { requestOrigin: alternate })).status).toBe(403);
+    for (const options of [
+      { bindings: { ...preview, ENABLE_PUBLIC_YOUTUBE_IMPORT: undefined } },
+      { bindings: { ...preview, YOUTUBE_DATA_API_KEY: "malformed key" } },
+      { at: alternate },
+      { at: alternate, bindings: { ...preview, APP_URL: alternate } },
+    ]) {
+      expect(await (await call(provider, capabilities, undefined, options)).json()).toEqual(noProviders);
+      expect((await call(provider, importPath, { url }, options)).status).toBe(403);
+    }
+    expect(await (await call(provider, capabilities)).json()).toEqual({ ...noProviders, youtubePublic: true });
+    for (const name of ["youtube", "spotify", "apple"]) {
+      expect((await call(provider, `/api/playlists/${name}/authorize`, {})).status).toBe(403);
+    }
+    for (const payload of [
+      { url, youtubeGrant: { code: "private-code" } },
+      { url, continuation: { provider: "youtube", cursor: "a".repeat(43) } },
+      { url: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M" },
+      { url: "https://music.apple.com/us/playlist/example/pl.u-123456789" },
+    ]) {
+      expect((await call(provider, importPath, payload)).status).toBe(403);
+    }
+    expect(await (await call(provider, "/api/lyrics/capabilities?source=youtube")).json()).toEqual({ lrclib: false, unison: false });
+    expect((await call(provider, "/api/lyrics/lookup?source=youtube", {})).status).toBe(403);
+    expect(provider).not.toHaveBeenCalled();
+    for (const payload of [
+      { url }, { url: url.replace("music.youtube.com", "www.youtube.com") },
+      { url, continuation: { provider: "youtube", pageToken: "public-page" } },
+    ]) {
+      const response = await call(provider, importPath, payload);
+      expect(response.status).toBe(200);
+      expect(playlistImportResult.parse(await response.json())).toMatchObject({
+        completion: "complete", playlist: { title: "Public album", origin: { provider: "youtube", id: playlistId } },
+      });
+    }
+    expect(provider.mock.calls).toHaveLength(6);
+    for (const [, init] of provider.mock.calls) {
+      expect(new Headers(init?.headers).get("x-goog-api-key")).toBe(preview.YOUTUBE_DATA_API_KEY);
+    }
+  });
+
+  it("admits only official YouTube album IDs to the existing protected preview artwork resolver", async () => {
+    const provider = vi.fn<typeof fetch>(async () => new Response(null, { status: 404 }));
+    expect((await call(provider, artworkPath, playlistId, { subject: null })).status).toBe(401);
+    expect((await call(provider, artworkPath, playlistId, { requestOrigin: alternate })).status).toBe(403);
+    expect((await call(provider, artworkPath, playlistId, { at: alternate })).status).toBe(403);
+    expect((await call(provider, artworkPath, playlistId, {
+      bindings: { ...preview, ENABLE_PUBLIC_YOUTUBE_IMPORT: undefined },
+    })).status).toBe(403);
+    for (const input of ["PL0123456789_abcdef", "https://example.bandcamp.com/album/open", url]) {
+      expect((await call(provider, artworkPath, input)).status).toBe(403);
+    }
+    expect(provider).not.toHaveBeenCalled();
+    const response = await call(provider, artworkPath, playlistId);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ artwork: null });
+    expect(provider).toHaveBeenCalledExactlyOnceWith("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false",
+      expect.objectContaining({ credentials: "omit", body: expect.stringContaining(`"browseId":"VL${playlistId}"`) }));
   });
 });
 

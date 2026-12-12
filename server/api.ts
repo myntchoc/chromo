@@ -112,13 +112,16 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
     if (mail?.success && owner !== mail.data.EMAIL_TEST_USER_ID) return error(403, "forbidden");
 
     if (path === "/api/playlists/open-artwork") {
-      if (owner !== parsePlaylistImportEnv(env)?.owner) return error(403, "forbidden");
+      const config = parsePlaylistImportEnv(env);
+      const allowed = config?.owner === owner;
+      if (!allowed && !(artworkPreview && config?.publicYouTubePreview)) return error(403, "forbidden");
       const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
       if (contentType !== "application/json") return error(415, "unsupported_media_type");
       const input = await readBoundedJson(request, 512);
+      const previewPlaylist = previewYoutubePlaylist.safeParse(input);
+      if (!allowed && !previewPlaylist.success) return error(403, "forbidden");
       const database = parseDatabaseEnv(env);
       const lookupSignal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
-      const previewPlaylist = previewYoutubePlaylist.safeParse(input);
       if (previewPlaylist.success) {
         if (!artworkPreview) return error(404, "not_found");
         if (!database.success) return error(503, "provider_not_configured");
@@ -155,19 +158,20 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
       const config = parsePlaylistImportEnv(env);
       const canonical = url.origin === auth.data.APP_URL;
       const redirect = canonical ? spotifyRedirect(url.origin) : null;
+      const allowed = config?.owner === owner;
+      const publicYouTube = artworkPreview && config?.publicYouTubePreview;
       const musicKitToken = () => canonical && config?.allowAppleLibrary && config.appleToken && appleMusicWebToken(env, url.origin);
       if (path === "/api/playlists/capabilities") {
-        const allowed = config?.owner === owner;
         return json({
-          spotify: Boolean(allowed && config.spotifyClientId && redirect),
-          youtubePublic: Boolean(allowed && config.youtubeKey),
-          youtubePrivate: Boolean(allowed && canonical && config.youtubeOAuth),
-          appleCatalog: Boolean(allowed && config.appleToken),
+          spotify: Boolean(allowed && config?.spotifyClientId && redirect),
+          youtubePublic: Boolean((allowed || publicYouTube) && config?.youtubeKey),
+          youtubePrivate: Boolean(allowed && canonical && config?.youtubeOAuth),
+          appleCatalog: Boolean(allowed && config?.appleToken),
           appleLibrary: Boolean(allowed && musicKitToken()),
         } satisfies PlaylistCapabilities);
       }
       if (!config) return error(503, "provider_not_configured");
-      if (owner !== config.owner) return error(403, "forbidden");
+      if (!allowed && !(publicYouTube && path === "/api/playlists/import")) return error(403, "forbidden");
       const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
       if (contentType !== "application/json") return error(415, "unsupported_media_type");
       const body = await readBoundedJson(request, 4096);
@@ -198,6 +202,7 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
       const { spotifyGrant: grant, youtubeGrant, continuation } = payload.data;
       const youtubeCursor = continuation?.provider === "youtube" && "cursor" in continuation ? continuation.cursor : undefined;
+      if (!allowed && (link.provider !== "youtube" || youtubeGrant || youtubeCursor)) return error(403, "forbidden");
       const appleLibrary = link.provider === "apple" && link.collection === "library";
       const musicUserToken = request.headers.get("music-user-token");
       let result: Awaited<ReturnType<typeof importYoutubePlaylist>> | null = null;

@@ -702,7 +702,7 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
   expect(await theme()).toEqual(officialGemini);
 });
 
-test("tries the official preview album artwork when a publisher link returns no cover", async ({ page, request }) => {
+test("tries the official preview album artwork when a publisher link returns no cover", async ({ page }) => {
   const fixture = "/tests/browser/fixtures/playlist-import.html";
   const cover = await readFile(new URL("./fixtures/typography-wordmark.png", import.meta.url));
   const sha1 = createHash("sha1").update(cover).digest("hex");
@@ -719,10 +719,11 @@ test("tries the official preview album artwork when a publisher link returns no 
   const lookups: unknown[] = [];
 
   await page.route(`${artworkPreviewOrigin}/**`, async (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 404 });
-    const response = await request.get(`http://127.0.0.1:4188${url.pathname}${url.search}`);
-    await route.fulfill({ response });
+    const { pathname } = new URL(route.request().url());
+    if (pathname !== fixture && !/^\/assets\/[a-z0-9_-]+\.[a-z0-9]+$/i.test(pathname)) {
+      return route.fulfill({ status: 404 });
+    }
+    await route.fulfill({ path: `output/playwright-build${pathname}` });
   });
   await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ body: "" }));
   await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ body: "" }));

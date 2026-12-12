@@ -225,27 +225,31 @@ test("timed lyrics glide upward across a late frame and settle immediately on se
   await expect(strip.locator("p").filter({ hasText: "Blue drifts across the lawn" })).toHaveCount(1);
   await page.getByRole("button", { name: "Play", exact: true }).click();
 
-  const samples = await strip.evaluate((element) => new Promise<number[]>((resolve) => {
-    const audio = document.querySelector("audio");
+  const { samples, delayedFrame } = await strip.evaluate((element) => new Promise<{
+    samples: number[];
+    delayedFrame: boolean;
+  }>((resolve) => {
     const values: number[] = [];
     const deadline = performance.now() + 6_000;
     let cueStarted: number | undefined;
     let delayedFrame = false;
     function frame(now: number) {
-      if (!delayedFrame && audio && audio.currentTime >= 4.8 && audio.currentTime < 5) {
+      const text = element.querySelector(".lyric-active")?.textContent;
+      if (!delayedFrame && text?.includes("Leave the porch light on")) {
         delayedFrame = true;
-        const frameMayResume = performance.now() + 260;
+        const frameMayResume = performance.now() + 1_000;
         while (performance.now() < frameMayResume) { /* Keep the media clock running between renders. */ }
       }
-      if (element.querySelector(".lyric-active")?.textContent?.includes("Blue drifts")) {
+      if (text?.includes("Blue drifts")) {
         cueStarted ??= now;
         values.push(element.getBoundingClientRect().top);
       }
       if (now < deadline && (cueStarted === undefined || now - cueStarted < 900)) requestAnimationFrame(frame);
-      else resolve(values);
+      else resolve({ samples: values, delayedFrame });
     }
     requestAnimationFrame(frame);
   }));
+  expect(delayedFrame).toBe(true);
   expect(samples.length).toBeGreaterThan(12);
   expect((samples[0] ?? 0) - (samples.at(-1) ?? 0)).toBeGreaterThan(12);
   let furthestUp = samples[0] ?? 0;

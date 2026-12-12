@@ -1150,6 +1150,72 @@ it("reactivates stale role work when reviewed knowledge is withdrawn", async () 
   }
 });
 
+it("classifies a verified remote front cover once and never stores the image", async () => {
+  const root = await mkdtemp(join(tmpdir(), "chromo-remote-worker-"));
+  const worker = join(root, "fake-python");
+  const priorPython = process.env.TYPOGRAPHY_PYTHON;
+  const bytes = Buffer.concat([await readFile("tests/browser/fixtures/typography-wordmark.png"), Buffer.from("remote-worker")]);
+  const sha1 = createHash("sha1").update(bytes).digest("hex");
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const remote = {
+    reference: { provider: "musicbrainz-release", id: "d4743d77-47b2-4c85-b294-f44977d6aa6d" },
+    title: "Remote Edition", artist: "Fixture Artist", license: "CC0-1.0",
+    url: "https://archive.org/download/fixture-album/cover.png", source: "https://archive.org/details/fixture-album", sha1,
+  } as const;
+  const image = vi.fn<typeof fetch>(async () =>
+    new Response(new Uint8Array(bytes), { headers: { "content-type": "image/png" } }));
+  let editionKey: string | undefined;
+  try {
+    await writeFile(worker, `#!/usr/bin/env node
+const { createHash } = require("node:crypto");
+const { readFileSync } = require("node:fs");
+const { dirname, join } = require("node:path");
+const grant = JSON.parse(readFileSync(process.argv[3], "utf8"));
+const digest = createHash("sha256").update(readFileSync(join(dirname(process.argv[3]), grant.file))).digest("hex");
+if (digest !== grant.sha256) process.exit(3);
+process.stdout.write(JSON.stringify({ model: "${typographyModelVersion}", catalogVersion: "${catalog}",
+  artworkHash: digest, regions: [] }));
+`, { mode: 0o755 });
+    const receipt = await repo.registerOpenArtwork(remote, AbortSignal.timeout(3_000), image);
+    expect(receipt?.sha256).toBe(sha256);
+    if (!receipt) throw new Error("Missing artwork receipt");
+    editionKey = `open-album-${receipt.reference.id}`;
+    const alias = await repo.profile(remote.reference);
+    expect(alias).toBeNull();
+    const pending = await repo.profile(receipt.reference);
+    expect(pending).toMatchObject({ edition: { artworkHash: sha256 }, recognitionPending: true });
+    expect(await repo.registerOpenArtwork(remote, AbortSignal.timeout(3_000), image)).toEqual(receipt);
+    expect(image).toHaveBeenCalledTimes(1);
+    const sameEdition = eq(typographyJobs.editionKey, editionKey);
+    const queued = db.select().from(typographyJobs).where(sameEdition);
+    expect(await queued).toHaveLength(1);
+    const retryNow = () => db.update(typographyJobs).set({ availableAt: new Date(0) }).where(sameEdition);
+    const offline = vi.fn<typeof fetch>(async () => new Response(null, { status: 503 }));
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await retryNow();
+      await consumeTypography(db, root, catalog, join(root, "missing-artwork-mount"), 1, offline);
+    }
+    expect(await queued).toMatchObject([{ status: "retryable", attempts: 0 }]);
+    expect(offline).toHaveBeenCalledTimes(3);
+    await consumeTypography(db, root, catalog, join(root, "missing-artwork-mount"), 1, offline);
+    expect(offline).toHaveBeenCalledTimes(3);
+    await retryNow();
+    process.env.TYPOGRAPHY_PYTHON = worker;
+    await consumeTypography(db, root, catalog, join(root, "missing-artwork-mount"), 1, image);
+    expect(await queued).toMatchObject([{ status: "completed", attempts: 1 }]);
+    expect(image).toHaveBeenCalledTimes(2);
+    expect(await repo.profile(receipt.reference)).toMatchObject({
+      modelVersion: typographyModelVersion, recognition: { artworkHash: sha256, regions: [] },
+    });
+    expect(await db.select().from(typographyAssets).where(eq(typographyAssets.hash, sha256))).toEqual([]);
+  } finally {
+    if (priorPython === undefined) delete process.env.TYPOGRAPHY_PYTHON;
+    else process.env.TYPOGRAPHY_PYTHON = priorPython;
+    if (editionKey) await db.delete(typographyEditions).where(eq(typographyEditions.key, editionKey));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it("passes queued roles and discards OCR when its inputs, reviewed rendering, or grant change", async () => {
   const key = "role-scope.worker-artist";
   const root = await mkdtemp(join(tmpdir(), "chromo-role-worker-"));

@@ -51,7 +51,7 @@ type ReleaseLookup =
   | { status: "none" }
   | MusicBrainzLookupEvidence;
 
-const accessPolicy = z.object({
+export const musicBrainzAccess = z.object({
   mode: z.enum(["noncommercial", "commercial-approved"]),
   contact: z.url({ protocol: /^https$/ }).max(200),
 });
@@ -67,7 +67,7 @@ export async function lookupMusicBrainzRelease(
     fetcher?: typeof fetch;
   },
 ): Promise<ReleaseLookup> {
-  const access = accessPolicy.safeParse(options.access);
+  const access = musicBrainzAccess.safeParse(options.access);
   if (!access.success) return { status: "blocked", reason: "access-policy" };
   const barcodes = [...new Set([
     ...edition.references.flatMap((ref) => ref.provider === "barcode" ? [ref.id] : []),

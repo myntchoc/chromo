@@ -1,7 +1,11 @@
 import { version } from "../package.json";
 import { preferencesPatch, type UserId } from "../shared/contracts";
 import { type LyricCapabilities, lyricLookupRequest, unisonLookupRequest } from "../shared/lyric-lookup";
-import { parsePlaylistLink, type PlaylistCapabilities, playlistImportRequest, playlistLimitHeader, playlistStatusHeader, spotifyAuthorizationRequest } from "../shared/playlists";
+import { parsePlaylistLink, type PlaylistCapabilities, playlistImportRequest, playlistLimitHeader, playlistPublisherAlbumHeader, playlistStatusHeader, spotifyAuthorizationRequest } from "../shared/playlists";
+import { publisherAlbumUrl } from "../shared/open-album-artwork";
+import { neonTypographyProviderRateGate } from "./db/typography-provider-state";
+import { resolveOpenAlbumArtwork } from "./open-album-artwork";
+import { musicBrainzAccess } from "./typography-musicbrainz";
 import { saveSongOverrides } from "../shared/song-overrides";
 import { importApplePlaylist } from "./apple-playlists";
 import { neonTypographyRepository } from "./db/typography";
@@ -24,6 +28,7 @@ export interface ApiServices {
   mailer(env: MailEnv): TestMailer;
   typography?: typeof neonTypographyRepository;
   playlistFetch?: typeof fetch;
+  openArtworkRateGate?: typeof neonTypographyProviderRateGate;
   lookupLyrics?: typeof lookupLrclib;
   lookupUnison?: typeof lookupUnison;
 }
@@ -45,6 +50,7 @@ const methods = new Map([
   ["/api/email/test", ["POST"]],
   ["/api/playlists/capabilities", ["GET"]],
   ["/api/playlists/import", ["POST"]],
+  ["/api/playlists/open-artwork", ["POST"]],
   ["/api/lyrics/capabilities", ["GET"]],
   ["/api/lyrics/lookup", ["POST"]],
   ["/api/lyrics/unison", ["POST"]],
@@ -97,6 +103,31 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
     if (!owner) return error(401, "authentication_required");
     if (mail && !mail.success) return error(503, "email_unavailable");
     if (mail?.success && owner !== mail.data.EMAIL_TEST_USER_ID) return error(403, "forbidden");
+
+    if (path === "/api/playlists/open-artwork") {
+      if (owner !== parsePlaylistImportEnv(env)?.owner) return error(403, "forbidden");
+      const access = musicBrainzAccess.safeParse({
+        mode: env.TYPOGRAPHY_MUSICBRAINZ_ACCESS, contact: env.TYPOGRAPHY_MUSICBRAINZ_CONTACT,
+      });
+      const database = parseDatabaseEnv(env);
+      if (!access.success || !database.success) return error(503, "provider_not_configured");
+      const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+      if (contentType !== "application/json") return error(415, "unsupported_media_type");
+      const link = publisherAlbumUrl.safeParse(await readBoundedJson(request, 512));
+      if (!link.success) return error(400, "invalid_album_link");
+      const lookupSignal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
+      const artwork = await resolveOpenAlbumArtwork(link.data, {
+        contact: access.data.contact,
+        rateLimitGate: (api.openArtworkRateGate ?? neonTypographyProviderRateGate)(database.data.DATABASE_URL),
+        signal: lookupSignal,
+        fetcher: api.playlistFetch,
+      });
+      if (!artwork && lookupSignal.aborted) return error(503, "artwork_lookup_timeout");
+      const typography = artwork && await (api.typography ?? neonTypographyRepository)(database.data.DATABASE_URL)
+        .registerOpenArtwork(artwork, AbortSignal.any([request.signal, AbortSignal.timeout(4_000)]), api.playlistFetch)
+        .catch(() => undefined);
+      return json({ artwork: artwork ?? null, typography });
+    }
 
     if (path === "/api/playlists/capabilities" || path === "/api/playlists/import" || path === "/api/playlists/spotify/authorize" ||
       path === "/api/playlists/apple/authorize" || path === "/api/playlists/youtube/authorize") {
@@ -208,10 +239,14 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
         // Older clients validate playlist entries with a strict schema.
         const extended = request.headers.get(playlistStatusHeader) === "extended";
         const omitArtwork = link.provider === "apple" && url.searchParams.get("include") !== "apple-artwork";
-        const entries = extended && !omitArtwork ? playlist.entries : playlist.entries.map((entry) => ({
+        const omitAlbum = link.provider === "youtube" && request.headers.get(playlistPublisherAlbumHeader) !== "1";
+        const entries = extended && !omitArtwork && !omitAlbum ? playlist.entries : playlist.entries.map((entry) => ({
           ...entry,
           availability: !extended && entry.availability === "unsupported" ? "unavailable" : entry.availability,
           ...(omitArtwork && { appleArtwork: undefined }),
+          ...(omitAlbum && entry.youtubeVideo?.publisherAlbumUrl && {
+            youtubeVideo: { ...entry.youtubeVideo, publisherAlbumUrl: undefined },
+          }),
         }));
         if (result.reachedImportLimit) headers.set(playlistLimitHeader, "reached");
         return json({ playlist: { ...playlist, entries }, completion, continuation: next, issue });

@@ -148,6 +148,33 @@ describe("YouTube playlist metadata adapter", () => {
     expect(transport.mock.calls[0]?.[1]).toMatchObject({ headers: { "x-goog-api-key": "test_key" }, redirect: "error" });
   });
 
+  it("preserves a single publisher recording link without treating unrelated links as an edition", async () => {
+    const expected = "https://example.bandcamp.com/album/studio-recording";
+    const other = "https://example.bandcamp.com/album/live-recording";
+    const alias = "https://music.example.org/album/studio-recording";
+    const rows = [
+      `Download this recording (MP3, WAV):\n${expected}\nDownload the score: https://example.org/score`,
+      `You might also like ${expected}`,
+      `Download this recording: ${expected}\nBuy this album: ${other}`,
+      `Download this recording: ${expected}`,
+      `Download the entire Studio Recording: ${alias.replace("https:", "http:")}`,
+      `Download the audio files (mp3, wav): ${expected}`,
+    ];
+    const ids = rows.map((_, index) => `A1b2C3d4E5${index}`);
+    const items = ids.map((videoId, index) => ({
+      ...video, id: `entry-${index}`, snippet: { ...video.snippet, resourceId: { videoId } },
+    }));
+    const transport = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(playlistTitle))
+      .mockResolvedValueOnce(Response.json({ items }))
+      .mockResolvedValueOnce(Response.json({ items: rows.map((description, index) => ({
+        id: ids[index], snippet: { description }, status: { embeddable: true, privacyStatus: index === 3 ? "unlisted" : "public" },
+      })) }));
+    const result = await importYoutubePlaylist(id, "test_key", transport);
+    expect(result.kind === "imported" && result.playlist.entries.map((row) => row.youtubeVideo?.publisherAlbumUrl))
+      .toEqual([expected, undefined, undefined, undefined, alias, expected]);
+  });
+
   it("distinguishes quota exhaustion from a forbidden playlist", async () => {
     const error = (reason: string) => Response.json({ error: { errors: [{ reason }] } }, { status: 403 });
     await expect(importYoutubePlaylist(id, "test_key", vi.fn<typeof fetch>().mockResolvedValue(error("quotaExceeded"))))

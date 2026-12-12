@@ -4,6 +4,8 @@ import { albumTitle, coverComposition, coverSignature, coverTreatment, sameCover
 import { artworkProfile, type ThemeRecipe } from "./palette";
 import type { LocalTrack } from "./playback";
 import { artworkDirection, hashBytes, typographyAsset } from "./typography";
+import { maxOpenAlbumArtworkBytes, openAlbumArtworkPayload } from "../../shared/open-album-artwork";
+import { readSessionToken } from "../session-token";
 import { maxPublishedCoverBytes } from "../../shared/typography";
 
 const previewSize = 256;
@@ -55,27 +57,161 @@ async function sampleArtwork(file: Blob, size = previewSize, known = () => true)
   }
 }
 
-export function usePublishedArtwork(hash: string | undefined) {
-  const [loaded, setLoaded] = useState<{
-    hash: string; preview: string; aspectRatio: number;
-    profile: Artwork["profile"];
-  }>();
+async function loadPublishedArtwork(hash: string, signal: AbortSignal) {
+  const response = await fetch(typographyAsset(hash), { signal, redirect: "error", cache: "no-cache" });
+  if (!response.ok || response.headers.get("content-type") !== "image/png") return;
+  const data = await response.arrayBuffer();
+  if (data.byteLength > maxPublishedCoverBytes || await hashBytes(data) !== hash || signal.aborted) return;
+  const sample = await sampleArtwork(new Blob([data], { type: "image/png" }), previewSize, () => !signal.aborted);
+  if (!sample || signal.aborted) return;
+  return { hash, preview: sample.canvas.toDataURL("image/png"), aspectRatio: sample.aspectRatio, profile: sample.profile };
+}
+
+async function fetchOpenAlbumCover(link: string, getToken: () => Promise<string | null>, signal: AbortSignal) {
+  const token = await readSessionToken(getToken, signal);
+  if (!token) return;
+  const response = await fetch("/api/playlists/open-artwork", {
+    method: "POST", signal, redirect: "error",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify(link),
+  });
+  if (!response.ok) return;
+  const payload = openAlbumArtworkPayload.safeParse(await response.json()).data;
+  const album = payload?.artwork;
+  if (!album) return;
+  const cover = await fetch(album.url, { credentials: "omit", referrerPolicy: "no-referrer", signal });
+  const mime = cover.headers.get("content-type")?.split(";")[0];
+  if (!cover.ok || !cover.body || !mime || !["image/jpeg", "image/png", "image/webp"].includes(mime)) {
+    await cover.body?.cancel();
+    return;
+  }
+  const reader = cover.body.getReader();
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxOpenAlbumArtworkBytes) {
+      await reader.cancel();
+      return;
+    }
+    chunks.push(new Uint8Array(value));
+  }
+  const file = new Blob(chunks, { type: mime });
+  const bytes = await file.arrayBuffer();
+  const hash = await crypto.subtle.digest("SHA-1", bytes);
+  if (Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("") !== album.sha1 || signal.aborted) return;
+  const typography = payload?.typography;
+  const typographyReference = typography && await hashBytes(bytes) === typography.sha256
+    ? typography.reference : undefined;
+  return { album, file, typographyReference };
+}
+
+type OpenAlbumPresentation = {
+  link: string;
+  album: NonNullable<Awaited<ReturnType<typeof fetchOpenAlbumCover>>>["album"];
+  palette?: NonNullable<ReturnType<typeof artworkProfile>>;
+  aspectRatio?: number;
+  direction?: ReturnType<typeof artworkDirection>;
+  typographyReference?: NonNullable<Awaited<ReturnType<typeof fetchOpenAlbumCover>>>["typographyReference"];
+};
+
+export function useOpenAlbumArtwork(link: string | undefined, getToken?: () => Promise<string | null>) {
+  const [loaded, setLoaded] = useState<OpenAlbumPresentation>();
   useEffect(() => {
-    if (!hash) return;
+    if (!link || !getToken) return;
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(7_000)]);
-    void (async () => {
-      const response = await fetch(typographyAsset(hash), { signal, redirect: "error", cache: "no-cache" });
-      if (!response.ok || response.headers.get("content-type") !== "image/png") return;
-      const data = await response.arrayBuffer();
-      if (data.byteLength > maxPublishedCoverBytes || await hashBytes(data) !== hash) return;
-      const sample = await sampleArtwork(new Blob([data], { type: "image/png" }));
-      if (!sample || signal.aborted) return;
-      setLoaded({ hash, preview: sample.canvas.toDataURL("image/png"), aspectRatio: sample.aspectRatio,
-        profile: sample.profile });
-    })().catch(() => {});
+    const { signal } = controller;
+    const lookup = AbortSignal.any([signal, AbortSignal.timeout(24_000)]);
+    void fetchOpenAlbumCover(link, getToken, lookup).then((cover) => {
+      if (!cover || signal.aborted) return;
+      setLoaded({ link, album: cover.album, typographyReference: cover.typographyReference });
+      void sampleArtwork(cover.file, previewSize, () => !signal.aborted).then((sample) => {
+        if (!sample || signal.aborted) return;
+        setLoaded((previous) => previous?.link === link ? {
+          ...previous, palette: sample.profile, aspectRatio: sample.aspectRatio,
+          direction: artworkDirection(sample.composition),
+        } : previous);
+      }).catch(() => undefined);
+    }).catch(() => undefined);
     return () => controller.abort();
-  }, [hash]);
+  }, [link, getToken]);
+  return link && loaded?.link === link ? loaded : undefined;
+}
+
+async function scanCoverLettering(cover: Blob, signal: AbortSignal): Promise<Scan> {
+  try {
+    const { readCoverLettering } = await import("./cover-ocr");
+    signal.throwIfAborted();
+    const bitmap = await createImageBitmap(cover);
+    const canvas = document.createElement("canvas");
+    try {
+      signal.throwIfAborted();
+      const scale = Math.min(1, 768 / Math.max(bitmap.width, bitmap.height));
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const painter = canvas.getContext("2d", { willReadFrequently: true });
+      if (!painter) return { kind: "unavailable" };
+      painter.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const result = await readCoverLettering(painter, signal);
+      return result ? { kind: "found", result } : { kind: "empty" };
+    } finally {
+      bitmap.close();
+    }
+  } catch {
+    return { kind: "unavailable" };
+  }
+}
+
+type PublishedArtwork = Awaited<ReturnType<typeof loadPublishedArtwork>>;
+
+export function createPublishedArtworkCache() {
+  const active = new Map<string, {
+    users: number;
+    controller: AbortController;
+    result: Promise<PublishedArtwork>;
+  }>();
+
+  return (hash: string) => {
+    let load = active.get(hash);
+    if (!load) {
+      const controller = new AbortController();
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(7_000)]);
+      load = { users: 0, controller, result: loadPublishedArtwork(hash, signal).catch(() => undefined) };
+      active.set(hash, load);
+    }
+    const entry = load;
+    entry.users += 1;
+    return {
+      result: entry.result,
+      release() {
+        entry.users -= 1;
+        if (entry.users === 0) {
+          entry.controller.abort();
+          active.delete(hash);
+        }
+      },
+    };
+  };
+}
+
+export function usePublishedArtwork(retain: ReturnType<typeof createPublishedArtworkCache>, hash: string | undefined) {
+  const [loaded, setLoaded] = useState<PublishedArtwork>();
+  useEffect(() => {
+    if (!hash) {
+      setLoaded(undefined);
+      return;
+    }
+    const load = retain(hash);
+    let current = true;
+    setLoaded(undefined);
+    void load.result.then((artwork) => { if (current) setLoaded(artwork); });
+    return () => {
+      current = false;
+      load.release();
+    };
+  }, [retain, hash]);
   return hash && loaded?.hash === hash ? loaded : undefined;
 }
 
@@ -179,12 +315,8 @@ export function useLocalArtwork(cache: ArtworkCache, track: LocalTrack | undefin
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
     setScan({ kind: "reading" });
     try {
-      const [{ readCoverLettering }, sampled] = await Promise.all([import("./cover-ocr"), sampleArtwork(cover, 768)]);
-      if (!sampled) throw new Error("Cover artwork could not be read");
-      const result = await readCoverLettering(sampled.painter, signal);
-      if (!controller.signal.aborted) setScan(result ? { kind: "found", result } : { kind: "empty" });
-    } catch {
-      if (!controller.signal.aborted) setScan({ kind: "unavailable" });
+      const result = await scanCoverLettering(cover, signal);
+      if (!controller.signal.aborted) setScan(result);
     } finally {
       if (request.current === controller) request.current = null;
     }

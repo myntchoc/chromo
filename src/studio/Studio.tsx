@@ -5,7 +5,7 @@ import { albumFonts, albumFontSample, preloadReadingFaces, recipeFonts } from ".
 import { Mascot, PlayerNavIcon, preloadDemoCover } from "../visualizer/Artwork";
 import { albumLabels, demoTracks } from "../visualizer/demo";
 import { createEmbeddedMediaReader } from "../visualizer/embedded-media";
-import { createArtworkCache, preloadLocalArtwork, usePublishedArtwork } from "../visualizer/local-artwork";
+import { createArtworkCache, createPublishedArtworkCache, preloadLocalArtwork, useOpenAlbumArtwork, usePublishedArtwork } from "../visualizer/local-artwork";
 import { needsReadingFont } from "../visualizer/lyric-layout";
 import { resolvePlaybackSources } from "../visualizer/playback-sources";
 import type { LocalTrack, PlaybackTrack } from "../visualizer/playback";
@@ -42,9 +42,9 @@ function localRecordingChoice({ id, title, artist, album, file }: LocalTrack, lo
   return { id, title, detail: [location, artist, album, file.name].filter(Boolean).join(" · ") };
 }
 
-function useYouTubePresentation(reference: ReleaseReference | undefined) {
+function useYouTubePresentation(retainArtwork: ReturnType<typeof createPublishedArtworkCache>, reference: ReleaseReference | undefined) {
   const profile = useTypographyProfile(reference);
-  const artwork = usePublishedArtwork(profile?.cover?.hash);
+  const artwork = usePublishedArtwork(retainArtwork, profile?.cover?.hash);
   return { profile, artwork };
 }
 
@@ -54,10 +54,12 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const [route, setRoute] = useState(currentPath);
   const [library, setLibrary] = useState<ActiveLibrary | null>(null);
   const [youtubeLyricsLibrary, setYoutubeLyricsLibrary] = useState<string>();
+  const [shuffledRows, setShuffledRows] = useState<number[]>();
   const [youtubePositions] = useState(() => new Map<string, number>());
   const [localPositions] = useState(() => new Map<string, number>());
   const restorePlaylist = useCallback((imported: ImportedLibrary) => {
     youtubePositions.clear();
+    setShuffledRows(undefined);
     setLibrary({ ...imported, key: crypto.randomUUID(), files: {} });
   }, [youtubePositions]);
   const [localRecordings, setLocalRecordings] = useState<LocalTrack[]>([]);
@@ -69,6 +71,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const page = useRef<HTMLDivElement>(null);
   const routeFocus = useRef<"page" | "track" | null>(null);
   const [artworks] = useState(createArtworkCache);
+  const [retainPublishedArtwork] = useState(createPublishedArtworkCache);
   const [pathname = "/", query] = route.split("?", 2);
   const parameters = new URLSearchParams(query);
   const trackId = parameters.get("track");
@@ -78,16 +81,38 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const youtubePath = (index: number) => `/player?youtube=${index}&list=${library?.key}`;
   const youtubePlayback = pathname === "/player" && youtubeRoute && library && parameters.get("list") === library.key
     ? youtubePlaybackFor(library, youtubeRow) : undefined;
-  const nextYoutube = youtubePlayback ? youtubePlaybackFor(library, youtubeRow + 1) : undefined;
-  const albumPresentation = useYouTubePresentation(youtubePlayback?.albumReference);
+  const playableRows = useMemo(() => library?.playlist.entries.flatMap((_, row) =>
+    youtubePlaybackFor(library, row) ? [row] : []) ?? [], [library]);
+  const queue = shuffledRows?.includes(youtubeRow) ? shuffledRows : playableRows;
+  const queuePosition = youtubePlayback ? queue.indexOf(youtubeRow) : -1;
+  const nextRow = queuePosition >= 0 ? queue[queuePosition + 1] : undefined;
+  const previousRow = queuePosition >= 0 ? queue[queuePosition - 1] : undefined;
+  const nextYoutube = nextRow === undefined ? undefined : youtubePlaybackFor(library, nextRow);
+  function toggleShuffle() {
+    if (queue === shuffledRows) {
+      setShuffledRows(undefined);
+      return;
+    }
+    const remaining = playableRows.filter((row) => row !== youtubeRow);
+    for (let index = remaining.length - 1; index > 0; index -= 1) {
+      const pick = Math.floor(Math.random() * (index + 1));
+      const row = remaining[index];
+      const other = remaining[pick];
+      if (row !== undefined && other !== undefined) [remaining[index], remaining[pick]] = [other, row];
+    }
+    setShuffledRows([youtubeRow, ...remaining]);
+  }
+  const albumPresentation = useYouTubePresentation(retainPublishedArtwork, youtubePlayback?.albumReference);
   const needsVideoProfile = !youtubePlayback?.albumReference || albumPresentation.profile === null;
   const currentVideoReference = needsVideoProfile ? youtubePlayback?.typographyReference : undefined;
   const nextVideoReference = needsVideoProfile ? nextYoutube?.typographyReference : undefined;
   // Keep the next recording's lookup in the same hook when the queue advances.
-  const evenRow = youtubeRow % 2 === 0;
-  const evenPresentation = useYouTubePresentation(evenRow ? currentVideoReference : nextVideoReference);
-  const oddPresentation = useYouTubePresentation(evenRow ? nextVideoReference : currentVideoReference);
-  const videoPresentation = evenRow ? evenPresentation : oddPresentation;
+  const evenRow = queuePosition % 2 === 0;
+  const evenPresentation = useYouTubePresentation(retainPublishedArtwork, evenRow ? currentVideoReference : nextVideoReference);
+  const oddPresentation = useYouTubePresentation(retainPublishedArtwork, evenRow ? nextVideoReference : currentVideoReference);
+  const presentation = albumPresentation.profile ? albumPresentation : evenRow ? evenPresentation : oddPresentation;
+  const openArt = useOpenAlbumArtwork(youtubePlayback?.publisherAlbumUrl, getToken);
+  const openProfile = useTypographyProfile(presentation.artwork ? undefined : openArt?.typographyReference);
   const demo = youtubeRoute ? undefined : trackId ? demoTracks.find((sample) => sample.id === trackId) : demoTracks[0];
   const paired = useMemo(() => Object.values(library?.files ?? {}), [library?.files]);
   const pairedTrack = paired.find((file) => file.id === trackId);
@@ -264,17 +289,17 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
     <div ref={page} id="studio-content" tabIndex={-1}>
       {pathname === "/player" ? youtubePlayback ? <YouTubePlayer
         key={`${library?.key}:${youtubeRow}`} playback={youtubePlayback}
-        profile={albumPresentation.profile ?? videoPresentation.profile}
-        artwork={albumPresentation.artwork ?? videoPresentation.artwork} getToken={getToken}
+        profile={openProfile ?? presentation.profile} artwork={presentation.artwork} openArt={openArt} getToken={getToken}
         preferences={preferences} sourceSettingsReady={settings.ready}
         positionKey={`${library?.key}:${youtubeRow}:${youtubePlayback.id}`} positions={youtubePositions}
         lyricsEnabled={youtubeLyricsLibrary === library?.key}
         enableQueueLyrics={() => setYoutubeLyricsLibrary(library?.key)}
-        previous={youtubePlaybackFor(library, youtubeRow - 1) ? () => navigate(youtubePath(youtubeRow - 1)) : undefined}
-        next={nextYoutube ? () => navigate(youtubePath(youtubeRow + 1)) : undefined}
-        onEnded={nextYoutube ? () => {
-          youtubePositions.delete(`${library?.key}:${youtubeRow + 1}:${nextYoutube.id}`);
-          commitRoute(youtubePath(youtubeRow + 1), true, "track");
+        previous={previousRow === undefined ? undefined : () => navigate(youtubePath(previousRow))}
+        next={nextRow === undefined ? undefined : () => navigate(youtubePath(nextRow))}
+        shuffle={playableRows.length > 1 ? { enabled: queue === shuffledRows, toggle: toggleShuffle } : undefined}
+        onEnded={nextRow !== undefined && nextYoutube ? () => {
+          youtubePositions.delete(`${library?.key}:${nextRow}:${nextYoutube.id}`);
+          commitRoute(youtubePath(nextRow), true, "track");
         } : undefined}
       /> : track ? <Player track={track} options={songs.options[track.id] ?? initialOptions}
         changeOptions={(update) => songs.change(track.id, update)}

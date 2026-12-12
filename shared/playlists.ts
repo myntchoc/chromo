@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { publisherAlbumUrl } from "./open-album-artwork";
 
 export const playlistProvider = z.enum(["spotify", "youtube", "apple"]);
 export type PlaylistProvider = z.infer<typeof playlistProvider>;
@@ -81,6 +82,7 @@ const playlistEntries = z.array(z.strictObject({
   appleArtwork: applePlaylistArtwork.optional(),
   channel: shortText.optional(),
   youtubeVideo: z.strictObject({
+    publisherAlbumUrl: publisherAlbumUrl.optional(),
     embedAllowed: z.boolean().optional(),
     broadcast: z.enum(["live", "upcoming"]).optional(),
   }).optional(),
@@ -158,6 +160,7 @@ export const spotifyAuthorizationRequest = z.strictObject({
   challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
 });
 export const maxLivePlaylistEntries = 10_000;
+export const playlistPublisherAlbumHeader = "x-chromo-publisher-album";
 export const playlistStatusHeader = "x-chromo-playlist-status";
 export const playlistLimitHeader = "x-chromo-playlist-limit";
 const importCursor = z.string().regex(/^[A-Za-z0-9_-]{43}$/);

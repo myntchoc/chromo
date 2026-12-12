@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-http";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import { checkTypographySources } from "./typography-source-check";
 import { type openAlbumArtwork, openAlbumTypography } from "../../shared/open-album-artwork";
 import { imageDigest, OpenArtworkSourceUnavailable, readOpenAlbumImage } from "../open-album-image";
 import type { UserId } from "../../shared/contracts";
@@ -247,6 +248,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       reference: ReleaseReference,
       corroborating: readonly ReleaseReference[] = [],
       dispatch?: (jobId: string) => Promise<void>,
+      sourceDiscovery?: { key: string; waitUntil: (task: Promise<unknown>) => void; fetcher?: typeof fetch },
     ) {
       const referenceKeys = [...new Set([reference, ...corroborating].map(({ provider, id }) => `${provider}:${id}`))];
       const matchingEdition = db.select({ key: typographyReferences.editionKey }).from(typographyReferences)
@@ -283,6 +285,15 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
         ));
       if (!record) return null;
       const { release, grant, catalogVersion, claims, lettering } = record;
+      const resolved = typographyRecognitionRoles.filter((role) =>
+        hasReviewedOriginalTypeface(claims, role) || matchingCoverLettering(lettering, release, role));
+      const sourcesReady = sourceDiscovery && !resolved.includes("album-title")
+        ? checkTypographySources(db, release, sourceDiscovery.key, sourceDiscovery.fetcher).catch(() => {
+          console.warn(JSON.stringify({ event: "typography_source_check_failed" }));
+          return true;
+        })
+        : undefined;
+      if (sourcesReady) sourceDiscovery?.waitUntil(sourcesReady);
       let analysis: Recognition | null = null;
       let recognitionPending = false;
       if (release.artworkHash && catalogVersion && grant?.analyze === true && grant.retainDerived === true &&
@@ -291,8 +302,6 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
           sql`(select ${typographyJobId(catalogVersion, scope)} from typography_editions e
             where e.key = ${release.key} and e.active)`);
         const currentIdsSql = sql.join(currentIds, sql`, `);
-        const resolved = typographyRecognitionRoles.filter((role) =>
-          hasReviewedOriginalTypeface(claims, role) || matchingCoverLettering(lettering, release, role));
         for (const role of resolved) {
           await db.execute(sql`
             update typography_jobs j set status = 'stale', lease = null, updated_at = now()
@@ -333,7 +342,8 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
         if (dispatch && recognitionPending && grant.remote) {
           const jobIds = jobs.filter((job) => unfinished.includes(job.status) &&
             requested.some((role) => job.roleScope.includes(role))).map((job) => job.id);
-          try {
+          const dispatchJobs = async () => {
+            if (sourcesReady && !await sourcesReady) return;
             const notifications = await db.update(typographyJobs)
               .set({ dispatchAfter: sql`now() + interval '60 seconds'` })
               .where(and(
@@ -342,9 +352,12 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
                 sql`${typographyJobs.availableAt} <= now() and ${typographyJobs.dispatchAfter} <= now()`,
               )).returning({ id: typographyJobs.id });
             await Promise.all(notifications.map(({ id }) => dispatch(id)));
-          } catch {
+          };
+          const notification = dispatchJobs().catch(() => {
             console.warn(JSON.stringify({ event: "typography_dispatch_failed" }));
-          }
+          });
+          if (sourceDiscovery) sourceDiscovery.waitUntil(notification);
+          else await notification;
         }
         const completed = jobs.filter((job) => job.status === "completed" && job.result !== null);
         const latestResult = [...completed].sort((first, second) => second.updatedAt.getTime() - first.updatedAt.getTime())[0]?.result;
@@ -395,8 +408,9 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
         }
       }
       const roles: AlbumTypographyProfile["roles"] = {};
+      const typefaceAnalysis = sourceDiscovery ? null : analysis;
       for (const role of typographyRoles) {
-        roles[role] = roleProfile(role, release, catalog, catalogVersion, analysis, claims, lettering, inspired);
+        roles[role] = roleProfile(role, release, catalog, catalogVersion, typefaceAnalysis, claims, lettering, inspired);
       }
       const coverGrant = webCoverGrant.safeParse(grant?.webCover).data;
       const cover = coverGrant?.artworkHash === release.artworkHash ? publishedCover.parse(coverGrant) : undefined;

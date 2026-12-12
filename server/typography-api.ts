@@ -12,6 +12,7 @@ type Repository = ReturnType<typeof typographyRepository>;
 export async function handleTypography(
   request: Request, repository: Repository, headers: Headers, owner?: UserId,
   dispatch?: (jobId: string) => Promise<void>,
+  sourceDiscovery?: Parameters<Repository["profile"]>[3],
 ) {
   const url = new URL(request.url);
   const invalid = () => Response.json({ error: { code: "invalid_typography_request" } }, { status: 400, headers });
@@ -30,7 +31,7 @@ export async function handleTypography(
     );
     if (!references.success) return invalid();
     const [reference, ...corroborating] = references.data;
-    const profile = await repository.profile(reference, corroborating, dispatch);
+    const profile = await repository.profile(reference, corroborating, dispatch, sourceDiscovery);
     headers.set("cache-control", "no-store");
     return json({ profile });
   }

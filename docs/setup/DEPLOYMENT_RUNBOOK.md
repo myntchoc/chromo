@@ -64,6 +64,18 @@ The GitHub Actions `production` environment is restricted to `main`. It uses the
 3. Create the recognition and dead-letter queues named in `wrangler.typography.jsonc`. Set `TYPOGRAPHY_WORKER_ORIGIN` to the exact Vercel deployment origin and `TYPOGRAPHY_WORKER_TOKEN` to the matching classifier secret on the dispatcher. If the Vercel deployment uses Deployment Protection, add its project-scoped automation secret as `TYPOGRAPHY_VERCEL_BYPASS`. Deploy the dispatcher with the preview or production environment from that configuration.
 4. Bind the recognition queue as `TYPOGRAPHY_RECOGNITION_QUEUE` in the matching Pages environment. Use the guarded Pages release workflow for app deployments. Play an eligible release and check that the ordinary profile request dispatches the job, the hosted classifier records a result, and the player renders that result. Inspect its dead-letter queue if retries are exhausted.
 
+### Tavily checks before OCR
+
+Apply migration `0013_typography_source_checks` to the target Neon branch.
+The Pages runtime role needs `SELECT, INSERT, UPDATE` on
+`typography_source_checks` and `typography_provider_windows`. Add
+`TAVILY_API_KEY` as an encrypted Pages Functions binding in the target
+environment, then deploy through the guarded Pages release path. Leave the
+binding unset to pause discovery on the next deployment. The classifier worker needs no Tavily binding.
+Verify a known edition without a reviewed title via the profile endpoint,
+inspect its source check with the operator CLI, and confirm no font attribution
+was added to the public profile.
+
 ### Vercel Hobby Container Runtime
 
 The Cloudflare Pages app creates a recognition job in Neon. Its Cloudflare Queue dispatcher sends the job ID in an authenticated `POST /process/<job-id>` request to a Vercel Container Function. The function runs the existing v22 classifier for the requested remote artwork and records the result in Neon. Pages reads that result when the player refreshes the profile. The function scales with requests, so Chromo uses the on-demand runtime without a continuously running Daemon. Vercel documents the Container Runtime as beta. Hobby is for personal, non-commercial use and has usage limits. [Container Runtime](https://vercel.com/docs/functions/runtimes/container) · [Hobby plan](https://vercel.com/docs/plans/hobby)

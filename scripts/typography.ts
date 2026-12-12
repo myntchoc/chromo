@@ -13,7 +13,7 @@ import { drizzle as pgliteDrizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
 import { publishedCover, maxPublishedCoverBytes, assetHash, claimAcceptanceDecision, claimRevisionDecision, compareFontVariants, correctionRejection, edition, fontCovers, fontId, fontSubset, fontVariantOrigin, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, matchingCoverLettering, observedTitleStyle, recognition, recognitionFontIds, releaseBarcode, releaseReference, renderingFont, reviewedTypefaceClaims, sourceBackedKnowledgeClaim, typographyRecognitionRoles, visualSubstituteCandidate, type KnowledgeClaim, type LetteringAsset, type ReleaseEdition } from "../shared/typography";
-import { typographyAssets, typographyCatalog, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge, typographyLettering, typographyReferences } from "../server/db/schema";
+import { typographyAssets, typographyCatalog, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge, typographyLettering, typographyReferences, typographySourceChecks } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { openAlbumArtwork } from "../shared/open-album-artwork";
 import { OpenArtworkSourceUnavailable, readOpenAlbumImage } from "../server/open-album-image";
@@ -1031,7 +1031,7 @@ export async function rejectTypographyCorrection(db: Db, input: z.input<typeof c
 
 async function main() {
   const [workspace, action, source, extra, budget] = process.argv.slice(2);
-  if (!workspace || !action || !source) throw new Error("Use: typography.ts local:<database-dir>|neon import|observe|ingest-licensed-credits|publish|process|inspect|corrections|claim-history|revise-claim|accept-correction|reject-correction|lookup-musicbrainz|musicbrainz-evidence <source> [extra] [job-limit]");
+  if (!workspace || !action || !source) throw new Error("Use: typography.ts local:<database-dir>|neon import|observe|ingest-licensed-credits|publish|process|inspect|corrections|claim-history|revise-claim|accept-correction|reject-correction|lookup-musicbrainz|musicbrainz-evidence|source-check <source> [extra] [job-limit]");
   if (action === "process" && !process.env.TYPOGRAPHY_TESSDATA_DIR) {
     throw new Error("Set TYPOGRAPHY_TESSDATA_DIR to the installed pinned OCR packs before processing");
   }
@@ -1066,6 +1066,14 @@ async function main() {
     else if (action === "revise-claim") {
       const input = JSON.parse((await readLocal(dirname(resolve(source)), source.split("/").at(-1) ?? "", 16 * 1024)).toString());
       log({ revision: await reviseTypographyClaim(db, claimRevisionRequest.parse(input)) });
+    }
+    else if (action === "source-check") {
+      const editionKey = fontId.parse(source);
+      const [check] = await db.select({
+        checkedAt: typographySourceChecks.checkedAt,
+        sources: typographySourceChecks.sources,
+      }).from(typographySourceChecks).where(eq(typographySourceChecks.editionKey, editionKey));
+      log({ editionKey, sourceCheck: check ?? null });
     }
     else if (action === "musicbrainz-evidence") {
       const editionKey = fontId.parse(source);

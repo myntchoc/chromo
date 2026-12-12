@@ -167,21 +167,23 @@ export async function importYoutubePlaylist(
         availability: unavailable ? "unavailable" : "listed",
       };
     });
+    entries.push(...pageEntries);
     const unchecked = new Set(pageEntries.flatMap((entry) =>
       entry.availability === "listed" && !videoCache.has(entry.id) ? [entry.id] : []));
-    if (unchecked.size && Date.now() < yieldAt) {
+    if (unchecked.size) {
       const videoResult = await youtubeRequest("videos", {
         part: "contentDetails,status,snippet",
         id: [...unchecked].join(","),
         fields: "items(id,contentDetails/duration,status(embeddable,privacyStatus),snippet(liveBroadcastContent,description))",
       }, credential, fetcher, signal);
-      const checked = videoResult.kind === "ok" ? videosPage.safeParse(videoResult.payload).data : undefined;
-      if (checked?.items.every((video) => unchecked.has(video.id))) {
-        for (const id of unchecked) videoCache.set(id, null);
-        for (const video of checked.items) videoCache.set(video.id, video);
+      if (videoResult.kind === "error") return partialOrError(videoResult.code);
+      const checked = videosPage.safeParse(videoResult.payload);
+      if (!checked.success || checked.data.items.some((video) => !unchecked.has(video.id))) {
+        return partialOrError("provider_unavailable");
       }
+      for (const id of unchecked) videoCache.set(id, null);
+      for (const video of checked.data.items) videoCache.set(video.id, video);
     }
-    entries.push(...pageEntries);
     if (!next) return { kind: "imported", completion: "complete", playlist: playlist() };
     seen.add(next);
     if (Date.now() >= yieldAt) break;

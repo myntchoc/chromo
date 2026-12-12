@@ -13,7 +13,7 @@ async function readEmbeddedMedia(worker: Worker, file: File, skipCover: boolean,
   try {
     return await new Promise<EmbeddedMedia | undefined>((resolve, reject) => {
       signal.addEventListener("abort", () => reject(signal.reason), { signal: listeners.signal });
-      worker.addEventListener("error", () => resolve(undefined), { once: true });
+      worker.addEventListener("error", () => resolve(undefined), { once: true, signal: listeners.signal });
       worker.addEventListener("message", ({ data }: MessageEvent<EmbeddedMedia | null>) => {
         if (!data) return resolve(undefined);
         const cover = data.cover;
@@ -23,7 +23,7 @@ async function readEmbeddedMedia(worker: Worker, file: File, skipCover: boolean,
         });
         resolve({ ...data, isrcs: isrcs && [...new Set(isrcs)],
           cover: cover instanceof File && validArtwork(cover.type, cover.size) ? cover : undefined });
-      }, { once: true });
+      }, { once: true, signal: listeners.signal });
       worker.postMessage({ file, skipCover });
     });
   } finally {

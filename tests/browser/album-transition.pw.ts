@@ -305,6 +305,27 @@ test("late artwork keeps the current lyric steady and activates at the next time
 });
 
 
+test("a provisional profile without a recognition job stops polling", async ({ page }) => {
+  await page.clock.install();
+  await pairRecordings(page, recordings.slice(0, 1));
+  let lookups = 0;
+  await page.route("**/api/typography/profile?provider=artwork&*", (route) => {
+    lookups += 1;
+    return route.fulfill({ json: { profile: {
+      id: "fixture-fallback", schemaVersion: 1, status: "provisional", resolverVersion: "fixture",
+      resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: null, modelVersion: null,
+      edition: { key: "fixture.release", title: "Night", artist: "Fixture artist", edition: "Original",
+        artworkHash: new URL(route.request().url()).searchParams.get("id"), references: [], evidence: "Browser fixture." },
+      direction: neutralDirection, recognition: null, roles: {},
+    } } });
+  });
+  await page.getByRole("button", { name: "Album theme", exact: true }).click();
+  await page.getByRole("button", { name: "Check the catalog for this cover" }).click();
+  await expect(page.locator('[data-profile-id="fixture-fallback"]').first()).toBeVisible();
+  await page.clock.runFor(13_000);
+  expect(lookups).toBe(1);
+});
+
 test("a catalog typography upgrade after the worker budget waits for the next lyric cue", async ({ page }) => {
   test.setTimeout(45_000);
   await page.clock.install();

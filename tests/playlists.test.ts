@@ -148,6 +148,25 @@ describe("YouTube playlist metadata adapter", () => {
     expect(transport.mock.calls[0]?.[1]).toMatchObject({ headers: { "x-goog-api-key": "test_key" }, redirect: "error" });
   });
 
+  it("checks playback for a playlist page that arrives after the batching target", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(0);
+    try {
+      const transport = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json(playlistTitle))
+        .mockImplementationOnce(async () => {
+          clock.mockReturnValue(4001);
+          return Response.json({ items: [video] });
+        })
+        .mockResolvedValueOnce(Response.json({ items: [checkedVideo] }));
+      await expect(importYoutubePlaylist(id, "test_key", transport)).resolves.toMatchObject({
+        kind: "imported", completion: "complete",
+        playlist: { entries: [{ id: videoId, durationMs: 184_000, youtubeVideo: { embedAllowed: true } }] },
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("preserves a single publisher recording link without treating unrelated links as an edition", async () => {
     const expected = "https://example.bandcamp.com/album/studio-recording";
     const other = "https://example.bandcamp.com/album/live-recording";
@@ -250,13 +269,13 @@ describe("YouTube playlist metadata adapter", () => {
     expect(new URL(String(transport.mock.calls[2]?.[0])).searchParams.get("id")).toBe(ids.join(","));
   });
 
-  it("keeps listed videos when the optional detail lookup is rate limited", async () => {
+  it("keeps listed videos and marks playback checks incomplete when the detail lookup is rate limited", async () => {
     const transport = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json(playlistTitle))
       .mockResolvedValueOnce(Response.json({ items: [video, missing] }))
       .mockResolvedValueOnce(new Response(null, { status: 429 }));
     const result = await importYoutubePlaylist(id, "test_key", transport);
-    expect(result).toMatchObject({ kind: "imported", completion: "complete", playlist: { entries: [
+    expect(result).toMatchObject({ kind: "imported", completion: "partial", issue: "provider_rate_limited", playlist: { entries: [
       { id: videoId, availability: "listed", durationMs: undefined, youtubeVideo: { embedAllowed: undefined } },
       { id: "entry-2", availability: "unavailable" },
     ] } });

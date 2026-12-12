@@ -43,10 +43,6 @@ export async function hashBytes(data: ArrayBuffer) {
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function shouldRefreshProfile(profile: AlbumTypographyProfile | null) {
-  return profile?.recognitionPending === true || profile?.status === "provisional";
-}
-
 export function useTypographyProfile(reference: ReleaseReference | undefined) {
   const key = reference ? new URLSearchParams(reference).toString() : undefined;
   const [loaded, setLoaded] = useState<{ key: string; value: AlbumTypographyProfile | null }>();
@@ -62,7 +58,7 @@ export function useTypographyProfile(reference: ReleaseReference | undefined) {
 
     function scheduleRefresh(lookupKey: string) {
       if (attempts >= maxProfileAttempts || latest === null) return;
-      if (latest === undefined || shouldRefreshProfile(latest)) {
+      if (latest === undefined || latest?.recognitionPending) {
         timer = setTimeout(() => { void update(lookupKey); }, latest === undefined ? 1_000 : 12_000);
       }
     }

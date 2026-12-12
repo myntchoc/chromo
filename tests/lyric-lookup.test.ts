@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createLrclibLookup, normalizeLyricsfile } from "../server/lrclib";
-import { activeWordIndex, lineText, lyricsTier, lyricsWithDisplayEnds, soundingLineIndex, vocalLinesByLane } from "../shared/lyric-timeline";
-import { atLyricBoundary } from "../src/visualizer/sources";
+import { activeWordIndex, lineText, lyricsTier, soundingLineIndex, vocalLinesByLane } from "../shared/lyric-timeline";
+import { atLyricBoundary, playbackLyrics } from "../src/visualizer/sources";
 
 const request = { title: "Paper Moon", artist: "Sample Artist", album: "Night Recording", durationMs: 16_000 };
 const wordLyrics = `version: "1.0"
@@ -96,7 +96,7 @@ lines:
     if (source?.kind !== "timed" || source.lines[0].kind !== "words") throw new Error("Expected timed lyrics");
     expect(source.lines[0].endMs).toBeUndefined();
     expect(source.lines[0].words[2]?.endMs).toBeUndefined();
-    const playback = lyricsWithDisplayEnds(source, 16_000);
+    const playback = playbackLyrics(source, "lyricsfile", 16_000);
     if (playback.kind !== "timed") throw new Error("Expected timed playback");
     const lanes = vocalLinesByLane(playback.lines);
     expect(lanes.map((lane) => soundingLineIndex(lane, 2200))).toEqual([0, 0]);
@@ -137,7 +137,7 @@ lines:
     } });
     if (result.kind !== "match") throw new Error("Expected a lyric match");
     expect(lyricsTier(result.lyrics)).toBe("partial");
-    const playback = lyricsWithDisplayEnds(result.lyrics, request.durationMs);
+    const playback = playbackLyrics(result.lyrics, result.format, request.durationMs);
     if (playback.kind !== "timed") throw new Error("Expected timed playback");
     expect(soundingLineIndex(playback.lines, 1400)).toBe(0);
     expect(soundingLineIndex(playback.lines, 8000)).toBe(-1);

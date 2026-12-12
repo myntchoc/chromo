@@ -250,13 +250,18 @@ export function typographyPresentation(
     roleProfile?.method ?? (provisional ? "procedural" : "neutral-fallback");
   const personal = preference && (!preference.fontId || preference.fontId === font?.id) ? preference : undefined;
   const base = roleProfile?.direction ?? profile?.edition.direction ?? provisional ?? neutralDirection;
-  const displayFont = personal && font ? font : roleProfile?.font;
+  const albumTitle = role === "track-title" && !preference && !roleProfile?.font && !roleProfile?.lettering &&
+      (!roleProfile || roleProfile.method === "neutral-fallback") ? profile?.roles["album-title"] : undefined;
+  // Apply the album's visual approximation as display styling without transferring its attribution or lettering.
+  const coverStyle = albumTitle?.font && (albumTitle.method === "visual-match" || albumTitle.method === "visual-substitute")
+    ? albumTitle : undefined;
+  const displayFont = personal && font ? font : roleProfile?.font ?? coverStyle?.font;
   const observedCase = roleProfile?.observedLetterCase;
   const sample = role === "album-title" ? profile?.edition.title : role === "artist-name" ? profile?.edition.artist : undefined;
   const transformed = observedCase === "uppercase" ? sample?.toUpperCase() : sample?.toLowerCase();
   const letterCase = observedCase && (!displayFont || (transformed && fontCovers(displayFont, transformed))) ? observedCase : base.letterCase;
   return {
-    label: typographyLabels[personal ? "manual" : automatic],
+    label: typographyLabels[personal ? "manual" : coverStyle ? "visual-substitute" : automatic],
     direction: {
       ...base, material: personal?.material ?? base.material,
       texture: personal?.texture ?? base.texture,
@@ -267,7 +272,7 @@ export function typographyPresentation(
     substitute: personal ? undefined : roleProfile?.substitute,
     sameFamilyOriginal: personal ? undefined : roleProfile?.sameFamilyOriginal,
     font: displayFont,
-    axes: personal ? undefined : roleProfile?.axes,
+    axes: personal ? undefined : coverStyle ? coverStyle.axes : roleProfile?.axes,
   };
 }
 

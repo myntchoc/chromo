@@ -1198,13 +1198,19 @@ process.stdout.write(JSON.stringify({ model: "${typographyModelVersion}", catalo
     editionKey = `open-album-${receipt.reference.id}`;
     const alias = await repo.profile(remote.reference);
     expect(alias).toBeNull();
-    const pending = await repo.profile(receipt.reference);
+    const dispatch = vi.fn(async (_jobId: string) => {});
+    const [pending] = await Promise.all([
+      repo.profile(receipt.reference, [], dispatch),
+      repo.profile(receipt.reference, [], dispatch),
+    ]);
     expect(pending).toMatchObject({ edition: { artworkHash: sha256 }, recognitionPending: true });
     expect(await repo.registerOpenArtwork(remote, AbortSignal.timeout(3_000), image)).toEqual(receipt);
     expect(image).toHaveBeenCalledTimes(2);
     const sameEdition = eq(typographyJobs.editionKey, editionKey);
     const queued = db.select().from(typographyJobs).where(sameEdition);
+    const [job] = await queued;
     expect(await queued).toHaveLength(1);
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith(job?.id);
     const retryNow = () => db.update(typographyJobs).set({ availableAt: new Date(0) }).where(sameEdition);
     const retryAfterSeconds = 1_200;
     const offline = vi.fn<typeof fetch>(async () => new Response(null, {

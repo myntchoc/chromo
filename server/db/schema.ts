@@ -107,6 +107,7 @@ export const typographyJobs = pgTable("typography_jobs", {
   attempts: integer().notNull().default(0),
   lease: text(),
   availableAt: timestamp("available_at", { withTimezone: true }).notNull().defaultNow(),
+  dispatchAfter: timestamp("dispatch_after", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   result: jsonb().$type<Recognition>(),
 }, (table) => [

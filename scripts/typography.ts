@@ -748,20 +748,21 @@ export async function enqueueTypography(db: Db, catalogVersion: string, delivery
 
 type ArtworkSelection = "all" | "remote";
 
-export async function claimTypography(db: Db, catalogVersion: string, selection: ArtworkSelection = "all") {
+export async function claimTypography(db: Db, catalogVersion: string, selection: ArtworkSelection = "all", jobId?: string) {
   const eligibleArtwork = selection === "all" ? sql`true` : sql`exists (
     select 1 from typography_editions
     where typography_editions.key = typography_jobs.edition_key
       and jsonb_typeof(typography_editions.artwork_grant->'remote') = 'object'
   )`;
+  const requestedJob = jobId ? sql`and id = ${jobId}` : sql``;
   await db.execute(sql`update typography_jobs set status = 'failed', lease = null, updated_at = now()
-    where status = 'processing' and available_at <= now() and attempts >= 3 and ${eligibleArtwork}`);
+    where status = 'processing' and available_at <= now() and attempts >= 3 and ${eligibleArtwork} ${requestedJob}`);
   const token = crypto.randomUUID();
   await db.execute(sql`
     with candidate as (
       select id from typography_jobs where status in ('pending', 'retryable', 'processing')
         and available_at <= now() and attempts < 3 and catalog_version = ${catalogVersion} and model_version = ${modelVersion}
-        and ${eligibleArtwork}
+        and ${eligibleArtwork} ${requestedJob}
       order by available_at, id for update skip locked limit 1
     )
     update typography_jobs set status = 'processing', attempts = attempts + 1, lease = ${token},
@@ -785,11 +786,11 @@ async function hasResolvedRecognitionRole(db: Db, job: typeof typographyJobs.$in
 
 export async function consumeTypography(
   db: Db, catalog: string, catalogVersion: string, artworkRoot: string, limit: number, fetcher = fetch,
-  selection: ArtworkSelection = "all",
+  selection: ArtworkSelection = "all", jobId?: string,
 ) {
   for (let count = 0; count < limit; count += 1) {
     const start = performance.now();
-    const job = await claimTypography(db, catalogVersion, selection);
+    const job = await claimTypography(db, catalogVersion, selection, jobId);
     if (!job?.lease) return;
     const lease = and(eq(typographyJobs.id, job.id), eq(typographyJobs.lease, job.lease));
     const currentJob = sql`${typographyJobId(job.catalogVersion, job.roleScope)} = ${job.id}`;

@@ -57,6 +57,13 @@ The **Deploy chromo.live** job runs on pushes to `main` after `verify` and `repo
 
 The GitHub Actions `production` environment is restricted to `main`. It uses the `CLOUDFLARE_ACCOUNT_ID` and `VITE_CLERK_PUBLISHABLE_KEY` variables and the `CLOUDFLARE_API_TOKEN` secret. Scope the token to Pages Edit on the Chromo Cloudflare account. Keep server credentials in the existing Pages project. Run `node scripts/production-smoke.mjs` to repeat the read-only browser and API checks from a checkout with Chromium installed.
 
+## Automatic artwork typography
+
+1. Apply migration `0012_typography_dispatch` to the intended Neon branch. Grant `UPDATE (dispatch_after)` on `typography_jobs` to its Pages runtime role. Keep the classifier role separate and scope its database URL to that branch.
+2. Deploy the classifier image with the full recognition catalog from `typography/Dockerfile.http`. Check that the catalog version matches the active catalog in Neon. Set `TYPOGRAPHY_DATABASE_URL`, `TYPOGRAPHY_NEON_DATABASE_HOST`, and `TYPOGRAPHY_WORKER_TOKEN` in the corresponding hosted environment.
+3. Create the recognition and dead-letter queues named in `wrangler.typography.jsonc`. Set `TYPOGRAPHY_WORKER_ORIGIN` to the exact Vercel deployment origin and `TYPOGRAPHY_WORKER_TOKEN` to the matching classifier secret on the dispatcher. If the Vercel deployment uses Deployment Protection, add its project-scoped automation secret as `TYPOGRAPHY_VERCEL_BYPASS`. Deploy the dispatcher with the preview or production environment from that configuration.
+4. Bind the recognition queue as `TYPOGRAPHY_RECOGNITION_QUEUE` in the matching Pages environment. Use the guarded Pages release workflow for app deployments. Play an eligible release and check that the ordinary profile request dispatches the job, the hosted classifier records a result, and the player renders that result. Inspect its dead-letter queue if retries are exhausted.
+
 ## Rollback
 
 - **App release** — Roll Pages back to the last verified deployment and recheck API and asset routing. Rollback leaves the PostgreSQL schema at its current version.

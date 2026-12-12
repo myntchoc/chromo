@@ -243,7 +243,11 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       `);
       return readReceipt();
     },
-    async profile(reference: ReleaseReference, corroborating: readonly ReleaseReference[] = []) {
+    async profile(
+      reference: ReleaseReference,
+      corroborating: readonly ReleaseReference[] = [],
+      dispatch?: (jobId: string) => Promise<void>,
+    ) {
       const referenceKeys = [...new Set([reference, ...corroborating].map(({ provider, id }) => `${provider}:${id}`))];
       const matchingEdition = db.select({ key: typographyReferences.editionKey }).from(typographyReferences)
         .where(inArray(typographyReferences.key, referenceKeys))
@@ -326,6 +330,22 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
         }
         recognitionPending = jobs.some((job) =>
           unfinished.includes(job.status) && requested.some((role) => job.roleScope.includes(role)));
+        if (dispatch && recognitionPending && grant.remote) {
+          const jobIds = jobs.filter((job) => unfinished.includes(job.status) &&
+            requested.some((role) => job.roleScope.includes(role))).map((job) => job.id);
+          try {
+            const notifications = await db.update(typographyJobs)
+              .set({ dispatchAfter: sql`now() + interval '60 seconds'` })
+              .where(and(
+                inArray(typographyJobs.id, jobIds),
+                sql`${typographyJobs.status} in ('pending', 'processing', 'retryable')`,
+                sql`${typographyJobs.availableAt} <= now() and ${typographyJobs.dispatchAfter} <= now()`,
+              )).returning({ id: typographyJobs.id });
+            await Promise.all(notifications.map(({ id }) => dispatch(id)));
+          } catch {
+            console.warn(JSON.stringify({ event: "typography_dispatch_failed" }));
+          }
+        }
         const completed = jobs.filter((job) => job.status === "completed" && job.result !== null);
         const latestResult = [...completed].sort((first, second) => second.updatedAt.getTime() - first.updatedAt.getTime())[0]?.result;
         if (latestResult) {

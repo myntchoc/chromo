@@ -720,6 +720,7 @@ test("tries the official preview album artwork when a publisher link returns no 
 
   await page.route(`${artworkPreviewOrigin}/**`, async (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 404 });
     const response = await request.get(`http://127.0.0.1:4188${url.pathname}${url.search}`);
     await route.fulfill({ response });
   });
@@ -730,6 +731,8 @@ test("tries the official preview album artwork when a publisher link returns no 
   }));
   await page.route(`**/api/typography/asset?hash=${fontHash}`, (route) =>
     route.fulfill({ body: fontBytes, contentType: "font/woff2" }));
+  await page.route("**/api/typography/override?*", (route) =>
+    route.fulfill({ json: { version: 1, value: null } }));
   await page.route("**/api/typography/profile?*", (route) => {
     const id = new URL(route.request().url()).searchParams.get("id");
     const [, album] = albums;

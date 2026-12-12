@@ -33,6 +33,18 @@ Set local values in the ignored `.dev.vars` file. In Pages, keep `APP_ENV` in Wr
 | `EMAIL_TEST_USER_ID`, `EMAIL_TEST_RECIPIENT`, `EMAIL_TEST_RUN_ID` | Explicitly approved local Clerk user, recipient and one-use UUID. Required for enabled test mail. |
 | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Sending-only key and verified bare sender address. Required for enabled test mail. |
 
+## Hosted artwork recognition
+
+Keep separate preview and production instances of these bindings. The matching Pages project, queue dispatcher, Vercel worker and Neon branch form one environment. Follow the [Vercel deployment procedure](../setup/DEPLOYMENT_RUNBOOK.md#vercel-hobby-container-runtime).
+
+| Runtime | Binding | Purpose |
+| --- | --- | --- |
+| Cloudflare Pages | `TYPOGRAPHY_RECOGNITION_QUEUE` | Queue producer for the matching environment. |
+| Queue dispatcher | `TYPOGRAPHY_WORKER_ORIGIN` | Exact HTTPS origin of the verified Vercel deployment. |
+| Queue dispatcher and Vercel | `TYPOGRAPHY_WORKER_TOKEN` | Matching encrypted bearer for the worker endpoint. |
+| Queue dispatcher | `TYPOGRAPHY_VERCEL_BYPASS` | Encrypted project-scoped automation secret when Vercel Deployment Protection is enabled. |
+| Vercel | `TYPOGRAPHY_DATABASE_URL`, `TYPOGRAPHY_NEON_DATABASE_HOST` | Encrypted classifier-role URL and independently verified Neon host for this environment. |
+
 ## Migration operator configuration
 
 Set these values in the operator's local environment or secret store.

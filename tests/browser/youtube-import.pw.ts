@@ -246,6 +246,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   const plainVideo = "A1b2C3d4E5m";
   const plainTitle = "Untimed recording";
   let lookups = 0;
+  let plainLookups = 0;
   let allowed = false;
   let sdkRequests = 0;
   let embeds = 0;
@@ -322,9 +323,13 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
       expect(await route.request().headerValue("authorization")).toBe("Bearer fixture-clerk-session");
       const { title } = route.request().postDataJSON();
       expect(route.request().postDataJSON()).toEqual({ title, artist: "Olivia Rodrigo", album, durationMs: 225_000 });
-      if (title === plainTitle) return route.fulfill({ json: { kind: "match", id: 2, lyrics: {
-        kind: "plain", lines: [{ id: "plain-verse", text: "Untimed test verse" }],
-      } } });
+      if (title === plainTitle) {
+        if (++plainLookups === 1) return route.fulfill({ status: 429, headers: { "Retry-After": "1" },
+          json: { kind: "rate_limited", retryAfterSeconds: 1 } });
+        return route.fulfill({ json: { kind: "match", id: 2, lyrics: {
+          kind: "plain", lines: [{ id: "plain-verse", text: "Untimed test verse" }],
+        } } });
+      }
       expect(title).toBe("drop dead");
       lookups += 1;
       if (lookups > 1) await delayedLookup;
@@ -437,6 +442,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await expect(page.getByRole("heading", { name: plainTitle })).toBeVisible();
   await expect(page.getByText("Plain text", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Untimed lyrics" })).toHaveText("Untimed test verse");
+  expect(plainLookups).toBe(2);
   await expect(offset).toHaveCount(0);
   await expect(transcript).toHaveCount(0);
   await expect(page.getByText("Later test cue", { exact: true })).toHaveCount(0);

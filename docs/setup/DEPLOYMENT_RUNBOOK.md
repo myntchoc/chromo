@@ -31,6 +31,8 @@ For an approved provider test on a Direct Upload preview, put non-secret switche
 
 For a branch that uses the private preview gate, configure Cloudflare Access as applicable and set the encrypted `PREVIEW_ACCESS_DIGEST` binding to the SHA-256 hex digest of the full Basic authorization header for username `preview` and an owner-held high-entropy passcode. Keep the passcode and digest out of Git, build variables, and logs. Verify that the alias challenges visitors before the account shell, the private preview passcode opens the shell, and the immutable hostname stays blocked. Clerk sign-in remains a separate step for account features.
 
+Set `ENABLE_PUBLIC_YOUTUBE_IMPORT=true` in the Pages Preview bindings to allow signed-in users to import public YouTube playlists on the canonical dev site. Private imports and lyric lookups still use the owner allowlist.
+
 ## GitHub Actions deployments
 
 ### Automated dev preview

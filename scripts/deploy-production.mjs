@@ -8,10 +8,15 @@ import { productionUrl, smokeProduction } from "./production-smoke.mjs";
 
 const projectName = "chromo";
 const branch = "main";
-const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token, GITHUB_SHA: sha } = process.env;
+const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token, GITHUB_SHA: sha,
+  GH_TOKEN: githubToken } = process.env;
+delete process.env.GH_TOKEN;
 assert.match(account ?? "", /^[a-f0-9]{32}$/, "Set the production CLOUDFLARE_ACCOUNT_ID variable");
 assert.ok(token, "Set the production CLOUDFLARE_API_TOKEN secret");
 assert.match(sha ?? "", /^[a-f0-9]{40}$/, "Expected a GitHub commit SHA");
+assert.ok(githubToken, "Set a GitHub token with read access to this repository");
+assert.equal(process.env.GITHUB_REPOSITORY, "myntchoc/chromo");
+assert.equal(process.env.GITHUB_REF, `refs/heads/${branch}`);
 
 function git(...args) {
   return execFileSync("git", args, { encoding: "utf8" }).trim();
@@ -100,7 +105,16 @@ try {
   ]);
 
   // A slow run or manual rerun must never deploy a commit superseded on main.
-  if (git("ls-remote", "origin", "refs/heads/main").split(/\s+/)[0] !== sha) {
+  const response = await fetch(`https://api.github.com/repos/myntchoc/chromo/git/ref/heads/${branch}`, {
+    headers: { Authorization: `Bearer ${githubToken}`, Accept: "application/vnd.github+json" },
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
+  });
+  assert.ok(response.ok, `GitHub branch check failed with HTTP ${response.status}`);
+  const ref = await response.json();
+  assert.equal(ref.ref, `refs/heads/${branch}`);
+  assert.match(ref.object?.sha ?? "", /^[a-f0-9]{40}$/, "Expected a valid GitHub branch SHA");
+  if (ref.object.sha !== sha) {
     console.log("Skipping production deployment because main has advanced.");
   } else {
     try {

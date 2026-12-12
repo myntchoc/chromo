@@ -1,5 +1,5 @@
-import { ClerkProvider, SignInButton, SignUpButton, UserButton, useAuth } from "@clerk/react";
-import { useState } from "react";
+import { ClerkProvider, SignInButton, SignUpButton, UserButton, useAuth, useSession } from "@clerk/react";
+import { useCallback, useState } from "react";
 import { identityResponse } from "../shared/contracts";
 import { playlistResumePath, playlistSignInPath } from "./studio/playlist-sign-in";
 import { StudioShell } from "./studio/Studio";
@@ -61,11 +61,13 @@ function AccountCheck({ getToken }: { getToken: () => Promise<string | null> }) 
 }
 
 function SessionStudio() {
-  const { getToken, isLoaded, isSignedIn, sessionId, userId } = useAuth();
-  if (!isLoaded && window.location.pathname === "/import/spotify") return <p role="status">Restoring your Chromo session…</p>;
-  const signedIn = Boolean(isLoaded && isSignedIn && sessionId && userId);
+  const { isLoaded, isSignedIn, sessionId, userId } = useAuth();
+  const { isLoaded: sessionLoaded, session } = useSession();
+  const getToken = useCallback((options?: { skipCache: boolean }) => session?.getToken(options) ?? Promise.resolve(null), [session]);
+  if ((!isLoaded || !sessionLoaded) && window.location.pathname === "/import/spotify") return <p role="status">Restoring your Chromo session…</p>;
+  const signedIn = Boolean(isLoaded && sessionLoaded && isSignedIn && sessionId && userId && session?.id === sessionId);
   return <StudioShell key={signedIn ? `${sessionId}:${userId}` : "guest"} getToken={signedIn ? getToken : undefined}
-    signInAvailable={isLoaded} sessionId={signedIn ? sessionId ?? undefined : undefined} accountId={signedIn ? userId ?? undefined : undefined} />;
+    signInAvailable={isLoaded && sessionLoaded && (!isSignedIn || signedIn)} sessionId={signedIn ? sessionId ?? undefined : undefined} accountId={signedIn ? userId ?? undefined : undefined} />;
 }
 
 export function ConfiguredAccount({ publishableKey }: { publishableKey: string }) {

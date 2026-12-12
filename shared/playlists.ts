@@ -103,6 +103,14 @@ export type ExportedPlaylist = z.infer<typeof exportedPlaylist>;
 export type PlaylistEntry = ExportedPlaylist["entries"][number];
 export const maxPlaylistExportBytes = 1024 * 1024;
 
+export const savedPlaylistId = z.uuid();
+export const savedPlaylist = z.strictObject({ key: savedPlaylistId, playlist: exportedPlaylist });
+export type SavedPlaylist = z.infer<typeof savedPlaylist>;
+export const savedPlaylistsPage = z.strictObject({
+  items: z.array(savedPlaylist).max(10),
+  after: savedPlaylistId.optional(),
+});
+
 export function playlistOriginUrl(origin: NonNullable<ExportedPlaylist["origin"]>): string {
   const id = encodeURIComponent(origin.id);
   switch (origin.provider) {

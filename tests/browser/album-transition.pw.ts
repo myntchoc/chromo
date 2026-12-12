@@ -146,7 +146,8 @@ test("the same album colors reach navigation, transport, slider, and the open so
   await expect(play).not.toHaveCSS("background-color", playColor);
   await expect(slider).toHaveCSS("accent-color", await play.evaluate((button) => getComputedStyle(button).backgroundColor));
   await page.getByRole("link", { name: "Library", exact: true }).click();
-  await expect(page.locator(".chromo-demo")).not.toHaveAttribute("data-listening", /./);
+  await expect(page.locator(".studio-playback")).toHaveAttribute("data-mini", "true");
+  await expect(play).toBeVisible();
 });
 
 test("unavailable display fonts leave playback ready and preserve motion preferences", async ({ page }) => {
@@ -178,7 +179,7 @@ test("unavailable display fonts leave playback ready and preserve motion prefere
 test("rapid skips and a resize leave the current artwork, focus, and lyric contrast intact", async ({ page }) => {
   await pairRecordings(page, recordings.slice(0, 3));
   const main = page.locator(".chromo-demo[data-listening]");
-  await main.evaluate(async (stage) => Promise.all(stage.getAnimations().map((animation) => animation.finished)));
+  await expect.poll(() => main.evaluate((stage) => stage.getAnimations().filter((animation) => animation.playState === "running").length)).toBe(0);
   const colors = await main.evaluate(async (stage) => {
     const settled = getComputedStyle(stage).getPropertyValue("--album-light");
     const prev = document.querySelector<HTMLButtonElement>('[aria-label="Previous playlist track"]');
@@ -186,7 +187,7 @@ test("rapid skips and a resize leave the current artwork, focus, and lyric contr
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     const middle = getComputedStyle(stage).getPropertyValue("--album-light");
     const target = stage.style.getPropertyValue("--album-light");
-    const active = stage.querySelector(".lyric-active");
+    const active = stage.querySelector(".lyric-active, .lyric-stage[data-lyric-status] h2");
     const sleeve = stage.querySelector(".demo-sleeve");
     const foreground = active ? getComputedStyle(active).color : "";
     const background = sleeve ? getComputedStyle(sleeve).backgroundColor : "";
@@ -216,14 +217,20 @@ test("rapid skips and a resize leave the current artwork, focus, and lyric contr
 });
 
 test("slightly different encodings of the same album cover share the presentation", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await pairRecordings(page, [recordings[0], recordings[3]]);
   await expect(sleeve(page)).toHaveAttribute("data-cover-layout", "start");
-  await page.locator(".chromo-demo[data-listening]").evaluate(async (stage) => Promise.all(stage.getAnimations().map((animation) => animation.finished)));
-  const original = await sleeve(page).evaluate((element) => ({
+  await expect(page.locator(".chromo-demo[data-listening]")).toHaveAttribute("data-instant-album", "");
+  const presentation = () => sleeve(page).evaluate((element) => ({
     palette: getComputedStyle(element).backgroundColor,
     lighting: getComputedStyle(element).getPropertyValue("--album-light"),
     width: getComputedStyle(element).getPropertyValue("--cover-width"),
   }));
+  let original = { palette: "", lighting: "", width: "" };
+  await expect.poll(async () => {
+    original = await presentation();
+    return Object.values(original).every(Boolean);
+  }).toBe(true);
   await back(page).click();
   await expect(page.getByRole("heading", { name: "Night Recording" })).toBeFocused();
   await expect(sleeve(page)).toHaveCSS("background-color", original.palette);
@@ -349,7 +356,12 @@ test("a catalog typography upgrade after the worker budget waits for the next ly
   const profileReady = new Promise<void>((resolve) => { releaseProfile = resolve; });
   let requests = 0;
   await page.route("**/api/typography/profile?*", async (route) => {
-    const artworkHash = new URL(route.request().url()).searchParams.get("id");
+    const { searchParams } = new URL(route.request().url());
+    const artworkHash = searchParams.get("id");
+    if (searchParams.get("provider") !== "artwork" || !artworkHash || !/^[a-f0-9]{64}$/.test(artworkHash)) {
+      await route.fulfill({ json: { profile: null } });
+      return;
+    }
     const attempt = ++requests;
     const pending = attempt < 8;
     if (attempt === 2) {
@@ -473,7 +485,12 @@ for (const source of ["OCR", "reviewed"]) {
     let originalHash: string | null = null;
     let originalLookups = 0;
     await page.route("**/api/typography/profile?*", async (route) => {
-      const artworkHash = new URL(route.request().url()).searchParams.get("id");
+      const { searchParams } = new URL(route.request().url());
+      const artworkHash = searchParams.get("id");
+      if (searchParams.get("provider") !== "artwork" || !artworkHash || !/^[a-f0-9]{64}$/.test(artworkHash)) {
+        await route.fulfill({ json: { profile: null } });
+        return;
+      }
       originalHash ??= artworkHash;
       if (artworkHash === originalHash) originalLookups += 1;
       const profile = allowed && artworkHash === originalHash ? {

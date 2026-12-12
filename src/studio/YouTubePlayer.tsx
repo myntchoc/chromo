@@ -13,7 +13,9 @@ import { Cover, PlaybackMascot } from "../visualizer/Artwork";
 import { albumFonts } from "../visualizer/album-fonts";
 import type { useOpenAlbumArtwork, usePublishedArtwork } from "../visualizer/local-artwork";
 import { restingBands } from "../visualizer/audio-bands";
-import { listeningColors, sleeveColors } from "../visualizer/palette";
+import { listeningColors, sleeveColors, type ArtworkProfile } from "../visualizer/palette";
+import type { reviewedAlbumPresentation } from "./reviewed-album-presentation";
+import "@fontsource/oxanium/latin-400.css";
 import { LyricStage } from "../visualizer/LyricStage";
 import { LyricTranscript } from "../visualizer/LyricTranscript";
 import { needsReadingFont } from "../visualizer/lyric-layout";
@@ -124,9 +126,10 @@ function systemAccessibility() {
   };
 }
 
-export function YouTubePlayer({ playback, profile: publishedProfile, artwork, openArt, recognitionStatus, onOpenCoverError, getToken, preferences, sourceSettingsReady, previous, next, onEnded, shuffle, lyricsEnabled, enableQueueLyrics, positionKey, positions }: {
+export function YouTubePlayer({ playback, profile: publishedProfile, artwork, openArt, reviewedStyle, reviewedPalette, recognitionStatus, onOpenCoverError, getToken, preferences, sourceSettingsReady, previous, next, onEnded, shuffle, lyricsEnabled, enableQueueLyrics, positionKey, positions }: {
   playback: YouTubePlayback; profile?: AlbumTypographyProfile | null;
   artwork?: ReturnType<typeof usePublishedArtwork>; openArt?: ReturnType<typeof useOpenAlbumArtwork>; recognitionStatus?: "pending" | "processed"; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
+  reviewedStyle?: ReturnType<typeof reviewedAlbumPresentation>; reviewedPalette?: ArtworkProfile;
   previous?: () => void; next?: () => void; onEnded?: () => void;
   shuffle?: { enabled: boolean; toggle: () => void };
   lyricsEnabled: boolean; enableQueueLyrics: () => void;
@@ -138,7 +141,8 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const reference = openCover?.album.reference;
   const profile = !reference || publishedProfile?.edition.references.some((candidate) =>
     candidate.provider === reference.provider && candidate.id === reference.id) ? publishedProfile : null;
-  const appearance = artwork?.profile ?? openCover?.palette;
+  const useReviewedPalette = reviewedPalette && !artwork?.profile && !openCover?.palette;
+  const appearance = artwork?.profile ?? openCover?.palette ?? reviewedPalette;
   const cover = artwork?.preview ?? openCover?.album.url;
   const recipe = appearance?.recipe ?? "blue-hour";
   const lighting = appearance?.accentLight ?? appearance?.dominant ?? "#455474";
@@ -163,7 +167,10 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const [system, setSystem] = useState(systemAccessibility);
   const contrast = preferences.highContrast || system.highContrast;
   const reducedMotion = preferences.reducedMotion || system.reducedMotion;
-  const titleFont = appearance ? albumFonts.sans : albumFonts["serif-italic"];
+  const reviewedTitle = reviewedStyle && !selected.font && !selected.lettering && !preference.value &&
+    (!profile?.roles["album-title"] || profile.roles["album-title"].method === "neutral-fallback") ? reviewedStyle.typography : undefined;
+  const titleFont = reviewedTitle ? { family: `${reviewedTitle.family}, "DM Sans", sans-serif`, style: "normal" }
+    : appearance ? albumFonts.sans : albumFonts["serif-italic"];
   useListeningTheme(player, { colors, lighting, contrast, reducedMotion, angular: recipe === "afterimage",
     accent: Boolean(appearance?.accentLight), family: titleFont.family, style: titleFont.style });
   const host = useRef<HTMLDivElement>(null);
@@ -483,7 +490,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
         <div className="studio-youtube-video" ref={host} />
         <section className="demo-lyric-column" aria-label={synced ? "Synced lyrics" : "Lyrics"}>
           <header className="demo-stage-heading">
-            <span dir="auto">{profile && album ?
+            <span dir="auto" style={reviewedTitle ? { fontFamily: titleFont.family } : undefined}>{profile && album ?
               <TypographyTitle text={album} direction={shown.selected.direction} face={shown.selected.font} family={shown.family}
                 accessible={contrast}
                 axes={shown.selected.axes} lettering={shown.selected.lettering} /> : album}</span>
@@ -547,6 +554,8 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
         </>}
       </section>}
       <div className="studio-actions">
+        {useReviewedPalette && reviewedStyle &&
+          <a href={reviewedStyle.palette.source}>Palette from {reviewedStyle.palette.credit}</a>}
         {artwork && profile?.cover && <a href={profile.cover.source}>Cover art by {profile.cover.rightsHolder}</a>}
         <a href={sourceUrl} target="_blank" rel="noreferrer">Open on YouTube (new tab)</a>
         <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube terms</a>

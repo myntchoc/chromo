@@ -91,6 +91,13 @@ async function fetchOpenAlbumCover(link: string, getToken: () => Promise<string 
     // An eligible image can display in an img even when its host blocks browser pixel access.
     return { album, program, file: undefined, typography };
   }
+  const remote = await readRemoteArtwork(cover, album.sha1, signal);
+  if (!remote) return;
+  const verifiedTypography = typography && await hashBytes(remote.bytes) === typography.sha256 ? typography : undefined;
+  return { album, program, file: remote.file, typography: verifiedTypography };
+}
+
+async function readRemoteArtwork(cover: Response, sha1: string, signal: AbortSignal) {
   const mime = cover.headers.get("content-type")?.split(";")[0];
   if (!cover.ok || !cover.body || !mime || !["image/jpeg", "image/png", "image/webp"].includes(mime)) {
     await cover.body?.cancel();
@@ -112,9 +119,26 @@ async function fetchOpenAlbumCover(link: string, getToken: () => Promise<string 
   const file = new Blob(chunks, { type: mime });
   const bytes = await file.arrayBuffer();
   const hash = await crypto.subtle.digest("SHA-1", bytes);
-  if (Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("") !== album.sha1 || signal.aborted) return;
-  const verifiedTypography = typography && await hashBytes(bytes) === typography.sha256 ? typography : undefined;
-  return { album, program, file, typography: verifiedTypography };
+  if (Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("") !== sha1 || signal.aborted) return;
+  return { file, bytes };
+}
+
+export function useRemoteArtworkPalette(source: { url: string; sha1: string } | undefined) {
+  const [loaded, setLoaded] = useState<{ source: NonNullable<typeof source>; profile: NonNullable<ReturnType<typeof artworkProfile>> }>();
+  useEffect(() => {
+    if (!source) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+    void (async () => {
+      const response = await fetch(source.url, { credentials: "omit", referrerPolicy: "no-referrer", signal });
+      const remote = await readRemoteArtwork(response, source.sha1, signal);
+      if (!remote) return;
+      const sample = await sampleArtwork(remote.file, previewSize, () => !signal.aborted);
+      if (sample && !signal.aborted) setLoaded({ source, profile: sample.profile });
+    })().catch(() => {});
+    return () => controller.abort();
+  }, [source]);
+  return loaded?.source === source ? loaded?.profile : undefined;
 }
 
 async function canDecodeRemoteCover(src: string, signal: AbortSignal) {

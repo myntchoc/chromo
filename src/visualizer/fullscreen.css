@@ -26,16 +26,17 @@
   }
 }
 
-body:has(.demo-player:is([data-fullscreen], [data-stage-fullscreen])) { overflow: hidden; }
-.chromo-demo:has(.demo-player:is([data-fullscreen], [data-stage-fullscreen])) > .studio-header { display: none; }
-.demo-player:is([data-fullscreen], [data-stage-fullscreen]) {
+body:has(:is(.demo-player[data-fullscreen], .studio-playback[data-stage-fullscreen])) { overflow: hidden; }
+.chromo-demo:has(:is(.demo-player[data-fullscreen], .studio-playback[data-stage-fullscreen])) > .studio-header { display: none; }
+:is(.demo-player[data-fullscreen], .studio-playback[data-stage-fullscreen]) {
   width: 100%;
   height: 100dvh;
   overflow: auto;
   overscroll-behavior: contain;
 }
-.demo-player:is([data-fullscreen="viewport"], [data-stage-fullscreen="viewport"]) { position: fixed; inset: 0; z-index: 10; }
-.demo-player[data-stage-fullscreen] { background: var(--studio); }
+:is(.demo-player[data-fullscreen="viewport"], .studio-playback[data-stage-fullscreen="viewport"]) { position: fixed; inset: 0; z-index: 10; }
+.studio-playback[data-stage-fullscreen] { background: var(--studio); }
+.studio-playback[data-stage-fullscreen] .demo-lyrics-expand { display: none; }
 
 .demo-player[data-fullscreen] :is(.demo-now-playing, .demo-visual-options, .demo-controls, .demo-stage-heading .demo-badge, .demo-lyric-column > footer) {
   display: none;

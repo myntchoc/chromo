@@ -75,6 +75,21 @@ describe("artwork themes", () => {
     expect(rgb(colors[2])[1]).toBeGreaterThan(rgb(colors[2])[2]);
   });
 
+  it("preserves readable labels where light complementary cover colors overlap", () => {
+    const source = [[243, 66, 34, 255], [196, 253, 247, 255], [29, 169, 66, 255], [14, 222, 76, 255]];
+    const profile = artworkProfile(new Uint8ClampedArray([60, 47, 34, 21].flatMap((count, i) => Array(count).fill(source[i]).flat())));
+    if (!profile) throw new Error("Expected cover profile");
+    const { colors } = backdropTones(profile.recipe, profile, profile.dominant, profile.accentLight ?? profile.dominant);
+    const [base, lead, edge] = colors.map(rgb);
+    if (!base || !lead || !edge) throw new Error("Expected backdrop colors");
+    for (let first = 0; first <= 10; first++) {
+      for (let second = 0; second <= 10 - first; second++) {
+        const blended = (i: 0 | 1 | 2) => (lead[i] * first + edge[i] * second + base[i] * (10 - first - second)) / 10;
+        expect(ratio([blended(0), blended(1), blended(2)], rgb(profile.palette.muted))).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it("keeps prominent cool and warm colors on artwork with a neutral dark mode", () => {
     const pixels = new Uint8ClampedArray([
       ...Array.from({ length: 43 }, () => [30, 30, 30, 255]).flat(),

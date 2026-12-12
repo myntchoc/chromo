@@ -182,9 +182,14 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(timeline).toHaveAttribute("aria-valuetext", "0:00 of 3:05");
   await player.getByRole("button", { name: "Play", exact: true }).click();
   await expect(player.getByRole("button", { name: "Pause", exact: true })).toBeEnabled();
+  await player.getByRole("button", { name: "Enter fullscreen", exact: true }).click();
+  await expect(page.locator(".studio-playback")).toHaveAttribute("data-stage-fullscreen", /native|viewport/);
   await page.evaluate(() => window.dispatchEvent(new Event("fixture-ended")));
   await expect(page).toHaveURL(/\/player\?youtube=1/);
   await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
+  await expect(page.locator(".studio-playback")).toHaveAttribute("data-stage-fullscreen", /native|viewport/);
+  await expect(page.locator(".studio-youtube-video iframe")).toBeVisible();
+  await page.getByRole("button", { name: "Exit fullscreen", exact: true }).click();
   await expect(page.locator(".demo-now-playing").getByText("Fixture artist", { exact: true })).toBeVisible();
   await expect(page.getByText("Reviewed edition", { exact: true })).toBeVisible();
   expect(typographyLookups).toEqual([playlistId]);

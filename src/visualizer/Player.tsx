@@ -8,7 +8,7 @@ import "@fontsource/archivo-black/400.css";
 import "@fontsource/noto-sans/400.css";
 import "@fontsource/noto-sans-arabic/400.css";
 import type { Preferences } from "../../shared/contracts";
-import { Cover, ExpandIcon, FullscreenMotif, mascotDesktop, PlaybackMascot } from "./Artwork";
+import { Cover, FullscreenMotif, mascotDesktop, PlaybackMascot } from "./Artwork";
 import { AlbumThemeInspector } from "./AlbumThemeInspector";
 import { type AlbumFont, albumFonts, recipeFonts, albumFontSample } from "./album-fonts";
 import { audioMeter, restingBands } from "./audio-bands";
@@ -132,9 +132,10 @@ export function PlaybackTimeline({ position, duration, status, seek }: {
   </div>;
 }
 
-export function Player({ track, options, changeOptions, preferences, stepTrack, nextLocal, localPositions, getToken, lyricAccess, sourceSettingsReady = true, cache, themeView, openSettings, recordingChoices, embeddedMediaReader, artworks, miniature, stageSettings }: {
+export function Player({ track, options, changeOptions, preferences, stepTrack, nextLocal, localPositions, getToken, lyricAccess, sourceSettingsReady = true, cache, themeView, openSettings, recordingChoices, embeddedMediaReader, artworks, miniature, stageSettings, fullscreenControl }: {
   miniature?: boolean;
   stageSettings?: StageSettings;
+  fullscreenControl: ReactNode;
   track: PlaybackTrack;
   options: SongOptions;
   changeOptions: ChangeSourceOptions;
@@ -174,7 +175,7 @@ export function Player({ track, options, changeOptions, preferences, stepTrack, 
     <audio preload="metadata" ref={audioRef} />
     <TrackPlayer key={track.id} track={track} options={options} changeOptions={changeOptions}
       preferences={preferences} stepTrack={stepTrack} getToken={getToken} lyricAccess={lyricAccess} sourceSettingsReady={sourceSettingsReady}
-      embeddedMediaReader={embeddedMediaReader} artworks={artworks} miniature={miniature} stageSettings={stageSettings}
+      embeddedMediaReader={embeddedMediaReader} artworks={artworks} miniature={miniature} stageSettings={stageSettings} fullscreenControl={fullscreenControl}
       cache={cache} inspecting={open} setInspecting={themeView?.navigate ?? setInspecting} openSettings={openSettings}
       recordingChoices={recordingChoices} audioRef={audioRef} meter={meter} autoplay={autoplay} localPositions={localPositions}
       onEnded={nextLocal ? () => {
@@ -184,9 +185,10 @@ export function Player({ track, options, changeOptions, preferences, stepTrack, 
   </ListeningPage>;
 }
 
-function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady, cache, inspecting, setInspecting, openSettings, recordingChoices, embeddedMediaReader, artworks, audioRef, meter, autoplay, onEnded, localPositions }: {
+function TrackPlayer({ miniature, stageSettings, fullscreenControl, track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady, cache, inspecting, setInspecting, openSettings, recordingChoices, embeddedMediaReader, artworks, audioRef, meter, autoplay, onEnded, localPositions }: {
   miniature?: boolean;
   stageSettings?: StageSettings;
+  fullscreenControl: ReactNode;
   track: PlaybackTrack;
   options: SongOptions;
   changeOptions: ChangeSourceOptions;
@@ -215,7 +217,7 @@ function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, 
   const [systemReduced, setSystemReduced] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [systemContrast, setSystemContrast] = useState(() => window.matchMedia("(prefers-contrast: more)").matches);
   const configuredReduction = systemReduced || preferences.reducedMotion;
-  const reducedMotion = configuredReduction || (fullscreen.lyrics && fullscreenReduced);
+  const reducedMotion = configuredReduction || (fullscreen.active && fullscreenReduced);
   const endAction = useRef(onEnded);
   useLayoutEffect(() => { endAction.current = onEnded; }, [onEnded]);
   const audioMotion = useRef(false);
@@ -298,7 +300,7 @@ function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, 
   const empty = tier === "none" ? {
     artist: track.kind === "local" ? track.artist : artist,
     heading: instrumental || track.kind === "demo" ? "Instrumental" : "Lyrics unavailable",
-    message: !fullscreen.lyrics || fullscreen.controls ? emptyMessage : undefined,
+    message: !fullscreen.active || fullscreen.controls ? emptyMessage : undefined,
   } : undefined;
 
   const local = useLocalArtwork(artworks, localTrack, embedded.media?.cover, embedded.reading);
@@ -515,7 +517,7 @@ function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, 
   useEffect(() => {
     const desktop = window.matchMedia(mascotDesktop);
     function update() {
-      audioMotion.current = desktop.matches && !reducedMotion && !fullscreen.lyrics && !inspecting;
+      audioMotion.current = desktop.matches && !reducedMotion && !fullscreen.active && !inspecting;
       const audio = audioRef.current;
       if (!audioMotion.current) setBands(restingBands);
       else if (audio && !audio.paused) void meter.current?.start(audio);
@@ -523,7 +525,7 @@ function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, 
     update();
     desktop.addEventListener("change", update);
     return () => desktop.removeEventListener("change", update);
-  }, [audioRef, meter, reducedMotion, fullscreen.lyrics, inspecting]);
+  }, [audioRef, meter, reducedMotion, fullscreen.active, inspecting]);
 
   async function togglePlayback() {
     const audio = audioRef.current;
@@ -574,11 +576,11 @@ function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, 
   function restoreSourceFocus() {
     setSourceView("sources");
     const opener = sourceOpener.current;
-    (opener?.isConnected ? opener : fullscreen.lyrics ? fullscreen.exit.current : sourceTrigger.current)?.focus({ preventScroll: true });
+    (opener?.isConnected ? opener : fullscreen.active ? fullscreen.exit.current : sourceTrigger.current)?.focus({ preventScroll: true });
   }
 
   const stage = useStageView(stageSettings);
-  useStageChrome(playerRef, playbackState === "playing" && !miniature && !inspecting && !fullscreen.lyrics && !reducedMotion);
+  useStageChrome(playerRef, playbackState === "playing" && !miniature && !inspecting && !fullscreen.active && !reducedMotion);
   return (<>
     {inspecting && <AlbumThemeInspector track={track} album={album} recipe={recipe} fontId={fontId} local={local}
       override={options.theme} readingFont={readingFont} preferReadingFont={preferences.preferReadingFont}
@@ -589,15 +591,15 @@ function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, 
       onBack={() => setInspecting(false)} />}
     <section ref={playerRef} className="demo-player chromo-stage" data-stage-view={stage.view} data-lyric-size={stage.size}
       style={{ ...readingStyle, ...activeLayout.roleFonts }} aria-labelledby="track-title" hidden={inspecting}
-      data-fullscreen={fullscreen.lyrics ? fullscreen.mode : undefined}
-      data-stage-fullscreen={fullscreen.active && !fullscreen.lyrics ? fullscreen.mode : undefined} data-reduce-motion={reducedMotion}
+      data-fullscreen={fullscreen.active ? fullscreen.mode : undefined}
+      data-reduce-motion={reducedMotion}
       data-high-contrast={contrast || undefined}>
       <div className="demo-sleeve" data-theme={recipe} data-artwork-palette={palette ? true : undefined}
         data-local-album={localTrack ? true : undefined} data-cover-layout={treatment?.alignment} style={stageStyle}
         data-typography-motion={display?.track.direction.motion} {...stage.touchHandlers}>
-        {!miniature && !contrast && !fullscreen.lyrics && <AlbumBackdrop recipe={recipe} profile={profile} artwork={Boolean(profile)} main={profile?.dominant ?? lighting}
+        {!miniature && !contrast && !fullscreen.active && <AlbumBackdrop recipe={recipe} profile={profile} artwork={Boolean(profile)} main={profile?.dominant ?? lighting}
           accent={profile?.accentLight ?? colors.accent} moving={playbackState === "playing" && !reducedMotion} reducedMotion={reducedMotion} />}
-        {fullscreen.lyrics && !artwork && <FullscreenMotif theme={recipe} />}
+        {fullscreen.active && !artwork && <FullscreenMotif theme={recipe} />}
         <div className="demo-lyric-column" data-lyrics={tier} data-lyric-theme={activeLayout.recipe}>
           <header className="demo-stage-heading">
             <span dir="auto">{display?.album ? <TypographyTitle text={album} direction={display.album.direction} family={display.album.family}
@@ -605,7 +607,7 @@ function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, 
             <span className="demo-badge">{tierLabels[tier]}</span>
           </header>
           <LyricStage lyrics={displayLyrics} positionMs={positionMs} title={track.title} recordingId={track.id} playing={playing} seekCount={seekCount}
-            fullscreen={fullscreen.lyrics} reducedMotion={reducedMotion} readingFont={readingFont} titlePresentation={title} typographyMotion={display?.track.direction.motion}
+            fullscreen={fullscreen.active} reducedMotion={reducedMotion} readingFont={readingFont} titlePresentation={title} typographyMotion={display?.track.direction.motion}
             empty={empty} />
           <footer>
             {tier === "none" ? <button className="demo-import-from-stage" type="button" disabled={duration <= 0}
@@ -617,7 +619,7 @@ function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, 
         {stage.view === "queue" && <StageQueue current={track.id} items={recordingChoices.recordings.map((item) => ({
           ...item, select: () => recordingChoices.select(item.id),
         }))} />}
-        {fullscreen.lyrics && <div className="demo-fullscreen-footer">
+        {fullscreen.active && <div className="demo-fullscreen-footer">
           {fullscreen.controls ? <>
             <div className="demo-fullscreen-actions">
               <button type="button" ref={fullscreen.exit} onClick={fullscreen.leave}>Exit fullscreen</button>
@@ -677,11 +679,8 @@ function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, 
               <option value="2">2×</option>
             </select>
           </label>
-          {(!fullscreen.active || fullscreen.lyrics) && <button type="button" onClick={(event) => void fullscreen.enter("lyrics", event.currentTarget)}>Fullscreen lyrics</button>}
-          <button className="demo-expand" type="button" ref={fullscreen.active && !fullscreen.lyrics ? fullscreen.exit : undefined}
-            onClick={(event) => fullscreen.active ? void fullscreen.leave() : void fullscreen.enter("player", event.currentTarget)}
-            aria-label={fullscreen.active ? "Exit fullscreen" : "Enter fullscreen"}
-            title={fullscreen.active ? "Exit fullscreen" : "Enter fullscreen"}>{fullscreen.active ? "×" : <ExpandIcon />}</button>
+          <button type="button" className="demo-lyrics-expand" onClick={(event) => void fullscreen.enter(event.currentTarget)}>Fullscreen lyrics</button>
+          {fullscreenControl}
         </div>
       </div>
       <SourcePanel dialog={sourceDialog} view={sourceView} setView={setSourceView} onClose={restoreSourceFocus}
@@ -690,8 +689,8 @@ function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, 
         options={options} change={changeOptions}
         playbackAssetId={track.id} recordingTitle={track.title} durationMs={duration * 1000} defaultOffsetMs={preferences.manualLyricOffsetMs}
         lookups={remote.lookups} pinDisabled={pinDisabled} />
-      {!fullscreen.lyrics && error && <p role="status" className="demo-error">Audio could not play. Choose another recording or reload to retry.</p>}
-      {!fullscreen.lyrics && transcript}
+      {!fullscreen.active && error && <p role="status" className="demo-error">Audio could not play. Choose another recording or reload to retry.</p>}
+      {!fullscreen.active && transcript}
     </section>
   </>);
 }

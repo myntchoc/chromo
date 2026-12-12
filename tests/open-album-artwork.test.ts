@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
+import { matchesOpenAlbumRecording } from "../src/visualizer/open-album-recording";
 import { resolveOpenAlbumArtwork } from "../server/open-album-artwork";
 
 const id = "d4743d77-47b2-4c85-b294-f44977d6aa6d";
@@ -57,7 +58,7 @@ describe("open album front artwork", () => {
         }
         return new Response(null, { status: 404 });
       });
-      const artwork = await resolveOpenAlbumArtwork(publisher, { ...options, fetcher });
+      const artwork = (await resolveOpenAlbumArtwork(publisher, { ...options, fetcher }))?.artwork;
       if (result === "CC BY") {
         expect(artwork).toMatchObject({ url, source, sha1, license: "CC-BY-4.0", attribution: "Cover photographer" });
       } else if (result === "CC0") {
@@ -68,7 +69,7 @@ describe("open album front artwork", () => {
     },
   );
 
-  it.each(["match", "alternate edition", "different front", "unlicensed"] as const)(
+  it.each(["match", "incomplete track list", "alternate edition", "different front", "unlicensed"] as const)(
     "resolves a publisher-linked CC0 archive front only when the evidence matches: %s", async (result) => {
       let attempts = 0;
       const fetcher = vi.fn<typeof fetch>().mockImplementation(async (request) => {
@@ -80,9 +81,14 @@ describe("open album front artwork", () => {
           return Response.json({ resource: publisher, relations: [{ type: "purchase for download", release: { id } }] });
         }
         if (url.pathname === `/ws/2/release/${id}`) {
+          expect(url.searchParams.get("inc")?.split(" ")).toContain("recordings");
           return Response.json({ id, title: "Digital edition", "artist-credit": [{ name: "Artist" }], relations: [
             { type: "purchase for download", url: { resource: publisher } },
             { type: "download for free", url: { resource: archive } },
+          ], media: [
+            { "track-count": result === "incomplete track list" ? 3 : 2, tracks: [
+              { title: "Opening", length: 180000 }, { title: "Closing", length: null },
+            ] },
           ] });
         }
         if (url.hostname === "coverartarchive.org") {
@@ -115,11 +121,15 @@ describe("open album front artwork", () => {
       });
 
       const actual = await resolveOpenAlbumArtwork(publisher, { ...options, fetcher });
-      if (result === "match") expect(actual).toEqual({
-        title: "Digital edition", artist: "Artist", reference: { provider: "musicbrainz-release", id },
-        url: "https://archive.org/download/public-edition/cover.jpg", source: archive, license: "CC0-1.0", sha1: hash,
-      });
-      else expect(actual).toBeUndefined();
+      if (result === "match" || result === "incomplete track list") {
+        expect(actual?.artwork).toEqual({
+          title: "Digital edition", artist: "Artist", reference: { provider: "musicbrainz-release", id },
+          url: "https://archive.org/download/public-edition/cover.jpg", source: archive, license: "CC0-1.0", sha1: hash,
+        });
+        expect(actual?.program).toEqual(result === "match" ? [
+          { title: "Opening", durationMs: 180000 }, { title: "Closing", durationMs: undefined },
+        ] : undefined);
+      } else expect(actual).toBeUndefined();
     },
   );
 
@@ -168,7 +178,7 @@ describe("open album front artwork", () => {
         }
         return new Response(null, { status: 404 });
       });
-      const artwork = await resolveOpenAlbumArtwork(publisher, { ...options, fetcher });
+      const artwork = (await resolveOpenAlbumArtwork(publisher, { ...options, fetcher }))?.artwork;
       if (result === "match") expect(artwork).toEqual({
         reference: { provider: "musicbrainz-release", id }, title: "Digital Edition", artist: "Artist",
         url, source, sha1: hash, attribution, license: "CC-BY-4.0",
@@ -180,4 +190,56 @@ describe("open album front artwork", () => {
       else expect(artwork).toBeUndefined();
     },
   );
+});
+
+describe("open album playback association", () => {
+  const pianist = "Kimiko Ishizaka";
+  const clavier = { title: "The Well‐Tempered Clavier, Book I (BWV 846–893)", artist: pianist };
+  const clavierMovements = [
+    { title: "The Well‐Tempered Clavier, Book I: Fugue XXIV in B minor, BWV 869", durationMs: 482000 },
+    { title: "The Well‐Tempered Clavier, Book I: Prelude XXIV in B minor, BWV 869", durationMs: 148000 },
+  ];
+  const goldberg = { title: "J.S. Bach: “Open” Goldberg Variations, BWV 988 (Piano)", artist: pianist };
+  const variations = [
+    { title: "Goldberg Variations, BWV 988: Variatio 18 a 1 Clav. Canone alla Sexta", durationMs: 109000 },
+    { title: "Goldberg Variations, BWV 988: Variatio 27 a 2 Clav. Canone alla Nona / Variatio 28 a 2 Clav.", durationMs: 257000 },
+    { title: "Goldberg Variations, BWV 988: Variatio 30 a 1 Clav. Quodlibet", durationMs: 121000 },
+  ];
+
+  it.each([
+    ["J.S. Bach, The Well-Tempered Clavier, Book I, Fugue No 24 in B Minor, BWV 869", 483000, true],
+    ["J.S. Bach, The Well-Tempered Clavier, Book I, Fugue No 24 in B Minor, BWV 869", 700000, false],
+    ["J.S. Bach, The Well-Tempered Clavier, Book I, Prelude No 24 in B Minor, BWV 869", 483000, false],
+    ["Kimiko Ishizaka at the Arizona Bach Festival (2014), J.S. Bach, Well-Tempered Clavier, BWV 856-860", 1249000, false],
+    ["Well-Tempered Clavier (J.S. Bach), Book 1, Kimiko Ishizaka, piano", 629000, true],
+    ["Well-Tempered Clavier (J.S. Bach), Book 2, Kimiko Ishizaka, piano", 629000, false],
+  ] as const)("compares named movement or complete program and runtime: %s", (title, durationMs, expected) => {
+    expect(matchesOpenAlbumRecording(clavier, clavierMovements, { title, durationMs })).toBe(expected);
+  });
+
+  it.each([
+    ["18 Goldberg Variations (J.S. Bach) complete with score. Kimiko Ishizaka, piano.", 110000, true],
+    ["27 28 Goldberg Variations (J.S. Bach) complete with score. Kimiko Ishizaka, piano.", 258000, true],
+    ["30 Quodlibet, Goldberg Variations (J.S. Bach) complete with score. Kimiko Ishizaka, piano.", 122000, true],
+    ["30 Sonata, Goldberg Variations (J.S. Bach) complete with score. Kimiko Ishizaka, piano.", 122000, false],
+    ["27 Goldberg Variations (J.S. Bach) complete with score. Kimiko Ishizaka, piano.", 258000, false],
+    ["Bach's Goldberg Variations: Vario 18, shown on a keyboard (BWV 988)", 109000, true],
+    ["Bach's Goldberg Variations: Vario 18, shown on a keyboard (BWV 987)", 109000, false],
+    ["Cute Puppy plays Goldberg Variations on a Bösendorfer piano", 250000, false],
+    ["100 Goldberg Variations", 203000, false],
+  ] as const)("does not assign a variation from release link or duration alone: %s", (title, durationMs, expected) => {
+    expect(matchesOpenAlbumRecording(goldberg, variations, { title, durationMs })).toBe(expected);
+  });
+
+  it("abstains for missing duration or more than one plausible track", () => {
+    const title = "Opening";
+    const durationMs = 180000;
+    const known = { title, durationMs };
+    const unknown = { title };
+    expect(matchesOpenAlbumRecording(clavier, [known], unknown)).toBe(false);
+    expect(matchesOpenAlbumRecording(clavier, [unknown], known)).toBe(false);
+    expect(matchesOpenAlbumRecording(clavier, [known, unknown], known)).toBe(false);
+    expect(matchesOpenAlbumRecording(clavier, [known, { title, durationMs: 184000 }], known)).toBe(false);
+    expect(matchesOpenAlbumRecording(clavier, [known, { title, durationMs: 240000 }], known)).toBe(true);
+  });
 });

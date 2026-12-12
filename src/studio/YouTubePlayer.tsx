@@ -80,6 +80,7 @@ export type YouTubePlayback = {
   artist?: string;
   sourceUrl: string;
   publisherAlbumUrl?: string;
+  durationMs?: number;
   typographyReference: ReleaseReference | undefined;
   albumReference?: ReleaseReference;
   album?: string;
@@ -101,7 +102,7 @@ export function youtubePlaybackFor(imported: ImportedLibrary | null, index: numb
     ? lyricLookupRequest.safeParse({ title: item.title, artist, album, durationMs: item.durationMs }).data
     : undefined;
   return { id: item.id, title: item.title, artist, album, albumReference, sourceUrl, live: item.youtubeVideo.broadcast === "live",
-    publisherAlbumUrl: item.youtubeVideo.publisherAlbumUrl, typographyReference: playlistTypographyReference(item), recording };
+    publisherAlbumUrl: item.youtubeVideo.publisherAlbumUrl, durationMs: item.durationMs, typographyReference: playlistTypographyReference(item), recording };
 }
 
 const noLyrics: Lyrics = { kind: "none" };

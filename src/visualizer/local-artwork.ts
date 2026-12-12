@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { type AlbumFont, albumFonts, recipeFonts } from "./album-fonts";
 import { albumTitle, coverComposition, coverSignature, coverTreatment, sameCover } from "./cover-composition";
 import { artworkProfile, type ThemeRecipe } from "./palette";
+import { matchesOpenAlbumRecording } from "./open-album-recording";
 import type { LocalTrack } from "./playback";
 import { artworkDirection, hashBytes, typographyAsset } from "./typography";
 import { maxOpenAlbumArtworkBytes, openAlbumArtworkPayload } from "../../shared/open-album-artwork";
@@ -79,7 +80,7 @@ async function fetchOpenAlbumCover(link: string, getToken: () => Promise<string 
   const payload = openAlbumArtworkPayload.safeParse(await response.json()).data;
   const album = payload?.artwork;
   if (!album) return;
-  const typography = payload.typography;
+  const { program, typography } = payload;
   let cover: Response;
   try {
     cover = await fetch(album.url, { credentials: "omit", referrerPolicy: "no-referrer", signal });
@@ -87,7 +88,7 @@ async function fetchOpenAlbumCover(link: string, getToken: () => Promise<string 
     signal.throwIfAborted();
     if (!(error instanceof TypeError)) throw error;
     // An eligible image can display in an img even when its host blocks browser pixel access.
-    return { album, file: undefined, typographyReference: typography?.reference };
+    return { album, program, file: undefined, typography };
   }
   const mime = cover.headers.get("content-type")?.split(";")[0];
   if (!cover.ok || !cover.body || !mime || !["image/jpeg", "image/png", "image/webp"].includes(mime)) {
@@ -111,20 +112,25 @@ async function fetchOpenAlbumCover(link: string, getToken: () => Promise<string 
   const bytes = await file.arrayBuffer();
   const hash = await crypto.subtle.digest("SHA-1", bytes);
   if (Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("") !== album.sha1 || signal.aborted) return;
-  const typographyReference = typography && await hashBytes(bytes) === typography.sha256
-    ? typography.reference : undefined;
-  return { album, file, typographyReference };
+  const verifiedTypography = typography && await hashBytes(bytes) === typography.sha256 ? typography : undefined;
+  return { album, program, file, typography: verifiedTypography };
 }
 
 type OpenAlbumPresentation = {
   album: NonNullable<Awaited<ReturnType<typeof fetchOpenAlbumCover>>>["album"];
+  program: NonNullable<Awaited<ReturnType<typeof fetchOpenAlbumCover>>>["program"];
   palette?: NonNullable<ReturnType<typeof artworkProfile>>;
   aspectRatio?: number;
   direction?: ReturnType<typeof artworkDirection>;
-  typographyReference?: NonNullable<Awaited<ReturnType<typeof fetchOpenAlbumCover>>>["typographyReference"];
+  typography?: NonNullable<Awaited<ReturnType<typeof fetchOpenAlbumCover>>>["typography"];
 };
 
-export function useOpenAlbumArtwork(link: string | undefined, nextLink: string | undefined, getToken?: () => Promise<string | null>) {
+export function useOpenAlbumArtwork(
+  recording: { publisherAlbumUrl?: string; title: string; durationMs?: number } | undefined,
+  nextLink: string | undefined,
+  getToken?: () => Promise<string | null>,
+) {
+  const link = recording?.publisherAlbumUrl;
   const requests = useRef(new Map<string, { controller: AbortController; ready: Promise<void>; prefetched: boolean }>());
   const [loaded, setLoaded] = useState(() => new Map<string, OpenAlbumPresentation>());
   useEffect(() => {
@@ -153,7 +159,7 @@ export function useOpenAlbumArtwork(link: string | undefined, nextLink: string |
           if (active.get(url)?.controller === controller) active.delete(url);
           return;
         }
-        const presentation = { album: cover.album, typographyReference: cover.typographyReference };
+        const presentation = { album: cover.album, program: cover.program, typography: cover.typography };
         publish(presentation);
         if (!cover.file) return;
         const sample = await sampleArtwork(cover.file, previewSize, () => !signal.aborted);
@@ -184,7 +190,10 @@ export function useOpenAlbumArtwork(link: string | undefined, nextLink: string |
       active.clear();
     };
   }, []);
-  return link && getToken ? loaded.get(link) : undefined;
+  const selected = link && getToken ? loaded.get(link) : undefined;
+  if (recording && selected?.program && matchesOpenAlbumRecording(selected.album, selected.program, recording)) {
+    return selected;
+  }
 }
 
 async function scanCoverLettering(cover: Blob, signal: AbortSignal): Promise<Scan> {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { commonsArtworkUrl, maxOpenAlbumArtworkBytes, openAlbumArtwork, publisherAlbumUrl as albumLink } from "../shared/open-album-artwork";
+import { commonsArtworkUrl, maxOpenAlbumArtworkBytes, openAlbumArtwork, openAlbumProgram, openAlbumTrack, publisherAlbumUrl as albumLink } from "../shared/open-album-artwork";
 import { releaseReference } from "../shared/typography";
 import { jpegWithoutHarmlessExif } from "./jpeg-image-identity";
 import { imageDigest, readCoverBytes } from "./open-album-image";
@@ -15,10 +15,28 @@ const releaseLinks = z.object({
 });
 const releaseInfo = z.object({
   id: z.string(),
+  media: z.unknown().optional(),
   title: z.string().min(1).max(500),
   "artist-credit": z.array(z.object({ name: z.string(), joinphrase: z.string().default("") })).min(1).max(30),
   relations: z.array(z.object({ type: z.string(), url: z.object({ resource: z.string() }).optional() })).max(100),
 });
+const catalogMedia = z.array(z.object({
+  "track-count": z.number().int().nonnegative(),
+  tracks: z.array(z.object({ title: openAlbumTrack.shape.title, length: openAlbumTrack.shape.durationMs.nullish() })).max(256),
+})).min(1).max(32);
+
+function releaseProgram(value: unknown) {
+  const media = catalogMedia.safeParse(value).data;
+  if (!media?.every((disc) => disc.tracks.length === disc["track-count"])) return;
+  return openAlbumProgram.safeParse(media.flatMap(({ tracks }) =>
+    tracks.map(({ title, length }) => ({ title, durationMs: length ?? undefined })))).data;
+}
+
+type ArtworkResolution = {
+  artwork: z.infer<typeof openAlbumArtwork>;
+  program: z.infer<typeof openAlbumProgram> | undefined;
+};
+
 const coverIndex = z.object({
   images: z.array(z.object({ front: z.boolean(), approved: z.boolean(), image: z.string() })).max(100),
 });
@@ -185,7 +203,7 @@ export async function resolveOpenAlbumArtwork(publisherAlbumUrl: string, options
     return imports?.length === 1 ? imports[0] : undefined;
   };
 
-  let reviewedCover: Promise<z.infer<typeof openAlbumArtwork> | undefined> | undefined;
+  let reviewedCover: Promise<ArtworkResolution | undefined> | undefined;
   try {
     const lookup = new URL("https://musicbrainz.org/ws/2/url");
     lookup.search = new URLSearchParams({ resource: publisher, inc: "release-rels", fmt: "json" }).toString();
@@ -196,12 +214,16 @@ export async function resolveOpenAlbumArtwork(publisherAlbumUrl: string, options
     if (!reference) return;
 
     const details = new URL(`https://musicbrainz.org/ws/2/release/${reference.id}`);
-    details.searchParams.set("inc", "url-rels artist-credits");
+    details.searchParams.set("inc", "url-rels artist-credits recordings");
     details.searchParams.set("fmt", "json");
     const release = await request(details, releaseInfo);
     if (release?.id !== reference.id ||
         !release.relations.some(({ url }) => url?.resource === publisher)) return;
     const artist = release["artist-credit"].map(({ name, joinphrase }) => name + joinphrase).join("");
+
+    const program = releaseProgram(release.media);
+    const resolved = (artwork: z.infer<typeof openAlbumArtwork> | undefined): ArtworkResolution | undefined =>
+      artwork ? { artwork, program } : undefined;
 
     // Commons can identify a reviewed front directly from its credited publisher,
     // even when another catalog has a different encoding of the same cover.
@@ -240,7 +262,7 @@ export async function resolveOpenAlbumArtwork(publisherAlbumUrl: string, options
             reference, title: release.title, artist, ...usage,
             url: url.href, source: front.descriptionurl, sha1: front.sha1,
           }).data;
-          if (reviewed) return reviewed;
+          if (reviewed) return resolved(reviewed);
         }
       }
     }).catch(() => undefined);
@@ -272,11 +294,11 @@ export async function resolveOpenAlbumArtwork(publisherAlbumUrl: string, options
         entry.format === "Item Image" && /^[a-z0-9][a-z0-9_. -]{0,180}\.(?:jpe?g|png|webp)$/i.test(entry.name) &&
         entry.size !== undefined && entry.size > 0 && entry.size <= maxOpenAlbumArtworkBytes);
       if (image?.sha1 && (!(image.licenseurl || image.rights) || permitsOpenUse(image.licenseurl, image.rights))) {
-        return cover({
+        return resolved(cover({
           url: `https://archive.org/download/${identifier}/${encodeURIComponent(image.name)}`,
           source: `https://archive.org/details/${identifier}`,
           sha1: image.sha1,
-        }) ?? reviewedCover;
+        })) ?? reviewedCover;
       }
     }
 
@@ -296,11 +318,11 @@ export async function resolveOpenAlbumArtwork(publisherAlbumUrl: string, options
     if (!licensedBytes || await imageDigest("SHA-256", normalized) !== await imageDigest("SHA-256", licensedBytes)) return reviewedCover;
     const letteringTitle = observedLabel(licensed.imageTitle, release.title);
     const letteringArtist = observedLabel(licensed.imageArtist, artist);
-    return openAlbumArtwork.safeParse({
+    return resolved(openAlbumArtwork.safeParse({
       reference, title: release.title, artist, ...licensed.usage,
       url: licensed.url, source: licensed.source, sha1: licensed.sha1,
       ...((letteringTitle || letteringArtist) && { lettering: { title: letteringTitle, artist: letteringArtist } }),
-    }).data ?? reviewedCover;
+    }).data) ?? reviewedCover;
   } catch {
     return reviewedCover;
   }

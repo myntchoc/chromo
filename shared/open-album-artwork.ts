@@ -36,8 +36,15 @@ export const openAlbumTypography = z.strictObject({
   sha256: assetHash,
 });
 
+export const openAlbumTrack = z.object({
+  title: z.string().trim().min(1).max(500),
+  durationMs: z.number().int().positive().max(86_400_000).optional(),
+});
+export const openAlbumProgram = z.array(openAlbumTrack).min(1).max(256);
+
 export const openAlbumArtworkPayload = z.object({
   artwork: openAlbumArtwork.nullable(),
+  program: openAlbumProgram.optional(),
   typography: openAlbumTypography.optional(),
 });
 

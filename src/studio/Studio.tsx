@@ -152,9 +152,22 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   useEffect(() => {
     if (getToken) return;
     function refreshCollections(event: StorageEvent) {
-      if (event.key !== null && !event.key.startsWith(collectionsStorageKey)) return;
-      setLibraries((current) => [...current.filter(({ via }) => via === "service"),
-        ...browserCollections().map((item) => ({ ...item, files: current.find(({ key }) => key === item.key)?.files ?? {} }))]);
+      if (event.key === null) {
+        setLibraries((current) => current.filter(({ via }) => via === "service"));
+        return;
+      }
+      if (!event.key.startsWith(collectionsStorageKey)) return;
+      const removedKey = event.key.slice(collectionsStorageKey.length);
+      if (event.newValue === null) {
+        setLibraries((current) => current.filter(({ key }) => key !== removedKey));
+        return;
+      }
+      try {
+        const item = savedPlaylist.parse(JSON.parse(event.newValue));
+        if (item.key !== removedKey) return;
+        setLibraries((current) => [{ ...item, via: "file", completion: "complete",
+          files: current.find(({ key }) => key === item.key)?.files ?? {} }, ...current.filter(({ key }) => key !== item.key)]);
+      } catch { /* Ignore another tab's invalid playlist rather than dropping the loaded collection. */ }
     }
     window.addEventListener("storage", refreshCollections);
     return () => window.removeEventListener("storage", refreshCollections);
@@ -274,7 +287,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const pairedTrack = paired.find((file) => file.id === trackId);
   const localTrack = localRecordings.find(({ id }) => id === trackId);
   const track = localTrack ?? pairedTrack ?? demo;
-  const localQueue = useMemo(() => [...paired, ...localRecordings], [localRecordings, paired]);
+  const localQueue = pairedTrack ? paired : localRecordings;
   const localQueuePosition = track && track.kind === "local" ? localQueue.findIndex(({ id }) => id === track.id) : -1;
   const nextLocalTrack = localQueuePosition >= 0 ? localQueue[localQueuePosition + 1] : undefined;
   const playerPage = listening && Boolean(track || youtubePlayback);
@@ -527,11 +540,12 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
         openSettings={() => navigate("/settings")}
         recordingChoices={{
           recordings: track.kind === "demo" ? demoTracks.map(({ id, title, theme }) => ({ id, title, detail: albumLabels[theme] })) : [
-            ...Object.entries(trackLibrary?.files ?? {}).map(([position, recording]) => localRecordingChoice(recording, `Playlist entry ${Number(position) + 1}`)),
-            ...localRecordings.map((recording, index) => localRecordingChoice(recording, `Local recording ${index + 1}`)),
+            ...(trackLibrary ? Object.entries(trackLibrary.files).map(([position, recording]) =>
+              localRecordingChoice(recording, `Playlist entry ${Number(position) + 1}`))
+              : localRecordings.map((recording, index) => localRecordingChoice(recording, `Local recording ${index + 1}`))),
           ],
           select: (id) => {
-            const next = (track.kind === "demo" ? demoTracks : [...paired, ...localRecordings]).find((option) => option.id === id);
+            const next = (track.kind === "demo" ? demoTracks : localQueue).find((option) => option.id === id);
             if (next) commitRoute(playerRoute(next.id), false, "page");
           },
           openLibrary: () => navigate("/library"),
@@ -572,7 +586,6 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
           preferences={preferences} youtubePath={selectedLibrary ? (index) => youtubePath(index, selectedLibrary.key) : undefined} songOptions={songs.options}
           clearImport={() => {
             if (!selectedLibrary) return;
-            for (const recording of Object.values(selectedLibrary.files)) discardRecording(recording);
             if (selectedLibrary.via === "file") {
               if (getToken) {
                 deletedCollections.current.add(selectedLibrary.key);
@@ -583,6 +596,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
                 catch { setLibraryStorageError(true); return; }
               }
             }
+            for (const recording of Object.values(selectedLibrary.files)) discardRecording(recording);
             setLibrary(() => null, selectedLibrary.key);
             if (playbackListKey === selectedLibrary.key) {
               setPlayingRoute(undefined);

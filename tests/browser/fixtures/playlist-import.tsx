@@ -7,11 +7,12 @@ const callback = window.location.search;
 const query = new URLSearchParams(callback);
 const pendingAccount = query.has("pendingAccount");
 const slowAccountToken = query.has("slowAccountToken");
+const pendingImport = query.has("pendingImport");
 const pendingLocalAudio = query.has("pendingLocalAudio");
 const signInDraft = query.has("signInDraft");
 const resumeDraft = query.has("resumeDraft");
 const route = pendingAccount || slowAccountToken ? "/settings" : pendingLocalAudio ? "/local-audio" : resumeDraft ? "/import?resume=1"
-  : signInDraft ? "/import" : callback ? `/import/spotify${callback}` : "/import";
+  : signInDraft || pendingImport ? "/import" : callback ? `/import/spotify${callback}` : "/import";
 window.history.replaceState(null, "", route);
 let tokenReady = !slowAccountToken;
 window.addEventListener("fixture-token-ready", () => { tokenReady = true; }, { once: true });
@@ -27,6 +28,6 @@ function RestoringSession() {
 }
 const root = document.getElementById("root");
 if (root) createRoot(root).render(pendingAccount ? <StudioShell signInAvailable={false} />
-  : pendingLocalAudio ? <RestoringSession />
+  : pendingLocalAudio || pendingImport ? <RestoringSession />
   : signInDraft ? <StudioShell signInAvailable />
     : <StudioShell getToken={getToken} sessionId="fixture-session" accountId="user_fixture" />);

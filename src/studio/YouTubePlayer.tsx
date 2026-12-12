@@ -454,7 +454,7 @@ export function YouTubePlayer({ playback, profile, artwork, getToken, preference
           </header>
           <LyricStage lyrics={synced ? timedStage : noLyrics} positionMs={(position ?? 0) + offsetMs}
             title={title} recordingId={id} fullscreen={false} playing={playing} seekCount={seekCount}
-            titlePresentation={profile ? heading : undefined}
+            titlePresentation={profile ? heading : undefined} typographyMotion={profile ? shown.track.direction.motion : undefined}
             reducedMotion={reducedMotion} readingFont={readingFont}
             empty={{ artist: recording?.artist }} />
           <footer>

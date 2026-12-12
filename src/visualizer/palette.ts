@@ -64,6 +64,19 @@ function oklab([red, green, blue]: Rgb): Rgb {
   ];
 }
 
+function fromOklab(lightness: number, a: number, b: number): Rgb {
+  const l = (lightness + .3963377774 * a + .2158037573 * b) ** 3;
+  const m = (lightness - .1055613458 * a - .0638541728 * b) ** 3;
+  const s = (lightness - .0894841775 * a - 1.2914855480 * b) ** 3;
+  const channel = (value: number) => {
+    const bounded = Math.max(0, Math.min(1, value));
+    return Math.round(255 * (bounded <= .0031308 ? 12.92 * bounded : 1.055 * bounded ** (1 / 2.4) - .055));
+  };
+  return [channel(4.0767416621 * l - 3.3077115913 * m + .2309699292 * s),
+    channel(-1.2684380046 * l + 2.6097574011 * m - .3413193965 * s),
+    channel(-.0041960863 * l - .7034186147 * m + 1.7076147010 * s)];
+}
+
 export function ratio(a: Rgb, b: Rgb): number {
   const first = luminance(a);
   const second = luminance(b);
@@ -86,6 +99,8 @@ const chroma = (rgb: Rgb) => Math.max(...rgb) - Math.min(...rgb);
 
 export function artworkProfile(pixels: Uint8ClampedArray): ArtworkProfile | undefined {
   const bins = new Map<number, { count: number; red: number; green: number; blue: number }>();
+  const hueBuckets = Array.from({ length: 12 }, () => 0);
+  const hues: { hue: number; color: Rgb }[] = [];
   let area = 0;
   let lightness = 0;
   for (let pixel = 0; pixel + 3 < pixels.length; pixel += 4) {
@@ -102,7 +117,15 @@ export function artworkProfile(pixels: Uint8ClampedArray): ArtworkProfile | unde
     bucket.blue += blue;
     bins.set(key, bucket);
     area += 1;
-    lightness += luminance([red, green, blue]);
+    const color: Rgb = [red, green, blue];
+    lightness += luminance(color);
+    const [, a, b] = oklab(color);
+    if (Math.hypot(a, b) >= .025) {
+      const hue = (Math.atan2(b, a) * 180 / Math.PI + 360) % 360;
+      const bucket = Math.floor(hue / 30);
+      hueBuckets[bucket] = (hueBuckets[bucket] ?? 0) + 1;
+      hues.push({ hue, color });
+    }
   }
   if (!area) return;
 
@@ -128,16 +151,7 @@ export function artworkProfile(pixels: Uint8ClampedArray): ArtworkProfile | unde
   });
   const distinct = candidates.sort((a, b) => b.score - a.score)[0]?.color;
   const profile = paletteProfile(base, distinct, lightness / area > lightPaletteThreshold);
-  const hueBuckets = Array.from({ length: 12 }, () => 0);
-  const hues = swatches.flatMap(({ color, count }) => {
-    const [, a, b] = oklab(color);
-    if (Math.hypot(a, b) < .025) return [];
-    const hue = (Math.atan2(b, a) * 180 / Math.PI + 360) % 360;
-    const bucket = Math.floor(hue / 30);
-    hueBuckets[bucket] = (hueBuckets[bucket] ?? 0) + count;
-    return [{ hue, color, count }];
-  });
-  const chromaticArea = hueBuckets.reduce((total, count) => total + count, 0);
+  const chromaticArea = hues.length;
   if (chromaticArea < area * .08) {
     return { ...profile, backdrop: [profile.dominant, profile.dominant] };
   }
@@ -145,15 +159,15 @@ export function artworkProfile(pixels: Uint8ClampedArray): ArtworkProfile | unde
   const families = hueBuckets.map((count, index) => ({ count, hue: index * 30 + 15 })).sort((a, b) => b.count - a.count);
   const lead = families[0];
   if (!lead) return profile;
-  const second = families.find(({ hue, count }) => distance(hue, lead.hue) >= 60 && count >= chromaticArea * .15);
+  const second = families.find(({ hue, count }) => distance(hue, lead.hue) >= 60 && count >= chromaticArea * .11);
   const familyColor = (center: number) => {
     let red = 0, green = 0, blue = 0, total = 0;
-    for (const { hue, color, count } of hues) {
+    for (const { hue, color } of hues) {
       if (distance(hue, center) > 24) continue;
-      red += color[0] * count;
-      green += color[1] * count;
-      blue += color[2] * count;
-      total += count;
+      red += color[0];
+      green += color[1];
+      blue += color[2];
+      total += 1;
     }
     return total ? hex([Math.round(red / total), Math.round(green / total), Math.round(blue / total)]) : profile.dominant;
   };
@@ -231,14 +245,29 @@ export function backdropTones(recipe: ThemeRecipe, profile: ArtworkProfile | und
   const limit = bright
     ? (Math.max(...foreground) + .05) * 4.6 - .05
     : (Math.min(...foreground) + .05) / 4.6 - .05;
-  const safe = (color: Rgb) => bright ? luminance(color) >= limit : luminance(color) <= limit;
+  // The channel-weighted sRGB bound also holds where complementary lights overlap.
+  const safe = (color: Rgb) => bright
+    ? linear(.2126 * color[0] + .7152 * color[1] + .0722 * color[2]) >= limit
+    : luminance(color) <= limit;
   const neutral: Rgb = bright ? [255, 255, 255] : [8, 8, 8];
   const tone = (color: Rgb) => {
-    for (let weight = 20; weight > 0; weight--) {
-      const candidate = mix(neutral, color, weight / 20);
-      if (safe(candidate)) return hex(candidate);
+    if (safe(color)) return hex(color);
+    const [l, a, b] = oklab(color);
+    const [neutralL] = oklab(neutral);
+    let low = 0;
+    let high = 1;
+    let result = neutral;
+    for (let step = 0; step < 8; step++) {
+      const weight = (low + high) / 2;
+      const candidate = fromOklab(neutralL + (l - neutralL) * weight, a, b);
+      if (safe(candidate)) {
+        result = candidate;
+        low = weight;
+      } else {
+        high = weight;
+      }
     }
-    return hex(neutral);
+    return hex(result);
   };
   const [lead, edge] = profile?.backdrop ?? [main, accent];
   const base = mix(colorChannels(surface), colorChannels(lead), profile?.backdrop ? .2 : 0);

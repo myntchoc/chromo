@@ -18,7 +18,6 @@ import { artworkLighting, generatedPalette, listeningColors, sleeveColors, type 
 import type { reviewedAlbumPresentation } from "./reviewed-album-presentation";
 import "@fontsource/oxanium/latin-400.css";
 import { LyricStage } from "../visualizer/LyricStage";
-import { usePlayerFullscreen } from "../visualizer/fullscreen";
 import { LyricTranscript } from "../visualizer/LyricTranscript";
 import { needsReadingFont } from "../visualizer/lyric-layout";
 import { useLyricAccess } from "../visualizer/remote-lyrics";
@@ -132,7 +131,7 @@ function systemAccessibility() {
   };
 }
 
-export function YouTubePlayer({ playback, profile: publishedProfile, artwork, openArt, reviewedStyle, reviewedPalette, recognitionStatus, onOpenCoverError, getToken, preferences, sourceSettingsReady, previous, next, onEnded, shuffle, lyricsEnabled, enableQueueLyrics, positionKey, positions, queueItems, sourceName, miniature, stageSettings }: {
+export function YouTubePlayer({ playback, profile: publishedProfile, artwork, openArt, reviewedStyle, reviewedPalette, recognitionStatus, onOpenCoverError, getToken, preferences, sourceSettingsReady, previous, next, onEnded, shuffle, lyricsEnabled, enableQueueLyrics, positionKey, positions, queueItems, sourceName, miniature, stageSettings, fullscreenControl }: {
   playback: YouTubePlayback; profile?: AlbumTypographyProfile | null;
   artwork?: ReturnType<typeof usePublishedArtwork>; openArt?: ReturnType<typeof useOpenAlbumArtwork>; recognitionStatus?: "pending" | "processed"; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
   reviewedStyle?: ReturnType<typeof reviewedAlbumPresentation>; reviewedPalette?: ArtworkProfile;
@@ -142,6 +141,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   onOpenCoverError?: () => void;
   miniature?: boolean;
   stageSettings?: StageSettings;
+  fullscreenControl: React.ReactNode;
   queueItems: QueueItem[]; sourceName?: string;
   positionKey: string; positions: Map<string, number>;
 }) {
@@ -154,7 +154,6 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const artworkPalette = artwork?.profile ?? openCover?.palette ?? reviewedPalette;
   const cover = artwork?.preview ?? openCover?.album.url;
   const player = useRef<HTMLElement>(null);
-  const fullscreen = usePlayerFullscreen(player);
   const preference = useTypographyPreference(profile?.edition.key, "album-title", getToken);
   const font = useSelectedFont(preference.value?.fontId);
   const album = openCover?.album.title ?? profile?.edition.title ?? playback.album ?? reviewedStyle?.title ?? "";
@@ -501,7 +500,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   useStageChrome(player, playing && !miniature && !reducedMotion);
   return <ListeningPage>
     <section ref={player} className="demo-player studio-youtube-layout chromo-stage" data-stage-view={stage.view} data-video-expanded={videoExpanded || undefined} data-lyric-size={stage.size} aria-labelledby="track-title"
-      data-high-contrast={contrast || undefined} data-stage-fullscreen={fullscreen.active ? fullscreen.mode : undefined} data-album-theme={themeSource}
+      data-high-contrast={contrast || undefined} data-album-theme={themeSource}
       data-cover-motion={playing && !reducedMotion && !contrast && Boolean(artworkPalette) || undefined}
       data-album-recognition={recognitionStatus}
       style={{ ...readingStyle, ...shown.roleFonts }}>
@@ -570,10 +569,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
           {stage.controls}
           <button className="stage-video-toggle" type="button" aria-pressed={videoExpanded}
             onClick={() => setVideoExpanded((expanded) => !expanded)}>Video</button>
-          <button type="button" ref={fullscreen.active ? fullscreen.exit : undefined}
-            onClick={(event) => fullscreen.active ? void fullscreen.leave() : void fullscreen.enter("player", event.currentTarget)}>
-            {fullscreen.active ? "Exit fullscreen" : "Enter fullscreen"}
-          </button>
+          {fullscreenControl}
         </div>
         {canRetryTiming && <button type="button" onClick={() => retryTiming.current?.()}>Retry player connection</button>}
       </div>

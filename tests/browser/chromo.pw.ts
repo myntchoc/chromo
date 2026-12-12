@@ -304,13 +304,22 @@ test("fullscreen listening keeps the cover, lyric and transport together", async
   await page.locator("audio").evaluate((audio: HTMLAudioElement) => { audio.currentTime = 2.2; });
   const enter = page.getByRole("button", { name: "Enter fullscreen", exact: true });
   await enter.click();
-  await expect(page.locator(".chromo-stage")).toHaveAttribute("data-stage-fullscreen", /native|viewport/);
+  const stage = page.locator(".studio-playback");
+  await expect(stage).toHaveAttribute("data-stage-fullscreen", /native|viewport/);
   await expect(page.locator(".demo-now-playing .demo-cover")).toBeVisible();
   await expect(page.locator(".album-backdrop")).toBeVisible();
   await expect(page.locator(".lyric-flow .lyric-active")).toHaveText("Leave the porch light on");
   await expect(timeline).toBeEnabled();
+  await page.getByRole("button", { name: "Next demo track", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Window Open", exact: true })).toBeVisible();
+  await expect(stage).toHaveAttribute("data-stage-fullscreen", /native|viewport/);
   await page.getByRole("button", { name: "Exit fullscreen", exact: true }).click();
   await expect(enter).toBeFocused();
+  await enter.click();
+  await expect(stage).toHaveAttribute("data-stage-fullscreen", /native|viewport/);
+  await page.getByRole("button", { name: "Album theme", exact: true }).click();
+  await expect(stage).not.toHaveAttribute("data-stage-fullscreen");
+  await expect(page.getByRole("button", { name: "Back to lyrics" }).filter({ visible: true })).toBeVisible();
 });
 
 test("fullscreen lyrics enlarges the active timed lyric", async ({ page }) => {

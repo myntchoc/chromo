@@ -134,7 +134,7 @@ function paintField(context: CanvasRenderingContext2D, colors: FieldColors, time
     context.save();
     context.translate(x, y);
     context.rotate(tilt + .17 * Math.sin(time));
-    context.scale(wide, tall);
+    context.scale(wide * (colors[1] === colors[2] ? 1 : .88), tall);
     const gradient = context.createRadialGradient(0, 0, 0, 0, 0, 1);
     gradient.addColorStop(0, color);
     gradient.addColorStop(.36, color);

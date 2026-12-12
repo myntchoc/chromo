@@ -3,10 +3,11 @@ import { savedPlaylist } from "../../shared/playlists";
 import type { ReleaseReference } from "../../shared/typography";
 import { albumTitle } from "../visualizer/cover-composition";
 import { albumFonts, albumFontSample, preloadReadingFaces, recipeFonts } from "../visualizer/album-fonts";
-import { Mascot, PlayerNavIcon, preloadDemoCover } from "../visualizer/Artwork";
+import { ExpandIcon, Mascot, PlayerNavIcon, preloadDemoCover } from "../visualizer/Artwork";
 import { albumLabels, demoTracks } from "../visualizer/demo";
 import { createEmbeddedMediaReader } from "../visualizer/embedded-media";
 import { createArtworkCache, createPublishedArtworkCache, preloadLocalArtwork, useOpenAlbumArtwork, usePublishedArtwork, useRemoteArtworkPalette } from "../visualizer/local-artwork";
+import { usePlayerFullscreen } from "../visualizer/fullscreen";
 import { needsReadingFont } from "../visualizer/lyric-layout";
 import { resolvePlaybackSources } from "../visualizer/playback-sources";
 import type { LocalTrack, PlaybackTrack } from "../visualizer/playback";
@@ -295,6 +296,16 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const lyricAccess = useLyricAccess(pathname === "/settings" || (activePlayer && track?.kind === "local") ? getToken : undefined);
   const compactNavigation = playerPage || pathname === "/import" || pathname === "/import/summary" || pathname === "/settings";
   const inspecting = Boolean(track) && playerPage && parameters.get("view") === "album-theme";
+  const playbackStage = useRef<HTMLDivElement>(null);
+  const fullscreen = usePlayerFullscreen(playbackStage);
+  useLayoutEffect(() => {
+    if (fullscreen.active && (!playerPage || inspecting)) void fullscreen.leave();
+  }, [fullscreen.active, fullscreen.leave, inspecting, playerPage]);
+  const fullscreenLabel = fullscreen.active ? "Exit fullscreen" : "Enter fullscreen";
+  const fullscreenControl = <button className="demo-expand" type="button" ref={fullscreen.active ? fullscreen.exit : fullscreen.entry}
+    onClick={(event) => fullscreen.active ? void fullscreen.leave() : void fullscreen.enter(event.currentTarget)}
+    aria-label={fullscreenLabel} title={fullscreenLabel}>{fullscreen.active ? "×" : <ExpandIcon />}</button>;
+
   const fileLibrary = selectedLibrary?.via === "file" ? selectedLibrary : undefined;
   const rowParam = parameters.get("entry") ?? "";
   const row = /^(?:0|[1-9][0-9]{0,3})$/.test(rowParam) ? Number(rowParam) : -1;
@@ -506,13 +517,14 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
       </div> : <StudioLink to="/import" navigate={navigate} className="studio-button studio-header-import">Import playlist</StudioLink>}
     </header>
     <div ref={page} id="studio-content" tabIndex={-1}>
-      <div hidden={!activePlayer} className="studio-playback" data-mini={!playerPage || undefined}>
+      <div ref={playbackStage} hidden={!activePlayer} className="studio-playback" data-mini={!playerPage || undefined}
+        data-stage-fullscreen={playerPage && !inspecting && fullscreen.active ? fullscreen.mode : undefined}>
         {!playerPage && activePlayer && <StudioLink to={playbackRoute ?? "/player"} navigate={(path) => commitRoute(path, false, "page")}
           className="studio-return-to-stage" aria-label="Open now playing">Now playing ↗</StudioLink>}
       {youtubePlayback ? <YouTubePlayer
         key={`${playbackLibrary?.key}:${youtubeRow}:${playbackRevision}`} playback={youtubePlayback}
         profile={playerProfile} artwork={openCover ? undefined : presentation.artwork} openArt={openCover}
-        miniature={!playerPage} stageSettings={settings}
+        miniature={!playerPage} stageSettings={settings} fullscreenControl={fullscreenControl}
         sourceName={playbackLibrary?.playlist.title}
         queueItems={queue.flatMap((row) => {
           const item = youtubePlaybackFor(playbackLibrary, row);
@@ -533,7 +545,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
           youtubePositions.delete(`${playbackLibrary?.key}:${nextRow}:${nextYoutube.id}`);
           commitRoute(youtubePath(nextRow), true, "track");
         } : undefined}
-      /> : activePlayer && track ? <Player track={track} miniature={!playerPage} stageSettings={settings} options={songs.options[track.id] ?? initialOptions}
+      /> : activePlayer && track ? <Player track={track} miniature={!playerPage} stageSettings={settings} fullscreenControl={fullscreenControl} options={songs.options[track.id] ?? initialOptions}
         changeOptions={(update) => songs.change(track.id, update)}
         preferences={preferences} getToken={getToken} lyricAccess={lyricAccess} sourceSettingsReady={settings.ready} cache={lyricCache}
         embeddedMediaReader={embeddedMediaReader} artworks={artworks} localPositions={localPositions}

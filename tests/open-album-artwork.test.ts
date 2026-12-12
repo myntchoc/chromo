@@ -212,6 +212,8 @@ describe("open album playback association", () => {
     ["J.S. Bach, The Well-Tempered Clavier, Book I, Prelude No 24 in B Minor, BWV 869", 483000, false],
     ["Kimiko Ishizaka at the Arizona Bach Festival (2014), J.S. Bach, Well-Tempered Clavier, BWV 856-860", 1249000, false],
     ["Well-Tempered Clavier (J.S. Bach), Book 1, Kimiko Ishizaka, piano", 629000, true],
+    ["Well-Tempered Clavier (J.S. Bach), Book 1, BWV 846-893", 629000, true],
+    ["Well-Tempered Clavier (J.S. Bach), Book 1, BWV 846-860", 629000, false],
     ["Well-Tempered Clavier (J.S. Bach), Book 2, Kimiko Ishizaka, piano", 629000, false],
   ] as const)("compares named movement or complete program and runtime: %s", (title, durationMs, expected) => {
     expect(matchesOpenAlbumRecording(clavier, clavierMovements, { title, durationMs })).toBe(expected);
@@ -229,6 +231,14 @@ describe("open album playback association", () => {
     ["100 Goldberg Variations", 203000, false],
   ] as const)("does not assign a variation from release link or duration alone: %s", (title, durationMs, expected) => {
     expect(matchesOpenAlbumRecording(goldberg, variations, { title, durationMs })).toBe(expected);
+  });
+
+  it.each([
+    ["Goldberg Variations Complete (J.S. Bach BWV 988), with score, Kimiko Ishizaka piano", true],
+    ["Goldberg Variations Complete (J.S. Bach BWV 987), with score, Kimiko Ishizaka piano", false],
+    ["Goldberg Variations Complete (J.S. Bach BWV 988–990), with score, Kimiko Ishizaka piano", false],
+  ] as const)("rejects a conflicting catalog number for a complete program: %s", (title, expected) => {
+    expect(matchesOpenAlbumRecording(goldberg, variations, { title, durationMs: 487000 })).toBe(expected);
   });
 
   it("abstains for missing duration or more than one plausible track", () => {

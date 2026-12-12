@@ -116,7 +116,24 @@ async function fetchOpenAlbumCover(link: string, getToken: () => Promise<string 
   return { album, program, file, typography: verifiedTypography };
 }
 
+async function canDecodeRemoteCover(src: string, signal: AbortSignal) {
+  if (signal.aborted) return false;
+  const image = new Image();
+  const cancel = () => image.removeAttribute("src");
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    image.src = src;
+    await image.decode();
+    return !signal.aborted && image.naturalWidth > 0;
+  } catch {
+    return false;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
 type OpenAlbumPresentation = {
+  displayReady: boolean;
   album: NonNullable<Awaited<ReturnType<typeof fetchOpenAlbumCover>>>["album"];
   program: NonNullable<Awaited<ReturnType<typeof fetchOpenAlbumCover>>>["program"];
   palette?: NonNullable<ReturnType<typeof artworkProfile>>;
@@ -159,9 +176,14 @@ export function useOpenAlbumArtwork(
           if (active.get(url)?.controller === controller) active.delete(url);
           return;
         }
-        const presentation = { album: cover.album, program: cover.program, typography: cover.typography };
+        const presentation = {
+          album: cover.album, program: cover.program, typography: cover.typography, displayReady: Boolean(cover.file),
+        };
         publish(presentation);
-        if (!cover.file) return;
+        if (!cover.file) {
+          if (await canDecodeRemoteCover(cover.album.url, lookup)) publish({ ...presentation, displayReady: true });
+          return;
+        }
         const sample = await sampleArtwork(cover.file, previewSize, () => !signal.aborted);
         if (sample) publish({
           ...presentation, palette: sample.profile, aspectRatio: sample.aspectRatio,

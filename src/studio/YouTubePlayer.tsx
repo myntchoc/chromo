@@ -124,9 +124,9 @@ function systemAccessibility() {
   };
 }
 
-export function YouTubePlayer({ playback, profile: publishedProfile, artwork, openArt, getToken, preferences, sourceSettingsReady, previous, next, onEnded, shuffle, lyricsEnabled, enableQueueLyrics, positionKey, positions }: {
+export function YouTubePlayer({ playback, profile: publishedProfile, artwork, openArt, recognitionStatus, getToken, preferences, sourceSettingsReady, previous, next, onEnded, shuffle, lyricsEnabled, enableQueueLyrics, positionKey, positions }: {
   playback: YouTubePlayback; profile?: AlbumTypographyProfile | null;
-  artwork?: ReturnType<typeof usePublishedArtwork>; openArt?: ReturnType<typeof useOpenAlbumArtwork>; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
+  artwork?: ReturnType<typeof usePublishedArtwork>; openArt?: ReturnType<typeof useOpenAlbumArtwork>; recognitionStatus?: "pending" | "processed"; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
   previous?: () => void; next?: () => void; onEnded?: () => void;
   shuffle?: { enabled: boolean; toggle: () => void };
   lyricsEnabled: boolean; enableQueueLyrics: () => void;
@@ -463,7 +463,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   return <ListeningPage>
     <section ref={player} className="demo-player studio-youtube-layout" aria-labelledby="track-title"
       data-high-contrast={contrast || undefined} data-album-theme={appearance ? "artwork" : "default"}
-      data-album-recognition={profile?.recognitionPending ? "pending" : profile?.modelVersion ? "processed" : undefined}
+      data-album-recognition={recognitionStatus}
       style={{ ...readingStyle, ...shown.roleFonts }}>
       <div className="demo-sleeve" data-theme={recipe} data-artwork-palette={Boolean(appearance) || undefined}
         style={{ ...sleeveColors(appearance?.palette), "--display": titleFont.family, "--display-style": titleFont.style } as CSSProperties}>
@@ -536,9 +536,13 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
         </div>
         <LyricTranscript lyrics={lyrics} readingFont={preferences.preferReadingFont} />
       </>}
-      {profile && album && <section aria-label="Album typography">
+      {((profile && album) || recognitionStatus) && <section aria-label="Album typography">
         <button type="button" aria-expanded={showTypography} onClick={() => setShowTypography((visible) => !visible)}>Album typography</button>
-        {showTypography && <TypographyInspector text={album} profile={profile} preference={preference} getToken={getToken} />}
+        {showTypography && <>
+          {recognitionStatus && <p role="status">{recognitionStatus === "pending"
+            ? "Cover lettering analysis in progress" : "Cover lettering analyzed"}</p>}
+          {profile && album && <TypographyInspector text={album} profile={profile} preference={preference} getToken={getToken} />}
+        </>}
       </section>}
       <div className="studio-actions">
         {artwork && profile?.cover && <a href={profile.cover.source}>Cover art by {profile.cover.rightsHolder}</a>}

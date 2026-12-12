@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   type AlbumTypographyProfile, type ReleaseReference, type RenderingFont,
   type TypographyDirection, type TypographyOverride, type TypographyRole,
-  fontCovers, neutralDirection, preferredFontHash, profileResponse, renderingFont, typographyOverride,
+  fontCovers, neutralDirection, preferredFontHash, profileResponse, renderingFont, typographyOverride, typographyRoles,
 } from "../../shared/typography";
 import { lineText, type Lyrics } from "../../shared/lyric-timeline";
 import { readSessionToken } from "../session-token";
@@ -222,6 +222,26 @@ export function useTypographyPreference(release: string | undefined, role: Typog
   }
 
   return { value: key && saved?.key === key && saved.account === getToken ? saved.value : null, save, release };
+}
+
+export function withReviewedTypography(reviewed: AlbumTypographyProfile, inferred: AlbumTypographyProfile | null | undefined) {
+  if (!inferred) return reviewed;
+  const roles = { ...inferred.roles };
+  for (const role of typographyRoles) {
+    const published = reviewed.roles[role];
+    if (!published) continue;
+    const runtime = roles[role];
+    const identification = published.identification;
+    if (!runtime || runtime.method === "neutral-fallback" || identification?.status === "verified" ||
+        identification?.status === "custom" || published.method === "verified-original" ||
+        published.method === "licensed-base-face" || published.method === "same-family-variant" ||
+        published.method === "knowledge-based-substitute" || published.method === "authorized-lettering") {
+      roles[role] = published;
+    } else if (identification) {
+      roles[role] = { ...runtime, identification };
+    }
+  }
+  return { ...reviewed, roles };
 }
 
 export function artworkDirection(composition: CoverComposition): TypographyDirection {

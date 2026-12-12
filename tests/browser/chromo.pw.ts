@@ -154,12 +154,14 @@ test("imported TTML preserves word and line timing with implicit paragraph start
   await expect(page.locator(".lyric-active [data-sung]")).toHaveCount(0);
   await expect(page.locator(".lyric-parallel")).toHaveText("Soft echo");
   await seek(5.2);
-  await expect(page.locator(".lyric-active")).toHaveText("Porch Light");
+  await expect(page.locator(".lyric-active")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Porch Light", exact: true })).toBeVisible();
   await seek(6.4);
   await expect(page.locator(".lyric-active")).toHaveText("Across the water");
   await expect(word).toHaveCount(0);
   await seek(7.2);
-  await expect(page.locator(".lyric-active")).toHaveText("Porch Light");
+  await expect(page.locator(".lyric-active")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Porch Light", exact: true })).toBeVisible();
   await expect(page.locator(".lyric-stage")).not.toHaveAttribute("data-lyric-font", "reading");
   await page.getByText("Read lyrics", { exact: true }).click();
   const arabic = page.locator('.demo-transcript p[lang="ar"]');
@@ -782,12 +784,12 @@ test("authored phrase ends leave lyric gaps unhighlighted after seeks", async ({
   await seek(2);
   await expect(current).toHaveText("Rain taps on the steps");
   await seek(3);
-  await expect(current).toHaveText("Porch Light");
+  await expect(current).toHaveCount(0);
   await expect(nearby).toHaveText(["Rain taps on the steps", "The street goes quiet"]);
   await seek(5);
   await expect(current).toHaveText("The street goes quiet");
   await seek(3.5);
-  await expect(current).toHaveText("Porch Light");
+  await expect(current).toHaveCount(0);
   await expect(nearby).toHaveText(["Rain taps on the steps", "The street goes quiet"]);
 });
 

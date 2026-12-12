@@ -110,7 +110,8 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
   const line = useRef<HTMLParagraphElement>(null);
   const reader = useRef<HTMLElement>(null);
   const [oversizedCue, setOversizedCue] = useState<LyricLine>();
-  const isReading = density === "reading" || (active !== undefined && active === oversizedCue);
+  const showPhrase = active !== undefined || lyrics.kind !== "timed" || fullscreen;
+  const isReading = showPhrase && (density === "reading" || (active !== undefined && active === oversizedCue));
   const [readerFocused, setReaderFocused] = useState(false);
   const readerAccessible = isReading || readerFocused;
   const shortGap = playing && !active && previous?.endMs !== undefined && next &&
@@ -252,10 +253,10 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
     </p>}
     <section className={isReading ? "lyric-reading-window" : undefined} ref={reader}
       tabIndex={isReading ? 0 : readerFocused ? -1 : undefined}
-      aria-label={readerAccessible ? (active ? "Current lyric" : "Recording title") : undefined}
+      aria-label={readerAccessible ? (active ? "Current lyric" : showPhrase ? "Recording title" : "Between lyrics") : undefined}
       aria-hidden={timed && !readerAccessible ? true : undefined}
       onFocus={() => setReaderFocused(true)} onBlur={() => setReaderFocused(false)}>
-      {phrase}
+      {showPhrase && phrase}
     </section>
     {!timed && empty && <div className="lyric-unavailable-details">
       {empty.artist && <p className="lyric-unavailable-artist" dir="auto">{empty.artist}</p>}

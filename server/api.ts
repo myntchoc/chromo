@@ -1,7 +1,7 @@
 import { version } from "../package.json";
 import { preferencesPatch, type UserId } from "../shared/contracts";
 import { type LyricCapabilities, lyricLookupRequest, unisonLookupRequest } from "../shared/lyric-lookup";
-import { parsePlaylistLink, type PlaylistCapabilities, playlistImportRequest, playlistLimitHeader, playlistStatusHeader, spotifyAuthorizationRequest, spotifyGrant } from "../shared/playlists";
+import { parsePlaylistLink, type PlaylistCapabilities, playlistImportRequest, playlistLimitHeader, playlistStatusHeader, spotifyAuthorizationRequest } from "../shared/playlists";
 import { saveSongOverrides } from "../shared/song-overrides";
 import { importApplePlaylist } from "./apple-playlists";
 import { neonTypographyRepository } from "./db/typography";
@@ -13,7 +13,7 @@ import { appleMusicWebToken, type AuthEnv, type Env, type MailEnv, lyricLookupOw
 import { lookupLrclib } from "./lrclib";
 import { readBoundedJson } from "./read-json";
 import { consumePlaylistCursor, savePlaylistCursor } from "./playlist-import-cursor";
-import { exchangeSpotifyGrant, importSpotifyPlaylist, readSpotifyPlaylistBatch, spotifyAuthorization, type SpotifyImportState, spotifyImportState, spotifyRedirect } from "./spotify-playlists";
+import { importSpotifyPlaylist, readSpotifyPlaylistBatch, spotifyAuthorization, type SpotifyImportState, spotifyImportState, spotifyRedirect } from "./spotify-playlists";
 import { lookupUnison } from "./unison";
 import { exchangeYoutubeCode, readAuthorizedYoutubePlaylist, youtubeImportState } from "./youtube-authorization";
 import { importYoutubePlaylist } from "./youtube-playlists";
@@ -49,7 +49,6 @@ const methods = new Map([
   ["/api/lyrics/lookup", ["POST"]],
   ["/api/lyrics/unison", ["POST"]],
   ["/api/playlists/spotify/authorize", ["POST"]],
-  ["/api/playlists/spotify/playback-token", ["POST"]],
   ["/api/playlists/apple/authorize", ["POST"]],
   ["/api/playlists/youtube/authorize", ["POST"]],
 ]);
@@ -100,7 +99,7 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
     if (mail?.success && owner !== mail.data.EMAIL_TEST_USER_ID) return error(403, "forbidden");
 
     if (path === "/api/playlists/capabilities" || path === "/api/playlists/import" || path === "/api/playlists/spotify/authorize" ||
-      path === "/api/playlists/spotify/playback-token" || path === "/api/playlists/apple/authorize" || path === "/api/playlists/youtube/authorize") {
+      path === "/api/playlists/apple/authorize" || path === "/api/playlists/youtube/authorize") {
       const config = parsePlaylistImportEnv(env);
       const canonical = url.origin === auth.data.APP_URL;
       const redirect = canonical ? spotifyRedirect(url.origin) : null;
@@ -134,19 +133,7 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
         if (!redirect) return error(400, "spotify_redirect_unavailable");
         const start = spotifyAuthorizationRequest.safeParse(body);
         if (!start.success) return error(400, "invalid_spotify_authorization");
-        if (start.data.resource === "playback" && env.APP_ENV !== "preview") return error(403, "forbidden");
         return json({ url: spotifyAuthorization(config.spotifyClientId, redirect, start.data.state, start.data.challenge, start.data.resource) });
-      }
-      if (path === "/api/playlists/spotify/playback-token") {
-        if (env.APP_ENV !== "preview" || !redirect || !config.spotifyClientId) return error(403, "forbidden");
-        const grant = spotifyGrant.safeParse(body);
-        if (!grant.success) return error(400, "invalid_spotify_authorization");
-        const result = await exchangeSpotifyGrant(config.spotifyClientId, redirect, grant.data, api.playlistFetch ?? fetch,
-          AbortSignal.any([request.signal, AbortSignal.timeout(8000)]));
-        if (result.kind === "error") return error(502, result.code);
-        const scopes = new Set(result.token.scope?.split(/\s+/));
-        if (!scopes.has("streaming") || !scopes.has("user-modify-playback-state")) return error(403, "spotify_playback_scope_required");
-        return json({ accessToken: result.token.access_token });
       }
       const payload = playlistImportRequest.safeParse(body);
       if (!payload.success) return error(400, "invalid_playlist");

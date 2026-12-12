@@ -1,7 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { defaultPreferences, type Preferences } from "../../shared/contracts";
 import { maxLivePlaylistEntries, maxPlaylistExportBytes, type PlaylistCapabilities, type PlaylistContinuation, type PlaylistImportResult, type PlaylistLink, parsePlaylistExport, parsePlaylistLink, playlistCapabilities, playlistEntryUrl, playlistImportResult, playlistLimitHeader, playlistOriginUrl, playlistStatusHeader, type SpotifyGrant } from "../../shared/playlists";
-import { startSpotifyPlayback } from "./SpotifyPlayback";
 import { youtubePlaybackFor } from "./YouTubePlayer";
 import { readSessionToken } from "../session-token";
 import { Cover, localAsset, MascotStatus } from "../visualizer/Artwork";
@@ -833,12 +832,6 @@ export function PlaylistLibrary({
     </header>
     <SpotifyAttribution origin={playlist?.origin} navigate={navigate} />
     <div className="studio-actions studio-library-actions" data-demo={!playlist || undefined}>
-      {playlist?.origin?.provider === "spotify" && getToken && sessionId && import.meta.env.VITE_CHROMO_PREVIEW === "1" &&
-        <button type="button" onClick={() => {
-          const origin = playlist.origin;
-          if (origin?.provider !== "spotify") return;
-          void startSpotifyPlayback(origin, sessionId, getToken).catch(() => setRefreshMessage("Spotify playback consent could not open."));
-        }}>Connect Spotify Premium playback</button>}
       {firstLocal && <StudioLink to={playerPath(firstLocal.id)} navigate={navigate} className="studio-button demo-primary">Play available</StudioLink>}
       <StudioLink to="/player" navigate={navigate} className={firstLocal ? "studio-button" : "studio-button demo-primary"}>{playlist ? "Try demo" : "Open player"}</StudioLink>
       {refreshOrigin && getToken && onRefresh && <button type="button" aria-disabled={refreshing || undefined}
@@ -873,7 +866,9 @@ export function PlaylistLibrary({
         </li>)}
       </ul>
     </section>}
-    {playlist && <p>{attachmentPath ? "Pair listed entries with local audio files you have permission to use." : "Imported metadata. Playback depends on separate recording access."}</p>}
+    {playlist && <p>{attachmentPath ? "Pair listed entries with local audio files you have permission to use."
+      : playlist.origin?.provider === "spotify" ? "Spotify imports bring track details into Chromo. Use Open on Spotify to listen."
+      : "Imported metadata. Playback depends on separate recording access."}</p>}
     {!playlist && <div className="studio-playlist-headings" aria-hidden="true"><span>Track</span><span>Timing</span></div>}
     {/* biome-ignore lint/a11y/noRedundantRoles: Safari can omit the list role when CSS hides its markers. */}
     <ol className="studio-playlist" role="list" data-demo={!playlist || undefined}>

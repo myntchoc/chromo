@@ -38,6 +38,10 @@ test("Spotify refresh returns to Library and preserves the import when browser s
   await expect(page.getByRole("heading", { name: playlist.title })).toBeFocused();
   await expect(attribution.getByRole("img", { name: "Spotify" })).toBeVisible();
   await expect(attribution.getByRole("link", { name: "Open Spotify" })).toHaveAttribute("href", playlistUrl);
+  await expect(page.getByText("Spotify imports bring track details into Chromo. Use Open on Spotify to listen.")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Open on Spotify\. Spotify fixture recording/ }))
+    .toHaveAttribute("href", `https://open.spotify.com/track/${playlist.entries[0].id}`);
+  await expect(page.getByRole("button", { name: /Play/ })).toHaveCount(0);
 
   await page.goto(`${callback}&refresh=1`);
   await page.getByRole("button", { name: "Finish playlist refresh" }).click();

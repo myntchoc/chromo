@@ -38,7 +38,6 @@ export type SpotifyImportState = z.infer<typeof spotifyImportState>;
 const tokenEnvelope = z.object({
   access_token: spotifyImportState.shape.accessToken,
   token_type: z.literal("Bearer"),
-  scope: z.string().optional(),
   expires_in: z.number().int().positive().optional(),
 });
 
@@ -50,12 +49,11 @@ export function spotifyRedirect(origin: string): string | null {
   return url.protocol === "https:" || (url.protocol === "http:" && url.hostname === "127.0.0.1") ? url.href : null;
 }
 
-export function spotifyAuthorization(clientId: string, redirect: string, state: string, challenge: string, resource?: "album" | "playback") {
+export function spotifyAuthorization(clientId: string, redirect: string, state: string, challenge: string, resource?: "album") {
   const url = new URL("/authorize", accounts);
   url.search = new URLSearchParams({
     response_type: "code", client_id: clientId, redirect_uri: redirect,
-    ...(resource === "playback" ? { scope: "streaming user-read-private user-read-email user-modify-playback-state" }
-      : resource !== "album" ? { scope: "playlist-read-private playlist-read-collaborative" } : {}), state,
+    ...(resource !== "album" && { scope: "playlist-read-private playlist-read-collaborative" }), state,
     code_challenge_method: "S256", code_challenge: challenge,
   }).toString();
   return url.href;
@@ -77,8 +75,11 @@ async function request(target: URL, options: RequestInit, fetcher: typeof fetch)
   return { kind: "error", code: "provider_unavailable" };
 }
 
-export async function exchangeSpotifyGrant(clientId: string, redirect: string, grant: SpotifyGrant,
-  fetcher: typeof fetch, signal: AbortSignal) {
+export async function importSpotifyPlaylist(
+  id: string, clientId: string, redirect: string, grant: SpotifyGrant, fetcher = fetch,
+  signal = AbortSignal.timeout(8000), saveCursor?: SaveCursor, resource?: "album",
+): Promise<PlaylistImport> {
+  const startedAt = Date.now();
   const token = await request(new URL("/api/token", accounts), {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
@@ -90,20 +91,10 @@ export async function exchangeSpotifyGrant(clientId: string, redirect: string, g
   }, fetcher);
   if (token.kind === "error") return token;
   const decoded = tokenEnvelope.safeParse(token.payload);
-  if (!decoded.success) return { kind: "error", code: "provider_unavailable" } as const;
-  return { kind: "ok", token: decoded.data } as const;
-}
-
-export async function importSpotifyPlaylist(
-  id: string, clientId: string, redirect: string, grant: SpotifyGrant, fetcher = fetch,
-  signal = AbortSignal.timeout(8000), saveCursor?: SaveCursor, resource?: "album",
-): Promise<PlaylistImport> {
-  const startedAt = Date.now();
-  const result = await exchangeSpotifyGrant(clientId, redirect, grant, fetcher, signal);
-  if (result.kind === "error") return result;
-  if (resource === "album") return readSpotifyAlbum(id, result.token.access_token, fetcher, signal);
-  const expiresAt = startedAt + Math.min(maxImportAgeMs, (result.token.expires_in ?? 0) * 1000);
-  return readSpotifyPlaylistBatch(id, { accessToken: result.token.access_token, expiresAt, offset: 0 },
+  if (!decoded.success) return { kind: "error", code: "provider_unavailable" };
+  if (resource === "album") return readSpotifyAlbum(id, decoded.data.access_token, fetcher, signal);
+  const expiresAt = startedAt + Math.min(maxImportAgeMs, (decoded.data.expires_in ?? 0) * 1000);
+  return readSpotifyPlaylistBatch(id, { accessToken: decoded.data.access_token, expiresAt, offset: 0 },
     fetcher, signal, saveCursor);
 }
 

@@ -17,7 +17,6 @@ import { createUnisonCache } from "../visualizer/unison-cache";
 import { LocalAudio } from "./LocalAudio";
 import { StudioLink } from "./navigation";
 import { useStudioPreferences } from "./preferences";
-import { isSpotifyPlaybackReturn, SpotifyPlaybackReturn } from "./SpotifyPlayback";
 import { YouTubePlayer, youtubePlaybackFor } from "./YouTubePlayer";
 import { Settings } from "./Settings";
 import { useSongOptions } from "./song-options";
@@ -72,8 +71,6 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const [artworks] = useState(createArtworkCache);
   const [pathname = "/", query] = route.split("?", 2);
   const parameters = new URLSearchParams(query);
-  const [spotifyPlaybackReturn] = useState(() => window.location.pathname === "/import/spotify" &&
-    isSpotifyPlaybackReturn(new URLSearchParams(window.location.search)));
   const trackId = parameters.get("track");
   const youtubeRoute = parameters.has("youtube");
   const youtubeRowParam = parameters.get("youtube") ?? "";
@@ -337,9 +334,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
           </main> : <LocalAudio key={route} entry={selectedEntry} open={openLocalRecording} embeddedMediaReader={embeddedMediaReader}
             sessionLoading={signInAvailable === false} cancel={selectedEntry ? () => navigate("/library") : undefined} />
           : pathname === "/import/summary" ? <ImportSummary navigate={navigate} imported={library} />
-          : pathname === "/import/spotify" ? spotifyPlaybackReturn
-            ? <SpotifyPlaybackReturn getToken={getToken} sessionId={sessionId} />
-            : <SpotifyReturn navigate={navigate} getToken={getToken} sessionId={sessionId}
+          : pathname === "/import/spotify" ? <SpotifyReturn navigate={navigate} getToken={getToken} sessionId={sessionId}
             onRestore={restorePlaylist} onImport={(imported, refresh) => storePlaylist(imported, refresh ? "/library" : "/import/summary", true)} />
           : pathname === "/spotify-privacy" ? <SpotifyPrivacy navigate={navigate} />
           : pathname === "/settings" ? <Settings controls={settings} signedIn={Boolean(getToken)} sessionLoading={signInAvailable === false}

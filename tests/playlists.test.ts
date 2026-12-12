@@ -8,7 +8,6 @@ import { consumeSpotifyImport, prepareSpotifyImport, rememberSpotifyImport, spot
 import { applePlaylistAlbumReference, playlistImportResult, type PlaylistImportResult, parsePlaylistExport, parsePlaylistLink, playlistEntryUrl, playlistOriginUrl } from "../shared/playlists";
 import { readSessionToken } from "../src/session-token";
 import { matchesExportDuration } from "../src/studio/local-audio-duration";
-import { startSpotifyPlayback } from "../src/studio/SpotifyPlayback";
 
 const id = "PL0123456789_abcdef";
 const youtube = `https://music.youtube.com/playlist?list=${id}`;
@@ -380,28 +379,6 @@ describe("Spotify authorization transaction", () => {
     rememberSpotifyImport(transaction, browser);
     const callback = new URLSearchParams({ state: transaction.state, code: "fixture-code" });
     expect(consumeSpotifyImport(callback, "sess_fixture", browser).url).toBe(albumUrl);
-  });
-
-  it.each(["album", "playlist"] as const)("retains the Spotify %s when starting playback consent", async (resource) => {
-    const browser = tabStorage();
-    const assign = vi.fn();
-    const albumResource = resource === "album" ? resource : undefined;
-    vi.stubGlobal("sessionStorage", browser);
-    vi.stubGlobal("window", { location: { assign } });
-    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockImplementation(async (_url, options) => {
-      const { state, challenge } = JSON.parse(String(options?.body));
-      return Response.json({ url: spotifyAuthorization(client, `${origin}/import/spotify`, state, challenge, "playback") });
-    }));
-    try {
-      await startSpotifyPlayback({ provider: "spotify", id, resource: albumResource }, "sess_fixture",
-        async () => "fixture-session-token");
-      expect(assign).toHaveBeenCalledOnce();
-      const saved = JSON.parse(browser.getItem("chromo-spotify-playback") ?? "null");
-      expect(saved.playlistId).toBe(id);
-      expect(saved.resource).toBe(albumResource);
-    } finally {
-      vi.unstubAllGlobals();
-    }
   });
 
   it("binds authorization to the started session, state, and expiry and rejects an unexpected destination", async () => {

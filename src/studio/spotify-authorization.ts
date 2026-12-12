@@ -4,7 +4,7 @@ import { type PlaylistImportResult, type SpotifyGrant, playlistImportRequest, pl
 const storageKey = "chromo-spotify-import";
 const transactionSchema = z.strictObject({
   playlistId: z.string().regex(/^[A-Za-z0-9]{22}$/),
-  resource: z.literal("album").optional(),
+  resource: spotifyAuthorizationRequest.shape.resource,
   sessionId: z.string().min(1).max(180),
   state: spotifyAuthorizationRequest.shape.state,
   verifier: z.string().regex(/^[A-Za-z0-9_-]{43}$/),

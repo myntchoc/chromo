@@ -143,18 +143,19 @@ export async function handleApi(
       const canonical = url.origin === auth.data.APP_URL;
       const redirect = canonical ? spotifyRedirect(url.origin) : null;
       const allowed = config?.owner === owner;
+      const publicYouTube = config?.publicYouTubeForAll || (canonical && config?.publicYouTubePreview);
       const musicKitToken = () => canonical && config?.allowAppleLibrary && config.appleToken && appleMusicWebToken(env, url.origin);
       if (path === "/api/playlists/capabilities") {
         return json({
           spotify: Boolean(allowed && config?.spotifyClientId && redirect),
-          youtubePublic: Boolean((allowed || config?.publicYouTubeForAll) && config?.youtubeKey),
+          youtubePublic: Boolean((allowed || publicYouTube) && config?.youtubeKey),
           youtubePrivate: Boolean(allowed && canonical && config?.youtubeOAuth),
           appleCatalog: Boolean(allowed && config?.appleToken),
           appleLibrary: Boolean(allowed && musicKitToken()),
         } satisfies PlaylistCapabilities);
       }
       if (!config) return error(503, "provider_not_configured");
-      if (!allowed && !(config.publicYouTubeForAll && path === "/api/playlists/import")) return error(403, "forbidden");
+      if (!allowed && !(publicYouTube && path === "/api/playlists/import")) return error(403, "forbidden");
       const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
       if (contentType !== "application/json") return error(415, "unsupported_media_type");
       const body = await readBoundedJson(request, 4096);

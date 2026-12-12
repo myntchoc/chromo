@@ -146,6 +146,8 @@ export function appleMusicWebToken(env: Env, origin: string) {
   }
 }
 
+export const protectedPlaylistPreviewOrigin = "https://dev.chromo-dev.pages.dev";
+
 export function parsePlaylistImportEnv(env: Env) {
   const previewOrLocal = env.APP_ENV === "local" || env.APP_ENV === "preview";
   const productionPublicYouTube = env.APP_ENV === "production" && env.ENABLE_PUBLIC_YOUTUBE_IMPORT === "true";
@@ -165,6 +167,8 @@ export function parsePlaylistImportEnv(env: Env) {
     owner: owner.data,
     youtubeKey: (previewOrLocal || productionPublicYouTube) && youtube.success ? youtube.data : undefined,
     publicYouTubeForAll: productionPublicYouTube && youtube.success,
+    publicYouTubePreview: env.APP_ENV === "preview" && env.APP_URL === protectedPlaylistPreviewOrigin &&
+      env.ENABLE_PUBLIC_YOUTUBE_IMPORT === "true" && youtube.success,
     youtubeOAuth: youtubeOAuth?.success ? { clientId: youtubeOAuth.data.YOUTUBE_OAUTH_CLIENT_ID, secret: youtubeOAuth.data.YOUTUBE_OAUTH_CLIENT_SECRET } : undefined,
     appleToken: previewOrLocal && apple.success ? apple.data : undefined,
     allowAppleLibrary: previewOrLocal && env.ENABLE_APPLE_MUSIC_LIBRARY_IMPORT === "true",

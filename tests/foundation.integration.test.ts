@@ -12,7 +12,7 @@ import { authenticate } from "../server/auth";
 import { createRepository } from "../server/db/repository";
 import { spotifyImportCursors } from "../server/db/schema";
 import { resendTestMailer } from "../server/email";
-import { type Env, parseAuthEnv, parseDatabaseEnv } from "../server/env";
+import { type Env, parseAuthEnv, parseDatabaseEnv, protectedPlaylistPreviewOrigin } from "../server/env";
 import { savePlaylistCursor } from "../server/playlist-import-cursor";
 import { originalPreferencesResponse, readabilityPreferencesResponse, userId } from "../shared/contracts";
 import { maxLivePlaylistEntries, type PlaylistContinuation, playlistImportResult, playlistLimitHeader, playlistPublisherAlbumHeader, youtubeReadScope } from "../shared/playlists";
@@ -495,6 +495,42 @@ describe("opt-in YouTube playlist import endpoint", () => {
     for (const [, init] of provider.mock.calls) {
       expect(new Headers(init?.headers).get("x-goog-api-key")).toBe(configured.YOUTUBE_DATA_API_KEY);
     }
+  });
+
+  it("enables signed-in public YouTube metadata only on the opted-in canonical preview", async () => {
+    const alternate = "https://another-preview.example.test";
+    const canonical = protectedPlaylistPreviewOrigin;
+    const preview: Env = {
+      ...configured, APP_ENV: "preview", APP_URL: canonical, ALLOWED_ORIGINS: [canonical, alternate].join(","),
+      ENABLE_PUBLIC_YOUTUBE_IMPORT: "true",
+    };
+    const provider = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ items: [{ snippet: { title: "Public playlist" } }] }))
+      .mockResolvedValueOnce(Response.json({ items: [{ id: "entry-1", snippet: { title: "Unavailable video" } }] }));
+    const path = "/api/playlists/import";
+    const call = (target: string, bindings: Env, payload?: object, signedIn = true) => {
+      const headers = new Headers({ origin: target });
+      if (signedIn) headers.set("authorization", `Bearer ${token("user_bob", { azp: target })}`);
+      if (payload) headers.set("content-type", "application/json");
+      return handleApi(new Request(target + (payload ? path : "/api/playlists/capabilities"), {
+        headers, ...(payload && { method: "POST", body: JSON.stringify(payload) }),
+      }), bindings, { ...services, playlistFetch: provider });
+    };
+    const url = `https://music.youtube.com/playlist?list=${playlistId}`;
+    expect((await call(canonical, preview, { url }, false)).status).toBe(401);
+    for (const [target, bindings] of [[canonical, { ...preview, ENABLE_PUBLIC_YOUTUBE_IMPORT: undefined }],
+      [alternate, preview], [alternate, { ...preview, APP_URL: alternate }]] as const) {
+      expect(await (await call(target, bindings)).json()).toMatchObject({ youtubePublic: false });
+      expect((await call(target, bindings, { url })).status).toBe(403);
+    }
+    expect((await call(canonical, preview, { url, youtubeGrant: { code: "private-code" } })).status).toBe(403);
+    expect((await call(canonical, preview, { url: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M" })).status).toBe(403);
+    expect(provider).not.toHaveBeenCalled();
+    expect(await (await call(canonical, preview)).json()).toEqual({
+      spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false,
+    });
+    expect((await call(canonical, preview, { url })).status).toBe(200);
+    expect(provider).toHaveBeenCalledTimes(2);
   });
 
   it("imports metadata through the authenticated route without writing to the database", async () => {

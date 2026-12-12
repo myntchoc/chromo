@@ -500,7 +500,8 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await retry.click();
   await expect(lyrics).toBeVisible();
   const recoveredEmbeds = embeds;
-  await expect(current).toHaveText("drop dead");
+  await expect(current).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "drop dead", exact: true })).toBeVisible();
   await iframe.scrollIntoViewIfNeeded();
   await expect(iframe).toBeInViewport({ ratio: 0.51 });
   await movePlayer(2);
@@ -508,7 +509,8 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await expect(current).toBeVisible();
   await expect(lyrics.locator(".lyric-flow-strip").getByText("Later test cue", { exact: true })).toBeVisible();
   await movePlayer(6);
-  await expect(current).toHaveText("drop dead");
+  await expect(current).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "drop dead", exact: true })).toBeVisible();
   await movePlayer(8);
   await expect(current).toHaveText("Later test cue");
   await expect(current.locator("[data-active=true]")).toHaveText("test cue");
@@ -517,7 +519,8 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await offset.focus();
   await offset.press("End");
   await expect(offset).toHaveAttribute("aria-valuetext", "30000 milliseconds");
-  await expect(current).toHaveText("drop dead");
+  await expect(current).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "drop dead", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Reset offset" }).click();
   await expect(current).toHaveText("Earlier test cue");
   await transcript.click();
@@ -961,7 +964,7 @@ test("applies eligible remote art across a release and clears it on the next rel
     const nav = shell?.querySelector(".studio-header");
     const stage = node.querySelector(".demo-sleeve");
     const title = node.querySelector(".demo-now-playing h1");
-    const lyric = node.querySelector(".lyric-active");
+    const lyric = node.querySelector(".lyric-stage[data-lyric-status] h2");
     const controls = node.querySelector(".demo-controls");
     if (!shell || !nav || !stage || !title || !lyric || !controls) throw new Error("Incomplete listening view");
     return {

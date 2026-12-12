@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { type AudioBands, restingBands } from "./audio-bands";
+import { type AudioBands, restingBands, stripeLimits } from "./audio-bands";
 import { MascotRig } from "./MascotRig";
 import { type MascotPalette, mascotPalettes, type ThemeRecipe } from "./palette";
 
@@ -42,7 +42,6 @@ export function PlayerNavIcon({ item }: { item: "library" | "settings" }) {
 
 const compact = localAsset("chromo-compact-96.svg");
 const docked = localAsset("chromo-docked-54.svg");
-export const hasPlaybackMascot = Boolean(compact);
 export const mascotDesktop = "(min-width: 961px)";
 
 export function PlaybackMascot({ theme, palette = mascotPalettes[theme], bands }: {
@@ -52,7 +51,12 @@ export function PlaybackMascot({ theme, palette = mascotPalettes[theme], bands }
 }) {
   const compactFallback = localAsset(`chromo-compact-96-${theme}.svg`);
   const dockedFallback = localAsset(`chromo-docked-54-${theme}.svg`);
-  if (!compact && !docked && !compactFallback && !dockedFallback) return null;
+  if (!compact && !docked && !compactFallback && !dockedFallback) {
+    return <span className="demo-audio-levels" aria-hidden="true">
+      {stripeLimits.map(({ name }, index) => <span key={name} data-band={name}
+        style={{ transform: `scaleY(${0.25 + (bands[index] ?? 0) * 0.75})` }} />)}
+    </span>;
+  }
   return <div className="demo-mascot" aria-hidden="true">
     <div className="demo-mascot-compact">
       <MascotRig source={compact} fallback={compactFallback} width={96} height={55} palette={palette} bands={bands} />

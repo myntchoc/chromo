@@ -4,6 +4,7 @@ const origin = "http://127.0.0.1:4188";
 
 test("Spotify refresh returns to Library and preserves the import when browser storage is full", async ({ page }) => {
   const playlistId = "a".repeat(22);
+  const recordingId = "b".repeat(22);
   const playlistUrl = `https://open.spotify.com/playlist/${playlistId}`;
   const state = "s".repeat(43);
   const verifier = "v".repeat(43);
@@ -11,7 +12,7 @@ test("Spotify refresh returns to Library and preserves the import when browser s
   const playlist = {
     title: "Spotify fixture playlist",
     origin: { provider: "spotify", id: playlistId },
-    entries: [{ source: "spotify", id: "b".repeat(22), title: "Spotify fixture recording", availability: "listed" }],
+    entries: [{ source: "spotify", id: recordingId, title: "Spotify fixture recording", availability: "listed" }],
   };
   await page.addInitScript(({ playlistId, state, verifier, playlist }) => {
     const refresh = new URLSearchParams(window.location.search).has("refresh");
@@ -38,6 +39,10 @@ test("Spotify refresh returns to Library and preserves the import when browser s
   await expect(page.getByRole("heading", { name: playlist.title })).toBeFocused();
   await expect(attribution.getByRole("img", { name: "Spotify" })).toBeVisible();
   await expect(attribution.getByRole("link", { name: "Open Spotify" })).toHaveAttribute("href", playlistUrl);
+  await expect(page.getByText("Spotify imports bring track details into Chromo. Use Open on Spotify to listen.")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Open on Spotify\. Spotify fixture recording/ }))
+    .toHaveAttribute("href", `https://open.spotify.com/track/${recordingId}`);
+  await expect(page.getByRole("button", { name: /Play/ })).toHaveCount(0);
 
   await page.goto(`${callback}&refresh=1`);
   await page.getByRole("button", { name: "Finish playlist refresh" }).click();

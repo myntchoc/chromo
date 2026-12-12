@@ -214,7 +214,7 @@ test("the final enhanced LRC word fills to its paragraph end", async ({ page }) 
   await expect(activeWord).toHaveCSS("background-image", /linear-gradient/);
 });
 
-test("timed lyrics glide upward without overshoot and settle immediately on seek", async ({ page }) => {
+test("timed lyrics glide upward across a late frame and settle immediately on seek", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/player?track=porch-light");
   const audio = page.locator("audio");
@@ -225,18 +225,31 @@ test("timed lyrics glide upward without overshoot and settle immediately on seek
   await expect(strip.locator("p").filter({ hasText: "Blue drifts across the lawn" })).toHaveCount(1);
   await page.getByRole("button", { name: "Play", exact: true }).click();
 
-  const samples = await strip.evaluate((element) => new Promise<number[]>((resolve) => {
+  const { samples, delayedFrame } = await strip.evaluate((element) => new Promise<{
+    samples: number[];
+    delayedFrame: boolean;
+  }>((resolve) => {
     const values: number[] = [];
-    const started = performance.now();
-    function frame() {
-      if (element.querySelector(".lyric-active")?.textContent?.includes("Blue drifts")) {
+    const deadline = performance.now() + 6_000;
+    let cueStarted: number | undefined;
+    let delayedFrame = false;
+    function frame(now: number) {
+      const text = element.querySelector(".lyric-active")?.textContent;
+      if (!delayedFrame && text?.includes("Leave the porch light on")) {
+        delayedFrame = true;
+        const frameMayResume = performance.now() + 1_000;
+        while (performance.now() < frameMayResume) { /* Keep the media clock running between renders. */ }
+      }
+      if (text?.includes("Blue drifts")) {
+        cueStarted ??= now;
         values.push(element.getBoundingClientRect().top);
       }
-      if (performance.now() - started < 1800) requestAnimationFrame(frame);
-      else resolve(values);
+      if (now < deadline && (cueStarted === undefined || now - cueStarted < 900)) requestAnimationFrame(frame);
+      else resolve({ samples: values, delayedFrame });
     }
     requestAnimationFrame(frame);
   }));
+  expect(delayedFrame).toBe(true);
   expect(samples.length).toBeGreaterThan(12);
   expect((samples[0] ?? 0) - (samples.at(-1) ?? 0)).toBeGreaterThan(12);
   let furthestUp = samples[0] ?? 0;
@@ -921,6 +934,110 @@ test("local file tags fill recording fields while preserving listener edits offl
   await page.getByRole("button", { name: "Open player" }).click();
   await expect(page.getByRole("heading", { name: "Next recording" })).toBeVisible();
   await expect(page.locator(".demo-now-playing").getByText("Listener artist", { exact: true })).toBeVisible();
+});
+
+test("the public visualizer responds to the decoded local audio bands", async ({ page, viewport }) => {
+  test.skip((viewport?.width ?? 0) < 961, "The audio levels are shown on desktop.");
+  const wav = Buffer.from(await demoAudio(50).arrayBuffer());
+  const rate = wav.readUInt32LE(24);
+  const samplesPerBand = rate * 2;
+  const frequencies = [80, 650, 3500];
+  const samples = samplesPerBand * frequencies.length;
+  const recording = wav.subarray(0, 44 + samples * 2);
+  recording.writeUInt32LE(recording.length - 8, 4);
+  recording.writeUInt32LE(samples * 2, 40);
+  for (const [band, frequency] of frequencies.entries()) {
+    for (let sample = 0; sample < samplesPerBand; sample++) {
+      const value = Math.round(Math.sin(2 * Math.PI * frequency * sample / rate) * 6500);
+      recording.writeInt16LE(value, 44 + (band * samplesPerBand + sample) * 2);
+    }
+  }
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/local-audio");
+  await page.getByLabel("Audio file", { exact: true }).setInputFiles({
+    name: "audio-band-check.wav", mimeType: "audio/wav", buffer: recording,
+  });
+  await page.getByLabel("Recording title", { exact: true }).fill("Audio band check");
+  await page.getByRole("button", { name: "Open player" }).click();
+  const visualizer = page.locator(".demo-audio-levels");
+  await expect(visualizer).toBeVisible();
+  const barHeights = () => visualizer.locator("[data-band]").evaluateAll((bars) =>
+    bars.map((bar) => bar.getBoundingClientRect().height));
+  const resting = await barHeights();
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  for (const index of frequencies.keys()) {
+    await expect.poll(async () => {
+      const heights = await barHeights();
+      const current = heights[index] ?? 0;
+      return current > (resting[index] ?? 0) + 4 &&
+        heights.every((height, other) => other === index || current > height + 3);
+    }).toBe(true);
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(barHeights).toEqual(resting);
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+});
+
+test("local audio advances through three album designs and timed lyrics after one Play", async ({ page }) => {
+  const original = Buffer.from(await demoAudio(50).arrayBuffer());
+  const sampleBytes = original.readUInt32LE(28) * 4;
+  const shortRecording = original.subarray(0, 44 + sampleBytes);
+  shortRecording.writeUInt32LE(shortRecording.length - 8, 4);
+  shortRecording.writeUInt32LE(sampleBytes, 40);
+  const recordings = [
+    { title: "First local track", album: "Violet", color: "#bc00f4", theme: "afterimage" },
+    { title: "Second local track", album: "Copper", color: "#f5ddaf", theme: "paper-sun" },
+    { title: "Third local track", album: "Indigo", color: "#1b2b50", theme: "blue-hour" },
+  ];
+  const library = page.getByRole("link", { name: "Library", exact: true });
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/local-audio");
+  for (const [index, { title, album, color }] of [...recordings].reverse().entries()) {
+    const cover = await coverPng(page, color);
+    await page.getByLabel("Audio file", { exact: true }).setInputFiles({
+      name: `${album}.wav`, mimeType: "audio/wav",
+      buffer: tagWave(shortRecording,
+        ["TIT2", Buffer.from(`\0${title}`)],
+        ["TALB", Buffer.from(`\0${album}`)],
+        ["APIC", Buffer.concat([Buffer.from("\0image/png\0\x03\0", "latin1"), cover])],
+        ["USLT", Buffer.from(`\0eng\0[00:00.00]${album} opening\n[00:01.00]${album} second line`)],
+      ),
+    });
+    await expect(page.getByLabel("Recording title", { exact: true })).toHaveValue(title);
+    await page.getByRole("button", { name: "Open player" }).click();
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    if (index < recordings.length - 1) {
+      await library.click();
+      await page.getByRole("link", { name: "Add local audio" }).click();
+    }
+  }
+
+  const sleeve = page.locator(".demo-sleeve");
+  const cover = sleeve.locator(".demo-now-playing .demo-cover img");
+  const activeLyric = page.locator(".lyric-active");
+  const displayedCovers = new Set<string>();
+  const stageColors = new Set<string>();
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  for (const { title, album, theme } of recordings) {
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+    await expect(sleeve).toHaveAttribute("data-theme", theme);
+    await expect(sleeve).toHaveAttribute("data-artwork-palette", "true");
+    await expect(cover).toBeVisible();
+    await expect(activeLyric).toHaveText(`${album} second line`);
+    displayedCovers.add(await cover.evaluate((image: HTMLImageElement) => image.currentSrc));
+    stageColors.add(await sleeve.evaluate((stage) => getComputedStyle(stage).backgroundColor));
+  }
+  expect(displayedCovers.size).toBe(recordings.length);
+  expect(stageColors.size).toBe(recordings.length);
+
+  const position = () => page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.currentTime);
+  expect(await position()).toBeGreaterThanOrEqual(1);
+  await library.click();
+  await page.getByRole("link", { name: "Third local track", exact: true }).click();
+  await expect(page.locator("audio")).toHaveJSProperty("paused", true);
+  await expect.poll(position).toBeGreaterThan(0.1);
 });
 
 test("Library reopens local recordings with their own lyrics and timing offset", async ({ page }) => {

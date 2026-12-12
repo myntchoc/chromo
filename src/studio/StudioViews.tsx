@@ -1,9 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { defaultPreferences, type Preferences } from "../../shared/contracts";
 import { maxLivePlaylistEntries, maxPlaylistExportBytes, type PlaylistCapabilities, type PlaylistContinuation, type PlaylistImportResult, type PlaylistLink, parsePlaylistExport, parsePlaylistLink, playlistCapabilities, playlistEntryUrl, playlistImportResult, playlistLimitHeader, playlistOriginUrl, playlistStatusHeader, type SpotifyGrant } from "../../shared/playlists";
-import { lyricLookupRequest } from "../../shared/lyric-lookup";
-import { playlistTypographyReference } from "../../shared/playlist-typography";
-import { YouTubePlayer, type YouTubePlayback } from "./YouTubePlayer";
+import { youtubePlaybackFor } from "./YouTubePlayer";
 import { readSessionToken } from "../session-token";
 import { Cover, localAsset, MascotStatus } from "../visualizer/Artwork";
 import { albumLabels, demoDuration, demoTracks } from "../visualizer/demo";
@@ -70,6 +68,11 @@ export type ImportedLibrary = Omit<PlaylistImportResult, "continuation" | "issue
   via: "service" | "file"; warning?: string; youtubeAuthorized?: true; reachedImportLimit?: true;
 };
 
+function importErrorCode(payload: unknown) {
+  if (payload && typeof payload === "object" && "error" in payload && payload.error &&
+    typeof payload.error === "object" && "code" in payload.error) return payload.error.code;
+}
+
 function importError(payload: unknown, link: PlaylistLink) {
   const provider = services[link.provider];
   const store = link.provider === "apple" ? ` in the ${link.storefront.toUpperCase()} storefront` : "";
@@ -91,16 +94,14 @@ function importError(payload: unknown, link: PlaylistLink) {
     forbidden: "Your Chromo account is not enabled for live playlist import.",
     authentication_required: "Your Chromo session expired. Sign in again to import.",
   };
-  if (payload && typeof payload === "object" && "error" in payload && payload.error &&
-    typeof payload.error === "object" && "code" in payload.error) {
-    for (const [code, message] of Object.entries(messages)) {
-      if (code === payload.error.code) return message;
-    }
+  const error = importErrorCode(payload);
+  for (const [code, message] of Object.entries(messages)) {
+    if (code === error) return message;
   }
   return "Playlist import is temporarily unavailable.";
 }
 
-type ReadToken = () => Promise<string | null>;
+type ReadToken = (options?: { skipCache: boolean }) => Promise<string | null>;
 
 async function readPlaylistCapabilities(getToken: ReadToken, signal: AbortSignal): Promise<PlaylistCapabilities | undefined> {
   const token = await readSessionToken(getToken, signal);
@@ -134,8 +135,8 @@ async function playlistPost(
 ) {
   const deadline = AbortSignal.timeout(playlistRequestBudgetMs);
   const requestSignal = AbortSignal.any([signal, deadline]);
-  try {
-    const token = await readSessionToken(getToken, requestSignal);
+  async function send(skipCache = false) {
+    const token = await readSessionToken(() => getToken(skipCache ? { skipCache: true } : undefined), requestSignal);
     requestSignal.throwIfAborted();
     if (!token) throw new Error("Sign in to Chromo to import this playlist.");
     const response = await fetch(path, {
@@ -154,6 +155,14 @@ async function playlistPost(
     });
     const payload: unknown = await response.json().catch(() => undefined);
     requestSignal.throwIfAborted();
+    return { response, payload };
+  }
+  try {
+    let { response, payload } = await send();
+    // The server returns this before reading the import or consuming a provider grant.
+    if (response.status === 401 && importErrorCode(payload) === "authentication_required") {
+      ({ response, payload } = await send(true));
+    }
     if (!response.ok) throw new Error(importError(payload, link));
     return { payload, reachedImportLimit: response.headers.get(playlistLimitHeader) === "reached" };
   } catch (error) {
@@ -695,7 +704,7 @@ function LibraryLyricStatus({ track, options = {}, preferences }: {
 
 export function PlaylistLibrary({
   navigate, imported, clearImport, localPlayback, attachmentPath, getToken, sessionId, onRefresh,
-  preferences = defaultPreferences, sourceSettingsReady, songOptions = {}, localRecordings, removeLocalRecording,
+  preferences = defaultPreferences, youtubePath, songOptions = {}, localRecordings, removeLocalRecording,
 }: {
   navigate: Navigate;
   imported: ImportedLibrary | null;
@@ -704,7 +713,7 @@ export function PlaylistLibrary({
   localRecordings: readonly LocalTrack[];
   removeLocalRecording: (id: string) => void;
   preferences?: Preferences;
-  sourceSettingsReady: boolean;
+  youtubePath?: (index: number) => string;
   songOptions?: Readonly<Record<string, SourceOptions>>;
   attachmentPath?: (position: number) => string;
   getToken?: ReadToken;
@@ -719,9 +728,6 @@ export function PlaylistLibrary({
   const [readingCount, setReadingCount] = useState(0);
   const [appleMusic, setAppleMusic] = useState<MusicKitInstance>();
   const [requestYoutubeCode, setRequestYoutubeCode] = useState<RequestYoutubeCode>();
-  const [youtubePlayback, setYoutubePlayback] = useState<YouTubePlayback>();
-  const youtubePlayer = useRef<HTMLDialogElement>(null);
-  const youtubePlayerTrigger = useRef<HTMLButtonElement>(null);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => {
     const resume = (event: PageTransitionEvent) => {
@@ -730,14 +736,9 @@ export function PlaylistLibrary({
       pending.current = null;
       setRefreshing(false);
     };
-    const closeHiddenPlayer = () => {
-      if (document.hidden) youtubePlayer.current?.close();
-    };
     window.addEventListener("pageshow", resume);
-    document.addEventListener("visibilitychange", closeHiddenPlayer);
     return () => {
       window.removeEventListener("pageshow", resume);
-      document.removeEventListener("visibilitychange", closeHiddenPlayer);
       pending.current?.abort();
     };
   }, []);
@@ -745,9 +746,6 @@ export function PlaylistLibrary({
   const isSpotify = playlist?.origin?.provider === "spotify";
   const isAppleLibrary = refreshOrigin?.provider === "apple" && refreshOrigin.id.startsWith("p.");
   const isYoutubeAuthorized = refreshOrigin?.provider === "youtube" && imported?.youtubeAuthorized;
-  // YouTube Music album collections can have either a plain title or an "Album - " prefix.
-  const youtubeAlbum = refreshOrigin?.provider === "youtube" && /^OLAK5uy_[\w-]{33}$/.test(refreshOrigin.id)
-    ? playlist?.title.replace(/^Album - /, "") : undefined;
   const paginate = imported?.via === "service";
   const pageSize = 20;
   const from = paginate ? trackPage * pageSize : 0;
@@ -806,7 +804,6 @@ export function PlaylistLibrary({
       const result = await importPlaylistUrl(url, getToken, controller.signal, link, { musicUserToken, youtubeCode }, setReadingCount);
       controller.signal.throwIfAborted();
       checkRefreshedPlaylist(result, imported);
-      youtubePlayer.current?.close();
       onRefresh(youtubeCode ? { ...result, youtubeAuthorized: true } : result);
       setTrackPage(0);
       setRefreshMessage("Playlist refreshed.");
@@ -869,7 +866,9 @@ export function PlaylistLibrary({
         </li>)}
       </ul>
     </section>}
-    {playlist && <p>{attachmentPath ? "Pair listed entries with local audio files you have permission to use." : "Imported metadata. Playback depends on separate recording access."}</p>}
+    {playlist && <p>{attachmentPath ? "Pair listed entries with local audio files you have permission to use."
+      : playlist.origin?.provider === "spotify" ? "Spotify imports bring track details into Chromo. Use Open on Spotify to listen."
+      : "Imported metadata. Playback depends on separate recording access."}</p>}
     {!playlist && <div className="studio-playlist-headings" aria-hidden="true"><span>Track</span><span>Timing</span></div>}
     {/* biome-ignore lint/a11y/noRedundantRoles: Safari can omit the list role when CSS hides its markers. */}
     <ol className="studio-playlist" role="list" data-demo={!playlist || undefined}>
@@ -902,21 +901,9 @@ export function PlaylistLibrary({
                 {local ? "Change audio" : "Use local audio"}
               </StudioLink>
             </div> : sourceUrl ? <div className="studio-playlist-local studio-playlist-source-link">
-              {youtube?.embedAllowed === true && youtube.broadcast !== "upcoming" && <button type="button"
-                aria-haspopup="dialog" onClick={(event) => {
-                  youtubePlayerTrigger.current = event.currentTarget;
-                  const recording = refreshOrigin?.provider === "youtube" && !isYoutubeAuthorized && !youtube.broadcast ?
-                    lyricLookupRequest.safeParse({
-                      title: item.title,
-                      artist: item.artist ?? item.channel?.match(/^(.+) - Topic$/)?.[1],
-                      album: item.album ?? youtubeAlbum,
-                      durationMs: item.durationMs,
-                    }) : undefined;
-                  setYoutubePlayback({ id: item.id, title: item.title, sourceUrl,
-                    typographyReference: playlistTypographyReference(item),
-                    recording: recording?.success ? recording.data : undefined });
-                  youtubePlayer.current?.showModal();
-                }}>Open YouTube player</button>}
+              {youtubePath && youtubePlaybackFor(imported, row) &&
+                <StudioLink to={youtubePath(row)} navigate={navigate} className="studio-button"
+                  aria-label={`Play ${item.title}, entry ${row + 1}`}>Play</StudioLink>}
               <a href={sourceUrl} target="_blank" rel="noreferrer"
                 aria-label={`${sourceAction}. ${item.title} (opens in a new tab)`}>{sourceAction} <span aria-hidden="true">↗</span></a>
             </div> : <small>{item.availability === "listed" ? "Metadata only"
@@ -943,18 +930,5 @@ export function PlaylistLibrary({
       <button type="button" disabled={from + pageSize >= total} onClick={() => setTrackPage((page) => page + 1)}>Next tracks</button>
       <span role="status">Tracks {from + 1}–{Math.min(total, from + pageSize)} of {total}</span>
     </nav>}
-    <dialog ref={youtubePlayer} className="demo-sheet studio-youtube-player" aria-labelledby="studio-youtube-heading"
-      onClose={(event) => {
-        if (event.currentTarget.open) return;
-        setYoutubePlayback(undefined);
-        youtubePlayerTrigger.current?.focus();
-      }}>
-      <header>
-        <h2 id="studio-youtube-heading">YouTube player</h2>
-        <button type="button" onClick={() => youtubePlayer.current?.close()}>Close</button>
-      </header>
-      {youtubePlayback && <YouTubePlayer key={youtubePlayback.id} playback={youtubePlayback} getToken={getToken}
-        preferences={preferences} sourceSettingsReady={sourceSettingsReady} />}
-    </dialog>
   </main>;
 }

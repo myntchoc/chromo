@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { importApplePlaylist } from "../server/apple-playlists";
 import { importSpotifyPlaylist, spotifyAuthorization, spotifyRedirect } from "../server/spotify-playlists";
 import { importYoutubePlaylist } from "../server/youtube-playlists";
-import { playlistTypographyReference } from "../shared/playlist-typography";
+import { playlistTypographyReference, youtubeAlbumTypographyReference } from "../shared/playlist-typography";
 import { consumeSpotifyImport, prepareSpotifyImport, rememberSpotifyImport, spotifyRefreshSnapshot, trustedSpotifyAuthorization } from "../src/studio/spotify-authorization";
 import { applePlaylistAlbumReference, playlistImportResult, type PlaylistImportResult, parsePlaylistExport, parsePlaylistLink, playlistEntryUrl, playlistOriginUrl } from "../shared/playlists";
 import { readSessionToken } from "../src/session-token";
@@ -40,6 +40,13 @@ it("prefers the original source album and rejects contradictory edition referenc
   const video = { source: "youtube", id: "M7lc1UVf-VE", title: "Sample", availability: "listed" } as const;
   expect(playlistTypographyReference(video)).toEqual({ provider: "youtube", id: video.id });
   expect(playlistTypographyReference({ ...video, availability: "unavailable" })).toBeUndefined();
+});
+
+it("looks up a reviewed YouTube Music album without treating arbitrary playlists as album editions", () => {
+  const album = { provider: "youtube", id: "OLAK5uy_m5n8aTO9Pq_okaD4q_Ww5I2pvg2B3cTOA" } as const;
+  expect(youtubeAlbumTypographyReference(album)).toEqual(album);
+  expect(youtubeAlbumTypographyReference({ provider: "youtube", id })).toBeUndefined();
+  expect(youtubeAlbumTypographyReference({ ...album, id: album.id.slice(0, -1) })).toBeUndefined();
 });
 
 describe("playlist URLs and exports", () => {

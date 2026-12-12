@@ -156,6 +156,14 @@ function colorChannels(color: string): Rgb {
   return [Number(red), Number(green), Number(blue)];
 }
 
+export function sleeveColors(palette: Palette | undefined) {
+  return palette ? {
+    "--sleeve": palette.surface, "--ink": palette.primary, "--lyric-muted": palette.muted,
+    "--lyric-accent": palette.accent, "--lyric-badge": palette.badge, "--badge-ink": palette.badgeInk,
+    "--crease": palette.border, "--focus": palette.accent,
+  } : undefined;
+}
+
 export function listeningColors(recipe: ThemeRecipe, generated: Palette | undefined, lighting: string, dominant?: string) {
   const sleeve = generated ?? sleevePresets[recipe];
   const surface = colorChannels(sleeve.surface);

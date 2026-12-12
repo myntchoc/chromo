@@ -15,7 +15,8 @@ const route = pendingAccount || slowAccountToken ? "/settings" : pendingLocalAud
 window.history.replaceState(null, "", route);
 let tokenReady = !slowAccountToken;
 window.addEventListener("fixture-token-ready", () => { tokenReady = true; }, { once: true });
-const getToken = async () => tokenReady ? "fixture-clerk-session" : new Promise<string>(() => {});
+const getToken = async (options?: { skipCache: boolean }) => tokenReady
+  ? (options?.skipCache ? "fixture-renewed-session" : "fixture-clerk-session") : new Promise<string>(() => {});
 function RestoringSession() {
   const [ready, setReady] = useState(false);
   return <>

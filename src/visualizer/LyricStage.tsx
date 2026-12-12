@@ -138,7 +138,7 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
 
     const previous = incoming.previousElementSibling;
     const advance = continuous && index === before.index + 1 && positionMs > before.positionMs &&
-      positionMs - before.positionMs < 120 && previous instanceof HTMLElement;
+      previous instanceof HTMLElement;
     const start = advance
       ? new DOMMatrixReadOnly(getComputedStyle(list).transform).m42 + before.offset - previous.offsetTop
       : -offset;

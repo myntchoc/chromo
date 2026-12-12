@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ReleaseReference } from "../../shared/typography";
 import { albumTitle } from "../visualizer/cover-composition";
 import { albumFonts, albumFontSample, preloadReadingFaces, recipeFonts } from "../visualizer/album-fonts";
 import { Mascot, PlayerNavIcon, preloadDemoCover } from "../visualizer/Artwork";
 import { albumLabels, demoTracks } from "../visualizer/demo";
 import { createEmbeddedMediaReader } from "../visualizer/embedded-media";
-import { createArtworkCache, preloadLocalArtwork } from "../visualizer/local-artwork";
+import { createArtworkCache, preloadLocalArtwork, usePublishedArtwork } from "../visualizer/local-artwork";
 import { needsReadingFont } from "../visualizer/lyric-layout";
 import { resolvePlaybackSources } from "../visualizer/playback-sources";
 import type { LocalTrack, PlaybackTrack } from "../visualizer/playback";
 import { Player } from "../visualizer/Player";
 import { useLyricAccess } from "../visualizer/remote-lyrics";
 import type { SongOptions } from "../visualizer/source-options";
+import { useTypographyProfile } from "../visualizer/typography";
 import { createUnisonCache } from "../visualizer/unison-cache";
 import { LocalAudio } from "./LocalAudio";
 import { StudioLink } from "./navigation";
 import { useStudioPreferences } from "./preferences";
+import { YouTubePlayer, youtubePlaybackFor } from "./YouTubePlayer";
 import { Settings } from "./Settings";
 import { useSongOptions } from "./song-options";
 import { type ImportedLibrary, ImportPlaylist, ImportSummary, PlaylistLibrary, SpotifyPrivacy, SpotifyReturn, StudioHome } from "./StudioViews";
@@ -39,14 +42,24 @@ function localRecordingChoice({ id, title, artist, album, file }: LocalTrack, lo
   return { id, title, detail: [location, artist, album, file.name].filter(Boolean).join(" · ") };
 }
 
+function useYouTubePresentation(reference: ReleaseReference | undefined) {
+  const profile = useTypographyProfile(reference);
+  const artwork = usePublishedArtwork(profile?.cover?.hash);
+  return { profile, artwork };
+}
+
 export function StudioShell({ getToken, signInAvailable, sessionId, accountId }: {
   getToken?: () => Promise<string | null>; signInAvailable?: boolean; sessionId?: string; accountId?: string;
 }) {
   const [route, setRoute] = useState(currentPath);
   const [library, setLibrary] = useState<ActiveLibrary | null>(null);
+  const [youtubeLyricsLibrary, setYoutubeLyricsLibrary] = useState<string>();
+  const [youtubePositions] = useState(() => new Map<string, number>());
+  const [localPositions] = useState(() => new Map<string, number>());
   const restorePlaylist = useCallback((imported: ImportedLibrary) => {
+    youtubePositions.clear();
     setLibrary({ ...imported, key: crypto.randomUUID(), files: {} });
-  }, []);
+  }, [youtubePositions]);
   const [localRecordings, setLocalRecordings] = useState<LocalTrack[]>([]);
   const [embeddedMediaReader] = useState(createEmbeddedMediaReader);
   const [lyricCache] = useState(createUnisonCache);
@@ -59,14 +72,34 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const [pathname = "/", query] = route.split("?", 2);
   const parameters = new URLSearchParams(query);
   const trackId = parameters.get("track");
-  const demo = trackId ? demoTracks.find((sample) => sample.id === trackId) : demoTracks[0];
+  const youtubeRoute = parameters.has("youtube");
+  const youtubeRowParam = parameters.get("youtube") ?? "";
+  const youtubeRow = /^(?:0|[1-9][0-9]{0,3})$/.test(youtubeRowParam) ? Number(youtubeRowParam) : -1;
+  const youtubePath = (index: number) => `/player?youtube=${index}&list=${library?.key}`;
+  const youtubePlayback = pathname === "/player" && youtubeRoute && library && parameters.get("list") === library.key
+    ? youtubePlaybackFor(library, youtubeRow) : undefined;
+  const nextYoutube = youtubePlayback ? youtubePlaybackFor(library, youtubeRow + 1) : undefined;
+  const albumPresentation = useYouTubePresentation(youtubePlayback?.albumReference);
+  const needsVideoProfile = !youtubePlayback?.albumReference || albumPresentation.profile === null;
+  const currentVideoReference = needsVideoProfile ? youtubePlayback?.typographyReference : undefined;
+  const nextVideoReference = needsVideoProfile ? nextYoutube?.typographyReference : undefined;
+  // Keep the next recording's lookup in the same hook when the queue advances.
+  const evenRow = youtubeRow % 2 === 0;
+  const evenPresentation = useYouTubePresentation(evenRow ? currentVideoReference : nextVideoReference);
+  const oddPresentation = useYouTubePresentation(evenRow ? nextVideoReference : currentVideoReference);
+  const videoPresentation = evenRow ? evenPresentation : oddPresentation;
+  const demo = youtubeRoute ? undefined : trackId ? demoTracks.find((sample) => sample.id === trackId) : demoTracks[0];
   const paired = useMemo(() => Object.values(library?.files ?? {}), [library?.files]);
   const pairedTrack = paired.find((file) => file.id === trackId);
-  const track = localRecordings.find(({ id }) => id === trackId) ?? pairedTrack ?? demo;
-  const playerPage = pathname === "/player" && Boolean(track);
+  const localTrack = localRecordings.find(({ id }) => id === trackId);
+  const pairedEntry = Object.entries(library?.files ?? {}).find(([, file]) => file.id === pairedTrack?.id);
+  const nextLocalTrack = pairedEntry ? library?.files[Number(pairedEntry[0]) + 1]
+    : localTrack ? localRecordings[localRecordings.indexOf(localTrack) + 1] : undefined;
+  const track = localTrack ?? pairedTrack ?? demo;
+  const playerPage = pathname === "/player" && Boolean(track || youtubePlayback);
   const lyricAccess = useLyricAccess(pathname === "/settings" || (playerPage && track?.kind === "local") ? getToken : undefined);
   const compactNavigation = playerPage || pathname === "/import" || pathname === "/import/summary" || pathname === "/settings";
-  const inspecting = playerPage && parameters.get("view") === "album-theme";
+  const inspecting = Boolean(track) && playerPage && parameters.get("view") === "album-theme";
   const fileLibrary = library?.via === "file" ? library : undefined;
   const rowParam = parameters.get("entry") ?? "";
   const row = /^(?:0|[1-9][0-9]{0,3})$/.test(rowParam) ? Number(rowParam) : -1;
@@ -76,7 +109,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const selectedEntry = attachment?.availability === "listed" ? attachment : undefined;
   const choosingLocalAudio = pathname === "/local-audio" && (!isAttachmentRoute || Boolean(selectedEntry));
   const pageTitle = pathname === "/player"
-    ? track ? (inspecting ? "Album theme" : "Now playing") : "Recording unavailable"
+    ? playerPage ? (inspecting ? "Album theme" : "Now playing") : "Recording unavailable"
     : pageTitles[pathname] ?? "Studio";
 
   useEffect(() => { document.title = `${pageTitle} | Chromo`; }, [pageTitle]);
@@ -111,7 +144,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
 
   function stepTrack(from: PlaybackTrack, amount: number) {
     const previousId = new URLSearchParams(window.location.search).get("track") ?? from.id;
-    const ordered = from.kind === "demo" ? demoTracks : paired;
+    const ordered = from.kind === "demo" ? demoTracks : paired.includes(from) ? paired : localRecordings;
     const index = ordered.findIndex(({ id }) => id === previousId);
     const next = ordered[(index + amount + ordered.length) % ordered.length];
     if (next) commitRoute(playerRoute(next.id), true, "track");
@@ -188,6 +221,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   function discardRecording(recording: LocalTrack) {
     artworks.discard(recording);
     songs.discard(recording.id);
+    localPositions.delete(recording.id);
   }
 
   function storePlaylist(imported: ImportedLibrary, destination = "/import/summary", replace = false) {
@@ -228,10 +262,24 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
       <StudioLink to="/import" navigate={navigate} className="studio-button studio-header-import">Import playlist</StudioLink>
     </header>
     <div ref={page} id="studio-content" tabIndex={-1}>
-      {pathname === "/player" ? track ? <Player track={track} options={songs.options[track.id] ?? initialOptions}
+      {pathname === "/player" ? youtubePlayback ? <YouTubePlayer
+        key={`${library?.key}:${youtubeRow}`} playback={youtubePlayback}
+        profile={albumPresentation.profile ?? videoPresentation.profile}
+        artwork={albumPresentation.artwork ?? videoPresentation.artwork} getToken={getToken}
+        preferences={preferences} sourceSettingsReady={settings.ready}
+        positionKey={`${library?.key}:${youtubeRow}:${youtubePlayback.id}`} positions={youtubePositions}
+        lyricsEnabled={youtubeLyricsLibrary === library?.key}
+        enableQueueLyrics={() => setYoutubeLyricsLibrary(library?.key)}
+        previous={youtubePlaybackFor(library, youtubeRow - 1) ? () => navigate(youtubePath(youtubeRow - 1)) : undefined}
+        next={nextYoutube ? () => navigate(youtubePath(youtubeRow + 1)) : undefined}
+        onEnded={nextYoutube ? () => {
+          youtubePositions.delete(`${library?.key}:${youtubeRow + 1}:${nextYoutube.id}`);
+          commitRoute(youtubePath(youtubeRow + 1), true, "track");
+        } : undefined}
+      /> : track ? <Player track={track} options={songs.options[track.id] ?? initialOptions}
         changeOptions={(update) => songs.change(track.id, update)}
         preferences={preferences} getToken={getToken} lyricAccess={lyricAccess} sourceSettingsReady={settings.ready} cache={lyricCache}
-        embeddedMediaReader={embeddedMediaReader} artworks={artworks}
+        embeddedMediaReader={embeddedMediaReader} artworks={artworks} localPositions={localPositions}
         openSettings={() => navigate("/settings")}
         recordingChoices={{
           recordings: track.kind === "demo" ? demoTracks.map(({ id, title, theme }) => ({ id, title, detail: albumLabels[theme] })) : [
@@ -245,11 +293,19 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
           openLibrary: () => navigate("/library"),
         }}
         themeView={{ open: inspecting, navigate: (open) => navigateTheme(track.id, open) }}
-        stepTrack={track.kind === "demo" || (pairedTrack && paired.length > 1) ? (amount) => stepTrack(track, amount) : undefined}
+        stepTrack={track.kind === "demo" || (pairedTrack ? paired.length > 1 : localRecordings.length > 1)
+          ? (amount) => stepTrack(track, amount) : undefined}
+        nextLocal={nextLocalTrack ? {
+          id: nextLocalTrack.id,
+          open: () => commitRoute(playerRoute(nextLocalTrack.id), true, "track"),
+        } : undefined}
       /> : <main className="studio-page">
         <h1>Recording unavailable</h1>
-        <p>Local audio stays in the tab where it was opened.</p>
-        <StudioLink to="/local-audio" navigate={navigate} className="studio-button">Choose local audio</StudioLink>
+        <p>{youtubeRoute ? "Open your playlist in the tab where you imported it, or import it again here." : "Local audio stays in the tab where it was opened."}</p>
+        {youtubeRoute ? <>
+          <StudioLink to="/import" navigate={navigate} className="studio-button">Import playlist again</StudioLink>
+          {library && <StudioLink to="/library" navigate={navigate} className="studio-button">Open library</StudioLink>}
+        </> : <StudioLink to="/local-audio" navigate={navigate} className="studio-button">Choose local audio</StudioLink>}
       </main> : pathname === "/library" ? <PlaylistLibrary key={parameters.get("list") === "demo" ? "demo" : library?.key}
           navigate={navigate} imported={parameters.get("list") === "demo" ? null : library} getToken={getToken} sessionId={sessionId}
           onRefresh={(result) => {
@@ -263,8 +319,9 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
             if (recording) discardRecording(recording);
             setLocalRecordings((current) => current.filter((entry) => entry.id !== id));
           }}
-          preferences={preferences} sourceSettingsReady={settings.ready} songOptions={songs.options}
+          preferences={preferences} youtubePath={youtubePath} songOptions={songs.options}
           clearImport={() => {
+            youtubePositions.clear();
             for (const recording of paired) discardRecording(recording);
             setLibrary(null);
           }} />

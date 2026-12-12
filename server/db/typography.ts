@@ -7,7 +7,7 @@ import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
   type ReleaseEdition, type ReleaseReference, type RenderingFont, type TypographyFeedback, type TypographyOverride,
-  type TypographyRole, assetHash, catalogFont, compareFontVariants, coverTextKey, fontCovers, fontVariantOrigin, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, observedTitleStyle, recognitionFontIds, renderingFont, reviewedTypefaceClaims, typographyOverride, typographyRecognitionRoles, typographyRoles, visualSubstituteCandidate,
+  type TypographyRole, assetHash, catalogFont, compareFontVariants, coverTextKey, fontCovers, fontVariantOrigin, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, observedTitleStyle, publishedCover, recognitionFontIds, renderingFont, reviewedTypefaceClaims, typographyOverride, typographyRecognitionRoles, typographyRoles, visualSubstituteCandidate,
 } from "../../shared/typography";
 import {
   profiles, typographyAssets, typographyCatalog, typographyEditions,
@@ -18,6 +18,7 @@ import {
 import { purgeUnauthorizedTypography, retainsArtworkRecognition, typographyJobId, typographyModelVersion } from "./typography-job";
 
 const resolverVersion = "typography-1";
+const webCoverGrant = publishedCover.extend({ artworkHash: assetHash, display: z.literal(true), analyzePalette: z.literal(true) });
 function decodeStoredArray<T>(schema: z.ZodType<T[]>) {
   // Profile IDs include the JSONB object's key order. Validate without rebuilding it.
   const stored = z.custom<T[]>((value) => schema.safeParse(value).success);
@@ -324,10 +325,12 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       for (const role of typographyRoles) {
         roles[role] = roleProfile(role, release, catalog, catalogVersion, analysis, claims, lettering, inspired);
       }
+      const coverGrant = webCoverGrant.safeParse(grant?.webCover).data;
+      const cover = coverGrant?.artworkHash === release.artworkHash ? publishedCover.parse(coverGrant) : undefined;
       const snapshot = {
         schemaVersion: 1, status: analysis || Object.values(roles).some((role) =>
           ["verified-original", "licensed-base-face", "same-family-variant", "authorized-lettering", "knowledge-based-substitute"].includes(role.method)) ? "resolved" : "provisional",
-        edition: release, resolverVersion, catalogVersion, modelVersion: analysis?.model ?? null,
+        edition: release, ...(cover && { cover }), resolverVersion, catalogVersion, modelVersion: analysis?.model ?? null,
         roles, direction: release.direction ?? neutralDirection, recognition: grant?.publishEvidence === true ? analysis : null,
       } satisfies Omit<AlbumTypographyProfile, "id" | "resolvedAt">;
       const withRecognitionState = (profile: AlbumTypographyProfile): AlbumTypographyProfile =>
@@ -373,7 +376,13 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
         sql`(exists (select 1 from ${typographyCatalog} where active and (render_hash = ${hash} or notice_hash = ${hash}
           or (render_hash is not null and notice_hash is not null and entry->'subset'->>'sha256' = ${hash})))
           or exists (select 1 from ${typographyLettering} l
-            join ${typographyEditions} e on e.key = l.edition_key where l.active and e.active and l.hash = ${hash}))`,
+            join ${typographyEditions} e on e.key = l.edition_key where l.active and e.active and l.hash = ${hash})
+          or (${typographyAssets.contentType} = 'image/png' and exists (
+            select 1 from ${typographyEditions} e where e.active
+              and e.artwork_grant->'webCover'->>'hash' = ${hash}
+              and e.artwork_grant->'webCover'->>'artworkHash' = e.release->>'artworkHash'
+              and e.artwork_grant->'webCover'->'display' = 'true'::jsonb
+              and e.artwork_grant->'webCover'->'analyzePalette' = 'true'::jsonb)))`,
       ));
       return asset;
     },

@@ -12,7 +12,7 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { drizzle as pgliteDrizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
-import { assetHash, claimAcceptanceDecision, claimRevisionDecision, compareFontVariants, correctionRejection, edition, fontCovers, fontId, fontSubset, fontVariantOrigin, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, matchingCoverLettering, observedTitleStyle, recognition, recognitionFontIds, releaseBarcode, releaseReference, renderingFont, reviewedTypefaceClaims, sourceBackedKnowledgeClaim, typographyRecognitionRoles, visualSubstituteCandidate, type KnowledgeClaim, type LetteringAsset, type ReleaseEdition } from "../shared/typography";
+import { publishedCover, maxPublishedCoverBytes, assetHash, claimAcceptanceDecision, claimRevisionDecision, compareFontVariants, correctionRejection, edition, fontCovers, fontId, fontSubset, fontVariantOrigin, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, matchingCoverLettering, observedTitleStyle, recognition, recognitionFontIds, releaseBarcode, releaseReference, renderingFont, reviewedTypefaceClaims, sourceBackedKnowledgeClaim, typographyRecognitionRoles, visualSubstituteCandidate, type KnowledgeClaim, type LetteringAsset, type ReleaseEdition } from "../shared/typography";
 import { typographyAssets, typographyCatalog, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge, typographyLettering, typographyReferences } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { purgeUnauthorizedTypography, retainsArtworkRecognition, typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
@@ -36,6 +36,10 @@ const grant = z.object({
 });
 const operatorRelease = z.object({
   release: edition, artwork: grant.optional(),
+  cover: publishedCover.extend({
+    file: z.string().min(1).max(300), artworkHash: assetHash,
+    display: z.literal(true), analyzePalette: z.literal(true),
+  }).strict().optional(),
   knowledge: z.array(z.object({ id: knowledgeClaimId, claim: sourceBackedKnowledgeClaim.omit({ claimVersion: true, supersedesId: true, decision: true }) })).max(100).default([]),
   lettering: z.array(z.object({
     asset: letteringAsset.omit({ width: true, height: true }), file: z.string().min(1).max(300),
@@ -505,7 +509,17 @@ export async function ingestLicensedCredits(db: Db, path: string) {
 export async function importRelease(db: Db, path: string) {
   const folder = dirname(resolve(path));
   const config = operatorRelease.parse(JSON.parse((await readLocal(folder, path.split("/").at(-1) ?? "", 256 * 1024)).toString()));
-  const { release, artwork } = config;
+  const { release, artwork, cover } = config;
+  const coverGrant = cover ? { ...publishedCover.parse(cover), artworkHash: cover.artworkHash,
+    display: cover.display, analyzePalette: cover.analyzePalette } : undefined;
+  if (cover && release.artworkHash !== cover.artworkHash) throw new Error("Published cover must match the release artwork");
+  const coverBytes = cover && await readLocal(folder, cover.file, maxPublishedCoverBytes);
+  if (coverBytes && (coverBytes.length < 33 || coverBytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
+      coverBytes.readUInt32BE(8) !== 13 || coverBytes.toString("ascii", 12, 16) !== "IHDR" ||
+      [coverBytes.readUInt32BE(16), coverBytes.readUInt32BE(20)].some((size) => size < 1 || size > 2048))) {
+    throw new Error("Published covers must be PNG images up to 2048 pixels per side");
+  }
+  const artworkGrant = coverGrant ? { ...artwork, webCover: coverGrant } : artwork;
   if (artwork && release.artworkHash !== artwork.sha256) throw new Error("Grant must match the release edition");
   if (artwork) {
     await verifyOcrLanguages(artwork);
@@ -541,6 +555,7 @@ export async function importRelease(db: Db, path: string) {
   }
   await db.transaction(async (tx) => {
     await lockTypographyEdition(tx, release.key);
+    if (coverBytes && cover) await storeAsset(tx, cover.hash, "image/png", coverBytes);
     const history = await tx.select({ id: typographyKnowledge.id, claim: typographyKnowledge.claim,
       active: typographyKnowledge.active, createdAt: typographyKnowledge.createdAt })
       .from(typographyKnowledge).where(eq(typographyKnowledge.editionKey, release.key));
@@ -578,7 +593,7 @@ export async function importRelease(db: Db, path: string) {
       select * from jsonb_to_recordset(${JSON.stringify(imported)}::jsonb) as x(id text, hash text, lettering jsonb)
     ), saved as (
       insert into typography_editions (key, release, artwork_grant, active)
-      values (${release.key}, ${JSON.stringify(release)}::jsonb, ${artwork ? JSON.stringify(artwork) : null}::jsonb, true)
+      values (${release.key}, ${JSON.stringify(release)}::jsonb, ${artworkGrant ? JSON.stringify(artworkGrant) : null}::jsonb, true)
       on conflict (key) do update set release = excluded.release, artwork_grant = excluded.artwork_grant, active = true
       returning key
     ), retired_aliases as (

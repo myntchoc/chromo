@@ -1,30 +1,129 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { defaultPreferences } from "../../shared/contracts";
 import { youtubeReadScope } from "../../shared/playlists";
+import { neutralDirection } from "../../shared/typography";
+
+for (const renewedSessionWorks of [true, false]) {
+  test(`playlist import refreshes a rejected session once when renewal ${renewedSessionWorks ? "works" : "fails"}`, async ({ page }) => {
+    const origin = "http://127.0.0.1:4188";
+    const id = "PL0123456789_abcdef";
+    const url = `https://www.youtube.com/playlist?list=${id}`;
+    const authorization: (string | null)[] = [];
+    await page.route("**/api/playlists/capabilities", (route) => route.fulfill({ json: {
+      spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false,
+    } }));
+    await page.route("**/api/playlists/import", async (route) => {
+      const token = await route.request().headerValue("authorization");
+      authorization.push(token);
+      expect(route.request().postDataJSON()).toEqual({ url });
+      return token === "Bearer fixture-renewed-session" && renewedSessionWorks
+        ? route.fulfill({ json: { completion: "complete", playlist: {
+          title: "Official recordings", origin: { provider: "youtube", id }, entries: [],
+        } } })
+        : route.fulfill({ status: 401, json: { error: { code: "authentication_required" } } });
+    });
+    await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+    await page.getByLabel("Playlist URL").fill(url);
+    await page.getByRole("button", { name: "Import playlist", exact: true }).click();
+    if (renewedSessionWorks) await expect(page.getByRole("heading", { name: "Import complete" })).toBeVisible();
+    else await expect(page.getByText("Your Chromo session expired. Sign in again to import.")).toBeVisible();
+    expect(authorization).toEqual(["Bearer fixture-clerk-session", "Bearer fixture-renewed-session"]);
+  });
+}
 
 test("only plays an eligible YouTube video in its visible native player", async ({ page, context }) => {
   const origin = "http://127.0.0.1:4188";
-  const playlistId = "PLpublicFixture1234";
+  const albumPlaylistId = "OLAK5uy_m5n8aTO9Pq_okaD4q_Ww5I2pvg2B3cTOA";
+  const secondVideo = "A1b2C3d4E5m";
+  let playlistId = albumPlaylistId;
   const eligible = { source: "youtube", id: "A1b2C3d4E5f", title: "Embeddable recording", channel: "Fixture artist - Topic",
     durationMs: 225_000, availability: "listed", youtubeVideo: { embedAllowed: true } };
   const embed = `https://www.youtube-nocookie.com/embed/${eligible.id}`;
   let embedRequests = 0;
+  const typographyLookups: string[] = [];
+  const cover = await readFile(new URL("./fixtures/typography-wordmark.png", import.meta.url));
+  const coverHash = createHash("sha256").update(cover).digest("hex");
+  let coverRequests = 0;
   await context.route(/^https?:/, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    if (`${url.origin}${url.pathname}` === embed) {
+    if (url.href === "https://www.youtube.com/iframe_api") {
+      return route.fulfill({ contentType: "application/javascript", body: `
+        window.YT = { Player: class {
+          constructor(frame, { events }) {
+            this.frame = frame;
+            this.position = 1;
+            this.state = -1;
+            this.setState = (state) => {
+              this.state = state;
+              events.onStateChange({ data: state });
+            };
+            this.end = () => this.setState(0);
+            this.fail = () => {
+              this.state = -1;
+              events.onError({ data: 5 });
+            };
+            this.pauseVideo = () => this.setState(2);
+            window.addEventListener("fixture-ended", this.end);
+            window.addEventListener("fixture-failed", this.fail);
+            this.playVideo = () => {
+              document.documentElement.dataset.fixturePlaying = "true";
+              this.setState(1);
+            };
+            window.addEventListener("fixture-playing", this.playVideo);
+            queueMicrotask(events.onReady);
+          }
+          getCurrentTime() {
+            document.documentElement.dataset.fixtureClock = this.frame.title;
+            return this.position;
+          }
+          getDuration() { return 185 }
+          seekTo(position) {
+            this.position = position;
+            document.documentElement.dataset.fixtureResumed = String(position);
+          }
+          getPlayerState() { return this.state }
+          destroy() {
+            window.removeEventListener("fixture-ended", this.end);
+            window.removeEventListener("fixture-failed", this.fail);
+            window.removeEventListener("fixture-playing", this.playVideo);
+          }
+        } };
+        window.onYouTubeIframeAPIReady?.();
+      ` });
+    }
+    if (url.origin === "https://www.youtube-nocookie.com") {
       embedRequests += 1;
-      expect(url.search).toBe("");
+      expect(url.searchParams.get("enablejsapi")).toBe("1");
       expect(await request.headerValue("referer")).toBe(`${origin}/`);
       return route.fulfill({ contentType: "text/html", body: "<button>Play video</button>" });
     }
     if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/api/typography/profile") {
+      const lookup = url.searchParams.get("id") ?? "";
+      typographyLookups.push(lookup);
+      return route.fulfill({ json: { profile: lookup === albumPlaylistId || lookup === secondVideo ? {
+        id: "fixture-profile", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
+        resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: null, modelVersion: null,
+        edition: { key: "fixture.youtube-release", title: lookup === secondVideo ? "Reviewed next album" : "Reviewed edition",
+          artist: "Fixture artist", edition: "Original", artworkHash: null, references: [{ provider: "youtube", id: lookup }], evidence: "Browser fixture." },
+        direction: neutralDirection, recognition: null, roles: {},
+        cover: { hash: coverHash, source: "https://example.com/approved", rightsHolder: "Fixture creator", license: "Fixture license" },
+      } : null } });
+    }
+    if (url.pathname === "/api/typography/asset" && url.searchParams.get("hash") === coverHash) {
+      coverRequests += 1;
+      return route.fulfill({ body: cover, contentType: "image/png" });
+    }
     if (url.pathname === "/api/playlists/capabilities") {
       return route.fulfill({ json: { spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false } });
     }
     if (url.pathname === "/api/playlists/import") return route.fulfill({ json: { completion: "complete", playlist: {
       title: "Album - Video test playlist", origin: { provider: "youtube", id: playlistId }, entries: [
         eligible,
+        { ...eligible, id: secondVideo, title: "Second recording", channel: "Official channel" },
         { ...eligible, id: "A1b2C3d4E5g", title: "Blocked recording", youtubeVideo: { embedAllowed: false } },
         { ...eligible, id: "A1b2C3d4E5h", title: "Unknown recording", youtubeVideo: {} },
         { ...eligible, id: "A1b2C3d4E5i", title: "Future broadcast", youtubeVideo: { embedAllowed: true, broadcast: "upcoming" } },
@@ -38,41 +137,85 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
-  const open = page.getByRole("button", { name: "Open YouTube player" });
-  await expect(open).toHaveCount(1);
+  const open = page.getByRole("link", { name: "Play Embeddable recording, entry 1" });
+  await expect(page.getByRole("link", { name: /^Play .*entry / })).toHaveCount(2);
   await expect(page.getByRole("link", { name: /Open on YouTube\. Blocked recording/ })).toBeVisible();
   expect(embedRequests).toBe(0);
   await open.click();
-  const dialog = page.getByRole("dialog", { name: "YouTube player" });
-  const iframe = page.locator(".studio-youtube-player iframe");
-  await expect(iframe).toHaveAttribute("src", embed);
-  await expect(iframe).toBeInViewport({ ratio: 1 });
+  const player = page.getByRole("region", { name: "Embeddable recording" });
+  const iframe = player.locator(".studio-youtube-video iframe");
+  await expect(page).toHaveURL(/\/player\?youtube=0/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(iframe).toHaveAttribute("src", new RegExp(embed));
+  await expect(iframe).toBeInViewport({ ratio: 0.51 });
   const box = await iframe.boundingBox();
   expect(box?.width).toBeGreaterThanOrEqual(200);
   expect(box?.height).toBeGreaterThanOrEqual(200);
   await expect(iframe.contentFrame().getByRole("button", { name: "Play video" })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Look up synced lyrics" })).toHaveCount(0);
-  await expect(dialog.getByRole("link", { name: "Open on YouTube (new tab)" })).toHaveAttribute("href", `https://www.youtube.com/watch?v=${eligible.id}`);
+  await expect(player.getByRole("button", { name: "Look up synced lyrics" })).toHaveCount(0);
+  await expect(player.getByRole("link", { name: "Open on YouTube (new tab)" })).toHaveAttribute("href", `https://www.youtube.com/watch?v=${eligible.id}`);
   await expect(page.locator("audio")).toHaveCount(0);
-  await open.evaluate((button) => {
-    const player = document.querySelector(".studio-youtube-player");
-    if (!(player instanceof HTMLDialogElement) || !(button instanceof HTMLButtonElement)) throw new Error("YouTube player is missing");
-    player.close();
-    button.click();
-  });
-  await page.waitForFunction(() => document.querySelector(".studio-youtube-player")?.matches(":modal"));
-  await expect(iframe).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(player.getByText("Reviewed edition", { exact: true })).toBeVisible();
+  const albumCover = player.locator('.demo-sleeve[data-artwork-palette] .demo-cover img');
+  await expect(albumCover).toBeVisible();
+  const largeWindow = await page.evaluate(() => matchMedia("(min-width: 60.01rem) and (min-height: 45.01rem)").matches);
+  const coverBox = await albumCover.boundingBox();
+  expect(coverBox?.width).toBeGreaterThanOrEqual(largeWindow ? 200 : 48);
+  await expect(player.getByRole("link", { name: "Cover art by Fixture creator" })).toBeVisible();
+  await expect(iframe).toBeInViewport({ ratio: 0.51 });
+  const timeline = player.getByRole("slider", { name: "Playback position" });
+  await expect(timeline).toHaveAttribute("aria-valuetext", "0:01 of 3:05");
+  await player.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(player.getByRole("button", { name: "Play", exact: true })).toBeEnabled();
+  await timeline.press("Home");
+  await expect(timeline).toHaveAttribute("aria-valuetext", "0:00 of 3:05");
+  await player.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(player.getByRole("button", { name: "Pause", exact: true })).toBeEnabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-ended")));
+  await expect(page).toHaveURL(/\/player\?youtube=1/);
+  await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
+  await expect(page.locator(".demo-now-playing").getByText("Fixture artist", { exact: true })).toBeVisible();
+  await expect(page.getByText("Reviewed edition", { exact: true })).toBeVisible();
+  expect(typographyLookups).toEqual([playlistId]);
+  expect(coverRequests).toBe(1);
+  await expect(page.locator("html")).toHaveAttribute("data-fixture-clock", "Second recording");
+  await expect(page.getByRole("button", { name: "Next playlist track" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Library", exact: true }).click();
   await expect(iframe).toHaveCount(0);
-  await expect(open).toBeFocused();
-  await open.press("Enter");
-  await expect(iframe).toBeVisible();
-  await page.evaluate(() => {
-    Object.defineProperty(document, "hidden", { configurable: true, value: true });
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
-  await expect(iframe).toHaveCount(0);
-  await expect(open).toBeFocused();
+  await expect(open).toBeVisible();
+  await page.getByRole("link", { name: "Play Second recording, entry 2" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-fixture-resumed", "1");
+  await expect(page.locator('.demo-sleeve[data-artwork-palette] .demo-cover img')).toBeVisible();
+
+  coverRequests = 0;
+  playlistId = "PL-fixture-mixed-albums";
+  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.getByLabel("Playlist URL").fill(`https://www.youtube.com/playlist?list=${playlistId}`);
+  await page.getByRole("button", { name: "Import playlist", exact: true }).click();
+  await page.getByRole("link", { name: "Open library" }).click();
+  await open.click();
+  await expect.poll(() => coverRequests).toBe(1);
+  await expect(page.locator("html")).toHaveAttribute("data-fixture-clock", "Embeddable recording");
+  await expect(albumCover).toHaveCount(0);
+  await expect(page.getByText("Reviewed next album", { exact: true })).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-failed")));
+  await expect(page.getByRole("button", { name: "Retry player connection" })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-ended")));
+  await expect(page.getByRole("heading", { name: "Embeddable recording" })).toBeVisible();
+  await expect(page.getByText("Reviewed next album", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Retry player connection" }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-playing")));
+  await expect(timeline).toHaveAttribute("aria-valuetext", "0:01 of 3:05");
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-ended")));
+  await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
+  await expect(page.getByText("Reviewed next album", { exact: true })).toBeVisible();
+  await expect(page.locator('.demo-sleeve[data-artwork-palette] .demo-cover img')).toBeVisible();
+  expect(coverRequests).toBe(1);
+  expect(typographyLookups.filter((id) => id === secondVideo)).toHaveLength(1);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Recording unavailable" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open library" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Import playlist again" })).toHaveAttribute("href", "/import");
 });
 
 
@@ -86,6 +229,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   let sdkRequests = 0;
   let embeds = 0;
   const requestedReadingFonts: string[] = [];
+  const requestedProfiles: string[] = [];
   await page.clock.install();
 
   await context.route(/^https?:/, async (route) => {
@@ -97,7 +241,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
       return route.fulfill({ contentType: "text/html", body: "<p>Fixture YouTube player</p>" });
     }
     if (url.href === "https://www.youtube.com/iframe_api") {
-      if (++sdkRequests === 1) return route.abort();
+      if (++sdkRequests <= 2) return route.abort();
       return route.fulfill({
         contentType: "application/javascript", body: `
           let time = 0;
@@ -105,6 +249,8 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
           let connections = 0;
           const updateTime = (event) => { time = event.detail; state = 1; };
           window.YT = { Player: class {
+            playVideo() {}
+            pauseVideo() {}
             constructor(frame, { events }) {
               if (frame.title !== "drop dead") throw new Error("Wrong recording");
               window.addEventListener("fixture-video-time", updateTime);
@@ -115,6 +261,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
               window.dispatchEvent(new Event("fixture-clock-created"));
             }
             getCurrentTime() { return time; }
+            getDuration() { return 225; }
             getPlayerState() { return state; }
             destroy() {
               this.frame.remove();
@@ -161,6 +308,10 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
         id: "translation-1", text: "清晨的陽光", language: "zh-Hant-TW", lane: { kind: "translation", id: "zh-translation" },
       }] } } });
     }
+    if (url.pathname === "/api/typography/profile") {
+      requestedProfiles.push(url.searchParams.get("id") ?? "");
+      return route.fulfill({ json: { profile: null } });
+    }
     if (url.pathname === "/api/typography/font") {
       const id = url.searchParams.get("id");
       if (id) requestedReadingFonts.push(id);
@@ -173,14 +324,14 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await page.getByLabel("Playlist URL").fill(`https://music.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
-  const open = page.getByRole("button", { name: "Open YouTube player" });
+  const open = page.getByRole("link", { name: /^Play .*entry 1$/ });
   const capability = page.waitForResponse((response) => response.url().includes("/api/lyrics/capabilities?source=youtube"));
   await open.click();
   await capability;
   await expect(page.getByRole("button", { name: "Look up synced lyrics" })).toHaveCount(0);
   await expect(page.frameLocator('iframe[title="drop dead"]').getByText("Fixture YouTube player")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(open).toBeFocused();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await expect(open).toBeVisible();
   allowed = true;
   await open.click();
   expect(lookups).toBe(0);
@@ -194,7 +345,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   const movePlayer = (seconds: number) => page.evaluate((time) => {
     window.dispatchEvent(new CustomEvent("fixture-video-time", { detail: time }));
   }, seconds);
-  const retry = page.getByRole("button", { name: "Retry lyric sync" });
+  const retry = page.getByRole("button", { name: "Retry player connection" });
   await expect(retry).toBeVisible();
   const created = page.evaluate(() => new Promise<void>((resolve) => {
     window.addEventListener("fixture-clock-created", () => resolve(), { once: true });
@@ -207,11 +358,12 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await expect(lyrics).toBeVisible();
   const recoveredEmbeds = embeds;
   await expect(current).toHaveText("drop dead");
-  await expect(iframe).toBeInViewport({ ratio: 1 });
+  await iframe.scrollIntoViewIfNeeded();
+  await expect(iframe).toBeInViewport({ ratio: 0.51 });
   await movePlayer(2);
   await expect(current).toHaveText("Earlier test cue");
-  await expect(current).toBeInViewport({ ratio: 0.5 });
-  await expect(lyrics.locator(".lyric-nearby").last()).toHaveText("Later test cue");
+  await expect(current).toBeVisible();
+  await expect(lyrics.locator(".lyric-flow-strip").getByText("Later test cue", { exact: true })).toBeVisible();
   await movePlayer(6);
   await expect(current).toHaveText("drop dead");
   await movePlayer(8);
@@ -231,7 +383,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await expect(translation).toHaveText("Translation清晨的陽光");
   await expect.poll(() => requestedReadingFonts).toEqual(["notosanstc.regular"]);
   await expect(translation).toHaveCSS("font-family", /system-ui.*Noto Sans/);
-  await expect(iframe).toBeInViewport({ ratio: 1 });
+  await expect(iframe).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("fixture-clock-error")));
   await expect(retry).toBeVisible();
   await expect(lyrics).toHaveCount(0);
@@ -240,7 +392,9 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await movePlayer(8);
   await expect(current).toHaveText("Later test cue");
   expect(lookups).toBe(1);
-  expect(sdkRequests).toBe(2);
+  expect(requestedProfiles).toContain(playlistId);
+  expect(requestedProfiles).toContain(videoId);
+  expect(sdkRequests).toBe(3);
   expect(embeds).toBe(recoveredEmbeds);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("fixture-clock-error", { detail: 150 })));
   await expect(page.getByText(/YouTube does not allow this recording to play here/)).toBeVisible();
@@ -286,7 +440,7 @@ test("public YouTube lookup stays hidden while loading an account's saved LRCLIB
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
   const capability = page.waitForResponse((response) => response.url().includes("/api/lyrics/capabilities?source=youtube"));
-  await page.getByRole("button", { name: "Open YouTube player" }).click();
+  await page.getByRole("link", { name: /^Play .*entry 1$/ }).click();
   await capability;
   await expect(page.frameLocator('iframe[title="Fixture recording"]').getByRole("button", { name: "Play video" })).toBeVisible();
   const lookup = page.getByRole("button", { name: "Look up synced lyrics" });

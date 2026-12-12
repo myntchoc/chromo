@@ -611,25 +611,35 @@ test("private YouTube playlists use a fresh consent code and preserve metadata w
 test("starts Static with a generated theme and keeps it across Gemini Rights tracks", async ({ page }) => {
   const fixture = "http://127.0.0.1:4188/tests/browser/fixtures/playlist-import.html";
   const playlistId = "PL0123456789_abcdef";
+  const albumPlaylistId = "OLAK5uy_m5n8aTO9Pq_okaD4q_Ww5I2pvg2B3cTOA";
   const entries = [
     { id: "A1b2C3d4E50", title: "Static", artist: "Steve Lacy", album: "Gemini Rights" },
     { id: "A1b2C3d4E51", title: "Helmet", artist: "steve lacy", album: "gemini rights" },
     { id: "A1b2C3d4E52", title: "N Side", artist: "Steve Lacy", album: "Apollo XXI" },
     { id: "A1b2C3d4E53", title: "Unknown recording" },
   ].map((entry) => ({ ...entry, source: "youtube", availability: "listed", durationMs: 180_000, youtubeVideo: { embedAllowed: true } }));
+  const officialEntries = entries.slice(0, 2).map(({ id, title, source, availability, durationMs, youtubeVideo }, index) => ({
+    id, title, source, availability, durationMs, youtubeVideo,
+    channel: index === 0 ? "Steve Lacy - Topic" : "Official channel",
+  }));
   await page.route("**/api/playlists/capabilities", (route) => route.fulfill({ json: {
     spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false,
   } }));
-  await page.route("**/api/playlists/import", (route) => route.fulfill({ json: {
-    completion: "complete", playlist: { title: "Cold-start queue", origin: { provider: "youtube", id: playlistId }, entries },
-  } }));
+  await page.route("**/api/playlists/import", (route) => {
+    const id = new URL(route.request().postDataJSON().url).searchParams.get("list");
+    const official = id === albumPlaylistId;
+    return route.fulfill({ json: { completion: "complete", playlist: {
+      title: official ? "Album - Gemini Rights" : "Cold-start queue",
+      origin: { provider: "youtube", id }, entries: official ? officialEntries : entries,
+    } } });
+  });
   await page.route("**/api/typography/profile?*", (route) => route.fulfill({ json: { profile: null } }));
   await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ body: "" }));
   await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ body: "<button>Play video</button>", contentType: "text/html" }));
 
-  async function openStatic() {
+  async function openStatic(id = playlistId) {
     await page.goto(fixture);
-    await page.getByLabel("Playlist URL").fill(`https://music.youtube.com/playlist?list=${playlistId}`);
+    await page.getByLabel("Playlist URL").fill(`https://music.youtube.com/playlist?list=${id}`);
     await page.getByRole("button", { name: "Import playlist", exact: true }).click();
     await page.getByRole("link", { name: "Open library" }).click();
     await page.getByRole("link", { name: "Play Static, entry 1" }).click();
@@ -676,6 +686,17 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
 
   await openStatic();
   expect(await theme()).toEqual(gemini);
+
+  await openStatic(albumPlaylistId);
+  await expect(page.getByText("Gemini Rights", { exact: true })).toBeVisible();
+  await expect(page.getByText("Generated album theme", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Theme inspector" }).click();
+  await expect(page.getByText("Palette generated from the YouTube album link.", { exact: true })).toBeVisible();
+  const officialGemini = await theme();
+  await next.click();
+  await expect(page.getByRole("heading", { name: "Helmet", exact: true })).toBeVisible();
+  await expect(page.getByText("Generated album theme", { exact: true })).toBeVisible();
+  expect(await theme()).toEqual(officialGemini);
 });
 
 test("applies eligible remote art across a release and clears it on the next release", async ({ page }) => {
@@ -906,6 +927,8 @@ test("applies eligible remote art across a release and clears it on the next rel
   await expect(player).toHaveAttribute("data-album-theme", "generated-album");
   await expect(player).toHaveAttribute("data-album-recognition", "processed");
   await expect(page.getByRole("link", { name: "Cover from Internet Archive (CC0)" })).toBeVisible();
+  await page.getByRole("button", { name: "Theme inspector" }).click();
+  await expect(page.getByText(/Display type chosen by Chromo for the track title/)).toBeVisible();
 
   await page.getByRole("link", { name: "Library", exact: true }).click();
   pixelsReadable = true;

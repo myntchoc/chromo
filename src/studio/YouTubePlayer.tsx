@@ -97,7 +97,7 @@ export function youtubePlaybackFor(imported: ImportedLibrary | null, index: numb
   if (!sourceUrl) return;
   const artist = item.artist ?? item.channel?.match(/^(.+) - Topic$/)?.[1];
   const albumReference = youtubeAlbumTypographyReference(origin);
-  const album = item.album ?? (albumReference && artist ? title.replace(/^Album - /, "") : undefined);
+  const album = item.album ?? (albumReference ? title.replace(/^Album - /, "") : undefined);
   const recording = origin?.provider === "youtube" && !imported.youtubeAuthorized && !item.youtubeVideo.broadcast
     ? lyricLookupRequest.safeParse({ title: item.title, artist, album, durationMs: item.durationMs }).data
     : undefined;
@@ -158,10 +158,15 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const albumName = normalizeAlbumMetadata(playback.album ?? openCover?.album.title ?? profile?.edition.title);
   const albumArtist = normalizeAlbumMetadata(playback.artist ?? openCover?.album.artist ?? profile?.edition.artist);
   const albumId = playback.albumReference?.id;
-  const themeSource = artworkPalette ? "artwork" : albumName && (albumArtist || albumId) ? "generated-album" : "generated-recording";
-  const appearance = useMemo(() => artworkPalette ?? generatedPalette(
-    themeSource === "generated-album" ? ["album", albumName, albumId ?? albumArtist] : ["youtube", id],
-  ), [albumArtist, albumId, albumName, artworkPalette, id, themeSource]);
+  const { appearance, source: themeSource } = useMemo(() => {
+    if (artworkPalette) return { appearance: artworkPalette, source: "artwork" } as const;
+    const albumIdentity = albumId ? ["youtube-album", albumId]
+      : albumName && albumArtist ? ["album", albumName, albumArtist] : undefined;
+    return {
+      appearance: generatedPalette(albumIdentity ?? ["youtube", id]),
+      source: albumIdentity ? "generated-album" : "generated-recording",
+    } as const;
+  }, [albumArtist, albumId, albumName, artworkPalette, id]);
   const { recipe, dominant, accentLight, palette } = appearance;
   const lighting = accentLight ?? dominant;
   const colors = useMemo(() => listeningColors(recipe, palette, lighting, dominant), [recipe, palette, lighting, dominant]);
@@ -554,9 +559,10 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
         <button type="button" aria-expanded={showTheme} onClick={() => setShowTheme((visible) => !visible)}>Theme inspector</button>
         {showTheme && <>
           <p>{themeSource === "artwork" ? "Palette derived from the cover artwork."
-            : themeSource === "generated-album" ? "Palette generated from album metadata."
+            : themeSource === "generated-album" ? albumId ? "Palette generated from the YouTube album link."
+              : "Palette generated from album metadata."
             : "Palette generated from recording identity."}</p>
-          {!profile && !openCover?.direction && <p>Display type chosen by Chromo · {titleFont.name}</p>}
+          {!shown.trackFamily && <p>Display type chosen by Chromo for the track title · {titleFont.name}</p>}
           {recognitionStatus && <p role="status">{recognitionStatus === "pending"
             ? "Cover lettering analysis in progress" : "Cover lettering analyzed"}</p>}
           {profile && album && <TypographyInspector text={album} profile={profile} preference={preference} getToken={getToken} />}

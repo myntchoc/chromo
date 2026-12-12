@@ -437,7 +437,8 @@ test("protected preview loads settings and plays overlapping LRCLIB lyrics", asy
   await expect(page.locator(".lyric-active")).toHaveText("Closing phrase");
   await expect(page.locator(".lyric-parallel")).toHaveCount(0);
   await seek(8);
-  await expect(page.locator(".lyric-active")).toHaveText("Fixture title");
+  await expect(page.locator(".lyric-active")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Fixture title", exact: true })).toBeVisible();
   await expect(page.locator(".lyric-nearby")).toHaveText(["Closing phrase", /^\s*$/]);
   await seek(3.1);
   await expect(page.locator('.lyric-parallel [data-active="true"]')).toHaveText("melody");
@@ -647,12 +648,15 @@ test("partial LRCLIB timing plays the supplied cues and keeps the complete trans
   await expect(page.getByRole("radio", { name: "LRCLIB", exact: true })).toHaveAccessibleDescription(/Partial timing/);
   await page.getByRole("button", { name: "Back to lyrics" }).click();
   const active = page.locator(".lyric-active");
-  for (const [seconds, text] of [[1.4, "First phrase"], [8, "Fixture title"], [11.5, "Closing phrase"]] as const) {
+  for (const [seconds, text] of [[1.4, "First phrase"], [8, null], [11.5, "Closing phrase"]] as const) {
     await page.locator("audio").evaluate((audio, time) => {
       if (!(audio instanceof HTMLAudioElement)) throw new Error("The audio player is missing");
       audio.currentTime = time;
     }, seconds);
-    await expect(active).toHaveText(text);
+    if (text === null) {
+      await expect(active).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "Fixture title", exact: true })).toBeVisible();
+    } else await expect(active).toHaveText(text);
   }
   await page.getByText("Read lyrics", { exact: true }).click();
   await expect(page.locator(".demo-transcript p")).toHaveText(["First phrase", verse, "Closing phrase"]);

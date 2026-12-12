@@ -85,7 +85,7 @@ function useLyricFit(
 export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen, reducedMotion, readingFont, seekCount, playing, empty, titlePresentation, typographyMotion }: {
   lyrics: Lyrics; positionMs: number; title: string; fullscreen: boolean; reducedMotion: boolean; readingFont: boolean;
   recordingId: string; seekCount?: number; playing?: boolean;
-  empty?: { artist?: string; message?: string };
+  empty?: { artist?: string; message?: string; heading?: string };
   titlePresentation?: ReactNode;
   typographyMotion?: TypographyDirection["motion"];
 }) {
@@ -110,7 +110,8 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
   const line = useRef<HTMLParagraphElement>(null);
   const reader = useRef<HTMLElement>(null);
   const [oversizedCue, setOversizedCue] = useState<LyricLine>();
-  const isReading = density === "reading" || (active !== undefined && active === oversizedCue);
+  const showPhrase = active !== undefined || lyrics.kind !== "timed" || fullscreen;
+  const isReading = showPhrase && (density === "reading" || (active !== undefined && active === oversizedCue));
   const [readerFocused, setReaderFocused] = useState(false);
   const readerAccessible = isReading || readerFocused;
   const shortGap = playing && !active && previous?.endMs !== undefined && next &&
@@ -198,6 +199,13 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
     }
   }, [activeWord, isReading, index]);
 
+  if (lyrics.kind === "none" && !fullscreen && empty?.heading) {
+    return <div className="lyric-stage" data-lyric-status data-lyric-font={readingFont ? "reading" : undefined}>
+      <h2>{empty.heading}</h2>
+      {empty.message && <p className="lyric-unavailable-help" role="status">{empty.message}</p>}
+    </div>;
+  }
+
   if (lyrics.kind === "plain") {
     return (
       // biome-ignore lint/a11y/noNoninteractiveTabindex: This named, scrollable region must be reachable by keyboard.
@@ -245,10 +253,10 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
     </p>}
     <section className={isReading ? "lyric-reading-window" : undefined} ref={reader}
       tabIndex={isReading ? 0 : readerFocused ? -1 : undefined}
-      aria-label={readerAccessible ? (active ? "Current lyric" : "Recording title") : undefined}
+      aria-label={readerAccessible ? (active ? "Current lyric" : showPhrase ? "Recording title" : "Between lyrics") : undefined}
       aria-hidden={timed && !readerAccessible ? true : undefined}
       onFocus={() => setReaderFocused(true)} onBlur={() => setReaderFocused(false)}>
-      {phrase}
+      {showPhrase && phrase}
     </section>
     {!timed && empty && <div className="lyric-unavailable-details">
       {empty.artist && <p className="lyric-unavailable-artist" dir="auto">{empty.artist}</p>}

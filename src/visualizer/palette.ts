@@ -22,7 +22,13 @@ type Palette = {
   mascot: MascotPalette;
 };
 
-type PaletteProfile = { recipe: ThemeRecipe; palette: Palette; dominant: string; accentLight?: string };
+export type ArtworkProfile = {
+  recipe: ThemeRecipe;
+  palette: Palette;
+  dominant: string;
+  accentLight?: string;
+  backdrop?: readonly [main: string, accent: string];
+};
 const dark: Rgb = [16, 16, 16];
 const light: Rgb = [248, 248, 248];
 const lightPaletteThreshold = 0.39;
@@ -58,6 +64,19 @@ function oklab([red, green, blue]: Rgb): Rgb {
   ];
 }
 
+function fromOklab(lightness: number, a: number, b: number): Rgb {
+  const l = (lightness + .3963377774 * a + .2158037573 * b) ** 3;
+  const m = (lightness - .1055613458 * a - .0638541728 * b) ** 3;
+  const s = (lightness - .0894841775 * a - 1.2914855480 * b) ** 3;
+  const channel = (value: number) => {
+    const bounded = Math.max(0, Math.min(1, value));
+    return Math.round(255 * (bounded <= .0031308 ? 12.92 * bounded : 1.055 * bounded ** (1 / 2.4) - .055));
+  };
+  return [channel(4.0767416621 * l - 3.3077115913 * m + .2309699292 * s),
+    channel(-1.2684380046 * l + 2.6097574011 * m - .3413193965 * s),
+    channel(-.0041960863 * l - .7034186147 * m + 1.7076147010 * s)];
+}
+
 export function ratio(a: Rgb, b: Rgb): number {
   const first = luminance(a);
   const second = luminance(b);
@@ -78,8 +97,10 @@ function readable(color: Rgb, bg: Rgb, minimum = 4.5): Rgb {
 const hex = (rgb: Rgb) => `#${rgb.map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 const chroma = (rgb: Rgb) => Math.max(...rgb) - Math.min(...rgb);
 
-export function artworkProfile(pixels: Uint8ClampedArray): PaletteProfile | undefined {
+export function artworkProfile(pixels: Uint8ClampedArray): ArtworkProfile | undefined {
   const bins = new Map<number, { count: number; red: number; green: number; blue: number }>();
+  const hueBuckets = Array.from({ length: 12 }, () => 0);
+  const hues: { hue: number; color: Rgb }[] = [];
   let area = 0;
   let lightness = 0;
   for (let pixel = 0; pixel + 3 < pixels.length; pixel += 4) {
@@ -96,7 +117,15 @@ export function artworkProfile(pixels: Uint8ClampedArray): PaletteProfile | unde
     bucket.blue += blue;
     bins.set(key, bucket);
     area += 1;
-    lightness += luminance([red, green, blue]);
+    const color: Rgb = [red, green, blue];
+    lightness += luminance(color);
+    const [, a, b] = oklab(color);
+    if (Math.hypot(a, b) >= .025) {
+      const hue = (Math.atan2(b, a) * 180 / Math.PI + 360) % 360;
+      const bucket = Math.floor(hue / 30);
+      hueBuckets[bucket] = (hueBuckets[bucket] ?? 0) + 1;
+      hues.push({ hue, color });
+    }
   }
   if (!area) return;
 
@@ -121,7 +150,29 @@ export function artworkProfile(pixels: Uint8ClampedArray): PaletteProfile | unde
     return [{ color, score: Math.sqrt(count) * chroma * distance }];
   });
   const distinct = candidates.sort((a, b) => b.score - a.score)[0]?.color;
-  return paletteProfile(base, distinct, lightness / area > lightPaletteThreshold);
+  const profile = paletteProfile(base, distinct, lightness / area > lightPaletteThreshold);
+  const chromaticArea = hues.length;
+  if (chromaticArea < area * .08) {
+    return { ...profile, backdrop: [profile.dominant, profile.dominant] };
+  }
+  const distance = (a: number, b: number) => Math.abs((a - b + 540) % 360 - 180);
+  const families = hueBuckets.map((count, index) => ({ count, hue: index * 30 + 15 })).sort((a, b) => b.count - a.count);
+  const lead = families[0];
+  if (!lead) return profile;
+  const second = families.find(({ hue, count }) => distance(hue, lead.hue) >= 60 && count >= chromaticArea * .11);
+  const familyColor = (center: number) => {
+    let red = 0, green = 0, blue = 0, total = 0;
+    for (const { hue, color } of hues) {
+      if (distance(hue, center) > 24) continue;
+      red += color[0];
+      green += color[1];
+      blue += color[2];
+      total += 1;
+    }
+    return total ? hex([Math.round(red / total), Math.round(green / total), Math.round(blue / total)]) : profile.dominant;
+  };
+  const main = familyColor(lead.hue);
+  return { ...profile, backdrop: [main, second ? familyColor(second.hue) : main] };
 }
 
 export function generatedPalette(identity: readonly string[]) {
@@ -137,7 +188,7 @@ export function generatedPalette(identity: readonly string[]) {
   return paletteProfile(base, accent, bright);
 }
 
-function paletteProfile(base: Rgb, distinct: Rgb | undefined, bright: boolean): PaletteProfile {
+function paletteProfile(base: Rgb, distinct: Rgb | undefined, bright: boolean): ArtworkProfile {
   const accent = distinct ?? base;
   const recipe = chroma(base) > 142 ? "afterimage" : bright ? "paper-sun" : "blue-hour";
   const surface = mix(bright ? light : dark, base, bright ? 0.22 : 0.3);
@@ -187,7 +238,46 @@ export function sleeveColors(palette: Palette | undefined) {
   } : undefined;
 }
 
-export function artworkLighting({ palette, dominant, accentLight }: PaletteProfile) {
+export function backdropTones(recipe: ThemeRecipe, profile: ArtworkProfile | undefined, main: string, accent: string) {
+  const { surface, primary, muted, accent: lyric } = profile?.palette ?? sleevePresets[recipe];
+  const bright = luminance(colorChannels(surface)) > .45;
+  const foreground = [primary, muted, lyric].map((color) => luminance(colorChannels(color)));
+  const limit = bright
+    ? (Math.max(...foreground) + .05) * 4.6 - .05
+    : (Math.min(...foreground) + .05) / 4.6 - .05;
+  // The channel-weighted sRGB bound also holds where complementary lights overlap.
+  const safe = (color: Rgb) => bright
+    ? linear(.2126 * color[0] + .7152 * color[1] + .0722 * color[2]) >= limit
+    : luminance(color) <= limit;
+  const neutral: Rgb = bright ? [255, 255, 255] : [8, 8, 8];
+  const tone = (color: Rgb) => {
+    if (safe(color)) return hex(color);
+    const [l, a, b] = oklab(color);
+    const [neutralL] = oklab(neutral);
+    let low = 0;
+    let high = 1;
+    let result = neutral;
+    for (let step = 0; step < 8; step++) {
+      const weight = (low + high) / 2;
+      const candidate = fromOklab(neutralL + (l - neutralL) * weight, a, b);
+      if (safe(candidate)) {
+        result = candidate;
+        low = weight;
+      } else {
+        high = weight;
+      }
+    }
+    return hex(result);
+  };
+  const [lead, edge] = profile?.backdrop ?? [main, accent];
+  const base = mix(colorChannels(surface), colorChannels(lead), profile?.backdrop ? .2 : 0);
+  return {
+    colors: [tone(base), tone(colorChannels(lead)), tone(colorChannels(edge))] as const,
+    readable: (color: string) => safe(colorChannels(color)),
+  };
+}
+
+export function artworkLighting({ palette, dominant, accentLight }: ArtworkProfile) {
   const surface = colorChannels(palette.surface);
   const foregrounds = [palette.primary, palette.muted, palette.accent].map(colorChannels);
   const compatibleWash = (color: string) => {

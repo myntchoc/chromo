@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
 type FullscreenMode = "off" | "native" | "viewport";
 
@@ -7,6 +7,7 @@ export function usePlayerFullscreen(root: RefObject<HTMLElement | null>) {
   const [controls, setControls] = useState(true);
   const pending = useRef(false);
   const entry = useRef<HTMLButtonElement>(null);
+  const returnTo = useRef<HTMLButtonElement>(null);
   const exit = useRef<HTMLButtonElement>(null);
   const reveal = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
@@ -38,14 +39,15 @@ export function usePlayerFullscreen(root: RefObject<HTMLElement | null>) {
       (controls ? exit : reveal).current?.focus({ preventScroll: true });
     } else if (restoreFocus.current) {
       restoreFocus.current = false;
-      entry.current?.focus({ preventScroll: true });
+      (returnTo.current?.isConnected ? returnTo.current : entry.current)?.focus({ preventScroll: true });
     }
   }, [active, controls]);
 
-  async function enter() {
+  async function enter(trigger: HTMLButtonElement) {
     const player = root.current;
     if (!player || pending.current) return;
     pending.current = true;
+    returnTo.current = trigger;
     setControls(true);
     try {
       if (document.fullscreenEnabled && player.requestFullscreen) {
@@ -61,12 +63,12 @@ export function usePlayerFullscreen(root: RefObject<HTMLElement | null>) {
     }
   }
 
-  async function leave() {
+  const leave = useCallback(async () => {
     if (document.fullscreenElement === root.current && document.fullscreenElement) {
       try { await document.exitFullscreen(); } catch { return; }
     }
     setMode("off");
-  }
+  }, [root]);
 
   return { mode, active, controls, setControls, entry, exit, reveal, enter, leave };
 }

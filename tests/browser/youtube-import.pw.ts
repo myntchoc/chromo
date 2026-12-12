@@ -155,6 +155,14 @@ test("only plays an eligible YouTube video in its visible native player", async 
   expect(box?.width).toBeGreaterThanOrEqual(200);
   expect(box?.height).toBeGreaterThanOrEqual(200);
   await expect(iframe.contentFrame().getByRole("button", { name: "Play video" })).toBeVisible();
+  const frameAndDock = await iframe.evaluate((frame) => {
+    const frameBox = frame.getBoundingClientRect();
+    const controls = frame.closest(".chromo-stage")?.querySelector(".demo-controls")?.getBoundingClientRect();
+    return { frameBottom: frameBox.bottom, dockTop: controls?.top };
+  });
+  expect(frameAndDock.dockTop).toBeGreaterThanOrEqual(frameAndDock.frameBottom);
+  await expect(player.getByRole("heading", { name: "Lyrics unavailable", exact: true })).toBeVisible();
+  await expect(player.locator(".demo-lyric-column")).toHaveCSS("background-image", "none");
   await expect(player.getByRole("button", { name: "Look up synced lyrics" })).toHaveCount(0);
   await expect(player.getByRole("link", { name: "Open on YouTube (new tab)" })).toHaveAttribute("href", `https://www.youtube.com/watch?v=${eligible.id}`);
   await expect(page.locator("audio")).toHaveCount(0);
@@ -174,9 +182,14 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(timeline).toHaveAttribute("aria-valuetext", "0:00 of 3:05");
   await player.getByRole("button", { name: "Play", exact: true }).click();
   await expect(player.getByRole("button", { name: "Pause", exact: true })).toBeEnabled();
+  await player.getByRole("button", { name: "Enter fullscreen", exact: true }).click();
+  await expect(page.locator(".studio-playback")).toHaveAttribute("data-stage-fullscreen", /native|viewport/);
   await page.evaluate(() => window.dispatchEvent(new Event("fixture-ended")));
   await expect(page).toHaveURL(/\/player\?youtube=1/);
   await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
+  await expect(page.locator(".studio-playback")).toHaveAttribute("data-stage-fullscreen", /native|viewport/);
+  await expect(page.locator(".studio-youtube-video iframe")).toBeVisible();
+  await page.getByRole("button", { name: "Exit fullscreen", exact: true }).click();
   await expect(page.locator(".demo-now-playing").getByText("Fixture artist", { exact: true })).toBeVisible();
   await expect(page.getByText("Reviewed edition", { exact: true })).toBeVisible();
   expect(typographyLookups).toEqual([playlistId]);
@@ -228,7 +241,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
   sharedCover = true;
   coverRequests = 0;
   await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
-  await page.getByLabel("Playlist URL").fill(`https://music.youtube.com/playlist?list=${playlistId}`);
+  await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
   await open.click();
@@ -404,7 +417,8 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await retry.click();
   await expect(lyrics).toBeVisible();
   const recoveredEmbeds = embeds;
-  await expect(current).toHaveText("drop dead");
+  await expect(current).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "drop dead", exact: true })).toBeVisible();
   await iframe.scrollIntoViewIfNeeded();
   await expect(iframe).toBeInViewport({ ratio: 0.51 });
   await movePlayer(2);
@@ -412,7 +426,8 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await expect(current).toBeVisible();
   await expect(lyrics.locator(".lyric-flow-strip").getByText("Later test cue", { exact: true })).toBeVisible();
   await movePlayer(6);
-  await expect(current).toHaveText("drop dead");
+  await expect(current).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "drop dead", exact: true })).toBeVisible();
   await movePlayer(8);
   await expect(current).toHaveText("Later test cue");
   await expect(current.locator("[data-active=true]")).toHaveText("test cue");
@@ -421,7 +436,8 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await offset.focus();
   await offset.press("End");
   await expect(offset).toHaveAttribute("aria-valuetext", "30000 milliseconds");
-  await expect(current).toHaveText("drop dead");
+  await expect(current).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "drop dead", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Reset offset" }).click();
   await expect(current).toHaveText("Earlier test cue");
   await transcript.click();
@@ -962,7 +978,7 @@ test("applies eligible remote art across a release and clears it on the next rel
     const nav = shell?.querySelector(".studio-header");
     const stage = node.querySelector(".demo-sleeve");
     const title = node.querySelector(".demo-now-playing h1");
-    const lyric = node.querySelector(".lyric-active");
+    const lyric = node.querySelector(".lyric-stage[data-lyric-status] h2");
     const controls = node.querySelector(".demo-controls");
     if (!shell || !nav || !stage || !title || !lyric || !controls) throw new Error("Incomplete listening view");
     return {

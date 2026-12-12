@@ -8,7 +8,7 @@ import "@fontsource/archivo-black/400.css";
 import "@fontsource/noto-sans/400.css";
 import "@fontsource/noto-sans-arabic/400.css";
 import type { Preferences } from "../../shared/contracts";
-import { Cover, ExpandIcon, FullscreenMotif, mascotDesktop, PlaybackMascot } from "./Artwork";
+import { Cover, FullscreenMotif, mascotDesktop, PlaybackMascot } from "./Artwork";
 import { AlbumThemeInspector } from "./AlbumThemeInspector";
 import { type AlbumFont, albumFonts, recipeFonts, albumFontSample } from "./album-fonts";
 import { audioMeter, restingBands } from "./audio-bands";
@@ -132,9 +132,10 @@ export function PlaybackTimeline({ position, duration, status, seek }: {
   </div>;
 }
 
-export function Player({ track, options, changeOptions, preferences, stepTrack, nextLocal, localPositions, getToken, lyricAccess, sourceSettingsReady = true, cache, themeView, openSettings, recordingChoices, embeddedMediaReader, artworks, miniature, stageSettings }: {
+export function Player({ track, options, changeOptions, preferences, stepTrack, nextLocal, localPositions, getToken, lyricAccess, sourceSettingsReady = true, cache, themeView, openSettings, recordingChoices, embeddedMediaReader, artworks, miniature, stageSettings, fullscreenControl }: {
   miniature?: boolean;
   stageSettings?: StageSettings;
+  fullscreenControl: ReactNode;
   track: PlaybackTrack;
   options: SongOptions;
   changeOptions: ChangeSourceOptions;
@@ -174,7 +175,7 @@ export function Player({ track, options, changeOptions, preferences, stepTrack, 
     <audio preload="metadata" ref={audioRef} />
     <TrackPlayer key={track.id} track={track} options={options} changeOptions={changeOptions}
       preferences={preferences} stepTrack={stepTrack} getToken={getToken} lyricAccess={lyricAccess} sourceSettingsReady={sourceSettingsReady}
-      embeddedMediaReader={embeddedMediaReader} artworks={artworks} miniature={miniature} stageSettings={stageSettings}
+      embeddedMediaReader={embeddedMediaReader} artworks={artworks} miniature={miniature} stageSettings={stageSettings} fullscreenControl={fullscreenControl}
       cache={cache} inspecting={open} setInspecting={themeView?.navigate ?? setInspecting} openSettings={openSettings}
       recordingChoices={recordingChoices} audioRef={audioRef} meter={meter} autoplay={autoplay} localPositions={localPositions}
       onEnded={nextLocal ? () => {
@@ -184,9 +185,10 @@ export function Player({ track, options, changeOptions, preferences, stepTrack, 
   </ListeningPage>;
 }
 
-function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady, cache, inspecting, setInspecting, openSettings, recordingChoices, embeddedMediaReader, artworks, audioRef, meter, autoplay, onEnded, localPositions }: {
+function TrackPlayer({ miniature, stageSettings, fullscreenControl, track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady, cache, inspecting, setInspecting, openSettings, recordingChoices, embeddedMediaReader, artworks, audioRef, meter, autoplay, onEnded, localPositions }: {
   miniature?: boolean;
   stageSettings?: StageSettings;
+  fullscreenControl: ReactNode;
   track: PlaybackTrack;
   options: SongOptions;
   changeOptions: ChangeSourceOptions;
@@ -211,6 +213,9 @@ function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, 
   const [autoStart] = useState(autoplay);
   const playerRef = useRef<HTMLElement>(null);
   const fullscreen = usePlayerFullscreen(playerRef);
+  useLayoutEffect(() => {
+    if (fullscreen.active && (miniature || inspecting)) void fullscreen.leave();
+  }, [fullscreen.active, fullscreen.leave, inspecting, miniature]);
   const [fullscreenReduced, setFullscreenReduced] = useState(false);
   const [systemReduced, setSystemReduced] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [systemContrast, setSystemContrast] = useState(() => window.matchMedia("(prefers-contrast: more)").matches);
@@ -297,6 +302,7 @@ function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, 
       ? "Search online or import lyrics for this recording." : "Import lyrics for this recording.");
   const empty = tier === "none" ? {
     artist: track.kind === "local" ? track.artist : artist,
+    heading: instrumental || track.kind === "demo" ? "Instrumental" : "Lyrics unavailable",
     message: !fullscreen.active || fullscreen.controls ? emptyMessage : undefined,
   } : undefined;
 
@@ -588,12 +594,13 @@ function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, 
       onBack={() => setInspecting(false)} />}
     <section ref={playerRef} className="demo-player chromo-stage" data-stage-view={stage.view} data-lyric-size={stage.size}
       style={{ ...readingStyle, ...activeLayout.roleFonts }} aria-labelledby="track-title" hidden={inspecting}
-      data-fullscreen={fullscreen.active ? fullscreen.mode : undefined} data-reduce-motion={reducedMotion}
+      data-fullscreen={fullscreen.active && !miniature && !inspecting ? fullscreen.mode : undefined}
+      data-reduce-motion={reducedMotion}
       data-high-contrast={contrast || undefined}>
       <div className="demo-sleeve" data-theme={recipe} data-artwork-palette={palette ? true : undefined}
         data-local-album={localTrack ? true : undefined} data-cover-layout={treatment?.alignment} style={stageStyle}
         data-typography-motion={display?.track.direction.motion} {...stage.touchHandlers}>
-        {!miniature && !contrast && !fullscreen.active && <AlbumBackdrop base={palette?.surface ?? colors.page} main={profile?.dominant ?? lighting}
+        {!miniature && !contrast && !fullscreen.active && <AlbumBackdrop recipe={recipe} profile={profile} artwork={Boolean(profile)} main={profile?.dominant ?? lighting}
           accent={profile?.accentLight ?? colors.accent} moving={playbackState === "playing" && !reducedMotion} reducedMotion={reducedMotion} />}
         {fullscreen.active && !artwork && <FullscreenMotif theme={recipe} />}
         <div className="demo-lyric-column" data-lyrics={tier} data-lyric-theme={activeLayout.recipe}>
@@ -611,15 +618,10 @@ function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, 
           </footer>
         </div>
         <NowPlayingHeader title={title} artist={artistPresentation} cover={stageCover}
-          mascot={<PlaybackMascot theme={recipe} palette={palette?.mascot} bands={reducedMotion ? restingBands : bands} />}
-          detail={album && <small className="stage-album-name" dir="auto">{album}</small>} />
+          mascot={<PlaybackMascot theme={recipe} palette={palette?.mascot} bands={reducedMotion ? restingBands : bands} />} />
         {stage.view === "queue" && <StageQueue current={track.id} items={recordingChoices.recordings.map((item) => ({
           ...item, select: () => recordingChoices.select(item.id),
         }))} />}
-        <div className="demo-visual-options">
-          <button type="button" ref={sourceTrigger} onClick={(event) => openSources(event.currentTarget)}>Lyrics source</button>
-          <button type="button" onClick={() => setInspecting(true)}>Album theme</button>
-        </div>
         {fullscreen.active && <div className="demo-fullscreen-footer">
           {fullscreen.controls ? <>
             <div className="demo-fullscreen-actions">
@@ -645,6 +647,10 @@ function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, 
         </div>}
       </div>
       <div className="demo-controls">
+        <div className="demo-visual-options">
+          <button type="button" ref={sourceTrigger} onClick={(event) => openSources(event.currentTarget)}>Lyrics source</button>
+          <button type="button" onClick={() => setInspecting(true)}>Album theme</button>
+        </div>
         <div className="demo-transport-track">
           {cover}
           <div><strong>{track.title}</strong><small>{track.kind === "demo" ? "Chromo demo" : "Local audio"}</small></div>
@@ -657,26 +663,28 @@ function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, 
         </div>
         <PlaybackTimeline position={timelinePosition} duration={duration} status={playbackStatus}
           seek={ready ? seek : undefined} />
-        {stage.controls}
-        <label className="stage-volume">
-          <span>Volume</span><input type="range" min="0" max="1" step=".05" defaultValue={audioRef.current?.volume ?? 1}
-            onChange={(event) => {
-              if (audioRef.current) audioRef.current.volume = event.currentTarget.valueAsNumber;
-            }} />
-        </label>
-        <label className="demo-speed">
-          <span className="demo-speed-label">Speed</span>
-          <select defaultValue="1" onChange={(event) => {
-            if (audioRef.current) audioRef.current.playbackRate = Number(event.currentTarget.value);
-          }}>
-            <option value="0.75">0.75×</option>
-            <option value="1">1×</option>
-            <option value="1.5">1.5×</option>
-            <option value="2">2×</option>
-          </select>
-        </label>
-        <button className="demo-expand" type="button" onClick={fullscreen.enter} ref={fullscreen.entry}
-          aria-label="Enter fullscreen" title="Enter fullscreen"><ExpandIcon /></button>
+        <div className="stage-extra-controls">
+          {stage.controls}
+          <label className="stage-volume">
+            <span>Volume</span><input type="range" min="0" max="1" step=".05" defaultValue={audioRef.current?.volume ?? 1}
+              onChange={(event) => {
+                if (audioRef.current) audioRef.current.volume = event.currentTarget.valueAsNumber;
+              }} />
+          </label>
+          <label className="demo-speed">
+            <span className="demo-speed-label">Speed</span>
+            <select defaultValue="1" onChange={(event) => {
+              if (audioRef.current) audioRef.current.playbackRate = Number(event.currentTarget.value);
+            }}>
+              <option value="0.75">0.75×</option>
+              <option value="1">1×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2×</option>
+            </select>
+          </label>
+          <button type="button" className="demo-lyrics-expand" onClick={(event) => void fullscreen.enter(event.currentTarget)}>Fullscreen lyrics</button>
+          {fullscreenControl}
+        </div>
       </div>
       <SourcePanel dialog={sourceDialog} view={sourceView} setView={setSourceView} onClose={restoreSourceFocus}
         openSettings={openSettings} recordingChoices={recordingChoices}

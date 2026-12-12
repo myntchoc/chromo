@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import type { PreferencesPatch } from "../../shared/contracts";
 import type { useStudioPreferences } from "../studio/preferences";
+import { type ArtworkProfile, backdropTones, type ThemeRecipe } from "./palette";
 
 export function useStageChrome(player: RefObject<HTMLElement | null>, active: boolean) {
   useEffect(() => {
@@ -114,7 +115,7 @@ export function StageQueue({ items, current, context }: {
 }
 
 type FieldColors = readonly [string, string, string];
-type FieldState = { colors?: FieldColors; phase: number; lastCanvas?: HTMLCanvasElement };
+type FieldState = { colors?: FieldColors; phase: number; artwork?: boolean; fading?: boolean; lastCanvas?: HTMLCanvasElement };
 const backdropState = new WeakMap<Element, FieldState>();
 
 function paintField(context: CanvasRenderingContext2D, colors: FieldColors, time: number) {
@@ -133,11 +134,11 @@ function paintField(context: CanvasRenderingContext2D, colors: FieldColors, time
     context.save();
     context.translate(x, y);
     context.rotate(tilt + .17 * Math.sin(time));
-    context.scale(wide, tall);
+    context.scale(wide * (colors[1] === colors[2] ? 1 : .88), tall);
     const gradient = context.createRadialGradient(0, 0, 0, 0, 0, 1);
     gradient.addColorStop(0, color);
     gradient.addColorStop(.36, color);
-    gradient.addColorStop(1, "transparent");
+    gradient.addColorStop(1, `${color}00`);
     context.fillStyle = gradient;
     context.fillRect(-1, -1, 2, 2);
     context.restore();
@@ -145,26 +146,28 @@ function paintField(context: CanvasRenderingContext2D, colors: FieldColors, time
   context.restore();
 }
 
-export function AlbumBackdrop({ base, main, accent, moving, reducedMotion }: {
-  base: string; main: string; accent: string; moving: boolean; reducedMotion: boolean;
+export function AlbumBackdrop({ recipe, profile, artwork, main, accent, moving, reducedMotion }: {
+  recipe: ThemeRecipe; profile?: ArtworkProfile; artwork: boolean; main: string; accent: string; moving: boolean; reducedMotion: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const element = canvas.current;
     const context = element?.getContext("2d");
     if (!element || !context || window.matchMedia("(forced-colors: active)").matches) return;
-    const next: FieldColors = [base, main, accent];
+    const { colors: next, readable } = backdropTones(recipe, profile, main, accent);
     const owner = element.closest(".studio-playback") ?? element;
     const state = backdropState.get(owner) ?? { phase: 0 };
     backdropState.set(owner, state);
     const changed = state.colors?.some((color, index) => color !== next[index]);
-    const previous = changed && !reducedMotion ? document.createElement("canvas") : undefined;
+    const previous = changed && !reducedMotion && !state.fading && artwork === state.artwork && state.colors?.every(readable)
+      ? document.createElement("canvas") : undefined;
     if (previous && state.lastCanvas) {
       previous.width = element.width;
       previous.height = element.height;
       previous.getContext("2d")?.drawImage(state.lastCanvas, 0, 0);
     }
     state.colors = next;
+    state.artwork = artwork;
     state.lastCanvas = element;
     let frame = 0;
     let last = performance.now();
@@ -175,6 +178,7 @@ export function AlbumBackdrop({ base, main, accent, moving, reducedMotion }: {
       last = now;
       paintField(context, next, state.phase);
       const fade = previous ? Math.max(0, 1 - (now - start) / 1500) : 0;
+      state.fading = Boolean(fade);
       if (fade && previous) {
         context.globalAlpha = fade;
         context.drawImage(previous, 0, 0);
@@ -184,7 +188,7 @@ export function AlbumBackdrop({ base, main, accent, moving, reducedMotion }: {
     }
     draw(start);
     return () => cancelAnimationFrame(frame);
-  }, [accent, base, main, moving, reducedMotion]);
+  }, [accent, artwork, main, moving, profile, recipe, reducedMotion]);
 
   return <div className="album-backdrop-layer" aria-hidden="true"><canvas ref={canvas} className="album-backdrop" width={320} height={200} /></div>;
 }

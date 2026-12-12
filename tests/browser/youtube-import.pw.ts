@@ -112,7 +112,9 @@ for (const renewedSessionWorks of [true, false]) {
         : route.fulfill({ status: 401, json: { error: { code: "authentication_required" } } });
     });
     await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
-    await page.getByLabel("Playlist URL").fill(url);
+    const playlistUrl = page.getByLabel("Playlist URL");
+    await playlistUrl.pressSequentially(url);
+    await expect(playlistUrl).toHaveValue(url);
     await page.getByRole("button", { name: "Import playlist", exact: true }).click();
     if (renewedSessionWorks) await expect(page.getByRole("heading", { name: "Import complete" })).toBeVisible();
     else await expect(page.getByText("Your Chromo session expired. Sign in again to import.")).toBeVisible();

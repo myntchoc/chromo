@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import { defaultPreferences } from "../../shared/contracts";
 import { youtubeReadScope } from "../../shared/playlists";
 import { neutralDirection } from "../../shared/typography";
+import { ratio, type Rgb } from "../../src/visualizer/palette";
 
 for (const renewedSessionWorks of [true, false]) {
   test(`playlist import refreshes a rejected session once when renewal ${renewedSessionWorks ? "works" : "fails"}`, async ({ page }) => {
@@ -608,6 +609,7 @@ test("private YouTube playlists use a fresh consent code and preserve metadata w
 });
 
 test("applies eligible remote art across a release and clears it on the next release", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const origin = "http://127.0.0.1:4188";
   const playlistId = "PL0123456789_abcdef";
   const publisher = "https://example.bandcamp.com/album/remote-art";
@@ -673,14 +675,40 @@ test("applies eligible remote art across a release and clears it on the next rel
   const player = page.locator(".studio-youtube-layout");
   await expect(player).toHaveAttribute("data-album-recognition", "processed");
   await expect(page.getByRole("link", { name: "Cover from Internet Archive (CC0)" })).toBeVisible();
-  const listeningInk = () => page.locator(".studio-youtube-layout").evaluate((node) =>
-    getComputedStyle(node).getPropertyValue("--listen-ink"));
-  const ink = await listeningInk();
-  expect(ink).toMatch(/^#[a-f\d]{6}$/);
+  const surfaceStyles = () => player.evaluate((node) => {
+    const shell = node.closest(".chromo-demo");
+    const nav = shell?.querySelector(".studio-header");
+    const stage = node.querySelector(".demo-sleeve");
+    const title = node.querySelector(".demo-now-playing h1");
+    const lyric = node.querySelector(".lyric-active");
+    const controls = node.querySelector(".demo-controls");
+    if (!shell || !nav || !stage || !title || !lyric || !controls) throw new Error("Incomplete listening view");
+    return {
+      background: getComputedStyle(shell).backgroundColor, header: getComputedStyle(nav).backgroundColor,
+      sleeve: getComputedStyle(stage).backgroundColor, title: getComputedStyle(title).color,
+      titleFamily: getComputedStyle(title).fontFamily, lyric: getComputedStyle(lyric).color,
+      transport: getComputedStyle(controls).backgroundColor, transportInk: getComputedStyle(controls).color,
+      motif: getComputedStyle(stage, "::before").borderColor,
+    };
+  });
+  const rgb = (color: string): Rgb => {
+    const [red = NaN, green = NaN, blue = NaN] = color.match(/\d+/g)?.map(Number) ?? [];
+    return [red, green, blue];
+  };
+  const adapted = await surfaceStyles();
+  expect(ratio(rgb(adapted.title), rgb(adapted.sleeve))).toBeGreaterThanOrEqual(4.5);
+  expect(ratio(rgb(adapted.lyric), rgb(adapted.sleeve))).toBeGreaterThanOrEqual(4.5);
+  expect(ratio(rgb(adapted.transportInk), rgb(adapted.transport))).toBeGreaterThanOrEqual(4.5);
+  const levels = player.locator(".demo-audio-levels");
+  await expect(levels).toBeVisible();
+  await expect(levels.locator("[data-band]")).toHaveCount(3);
+  const levelColor = await levels.locator("[data-band]").first().evaluate((band) => getComputedStyle(band).backgroundColor);
+  expect(ratio(rgb(levelColor), rgb(adapted.sleeve))).toBeGreaterThanOrEqual(3);
   await page.getByRole("button", { name: "Next playlist track" }).click();
   await expect(page.getByRole("heading", { name: "Second movement" })).toBeVisible();
   await expect(sleeve.locator(".demo-cover img")).toHaveAttribute("src", coverUrl);
-  expect(await listeningInk()).toBe(ink);
+  expect(await surfaceStyles()).toEqual(adapted);
+  await expect(levels.locator("[data-band]").first()).toHaveCSS("background-color", levelColor);
   await expect(player).toHaveAttribute("data-album-recognition", "processed");
   expect(lookups).toBe(1);
   await page.getByRole("button", { name: "Next playlist track" }).click();
@@ -689,6 +717,11 @@ test("applies eligible remote art across a release and clears it on the next rel
   await expect(page.getByText("Default theme", { exact: true })).toBeVisible();
   await expect(page.locator("[data-album-recognition]")).toHaveCount(0);
   await expect(page.getByText("Exact remote edition")).toHaveCount(0);
+  await expect(levels).toHaveCount(0);
+  const fallback = await surfaceStyles();
+  for (const surface of ["background", "header", "sleeve", "titleFamily", "lyric", "transport", "motif"] as const) {
+    expect(fallback[surface], surface).not.toBe(adapted[surface]);
+  }
 
   const shuffle = page.getByRole("button", { name: "Shuffle" });
   await expect(shuffle).toHaveAttribute("aria-pressed", "false");

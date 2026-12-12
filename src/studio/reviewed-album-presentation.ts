@@ -6,7 +6,7 @@ const presentations = [{
   // Ordered recording IDs corroborated by the public playlist import.
   recordings: [
     "AG_Yk-aPoPc", "-4sgxcdqCpQ", "_dDh0ebqp14", "Kp9g2_SoRHU", "5Y3rAfAafcQ", "MXxdiltmWOM", "thB6wpwJYEk",
-    "_T6a7T9Sp0", "rsmtdQNStrc", "RXA6FvsVgc8", "oodQMZLjoBU", "Abumq7iWeWE", "E9pLQF6-ViM", "ZUDBd-md0VE",
+    "_T6a7T9HSp0", "rsmtdQNStrc", "RXA6FvsVgc8", "oodQMZLjoBU", "Abumq7iWeWE", "E9pLQF6-ViM", "ZUDBd-md0VE",
   ],
   palette: {
     url: "https://coverartarchive.org/release/15e32d00-a602-4513-b46f-37c940270636/38700518243.jpg",

@@ -16,6 +16,7 @@ scripts/**
 server/**
 !server/env.ts
 !server/read-json.ts
+!server/open-album-image.ts
 !server/typography-musicbrainz.ts
 !server/typography-knowledge-providers.ts
 !server/db

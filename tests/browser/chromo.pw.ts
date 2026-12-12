@@ -305,6 +305,7 @@ test("fullscreen listening keeps the cover, lyric and transport together", async
   await expect(timeline).toBeEnabled();
   await page.locator("audio").evaluate((audio: HTMLAudioElement) => { audio.currentTime = 2.2; });
   const enter = page.getByRole("button", { name: "Enter fullscreen", exact: true });
+  if ((page.viewportSize()?.width ?? 0) >= 1280) await expect(enter).toBeInViewport({ ratio: .99 });
   await enter.click();
   const stage = page.locator(".studio-playback");
   await expect(stage).toHaveAttribute("data-stage-fullscreen", /native|viewport/);
@@ -315,7 +316,9 @@ test("fullscreen listening keeps the cover, lyric and transport together", async
   await page.getByRole("button", { name: "Next demo track", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Window Open", exact: true })).toBeVisible();
   await expect(stage).toHaveAttribute("data-stage-fullscreen", /native|viewport/);
-  await page.getByRole("button", { name: "Exit fullscreen", exact: true }).click();
+  const exit = page.getByRole("button", { name: "Exit fullscreen", exact: true });
+  if ((page.viewportSize()?.width ?? 0) >= 1280) await expect(exit).toBeInViewport({ ratio: .99 });
+  await exit.click();
   await expect(enter).toBeFocused();
   await enter.click();
   await expect(stage).toHaveAttribute("data-stage-fullscreen", /native|viewport/);

@@ -1,10 +1,28 @@
-# Chromo environment configuration
+# Chromo environments
 
-| Environment | Pages | Neon | Clerk | Resend |
-| --- | --- | --- | --- | --- |
-| Local | Wrangler, loopback | `development` branch in selected project | Development instance of selected application | Disabled by default. Explicit single-user, single-recipient test only. |
-| Preview | Approved Pages preview alias | Isolated `preview` branch with independent role | Same application's development instance, exact preview origins | Disabled |
-| Production | Approved custom domain on Pages | Existing production branch with its own role | Same application's production instance | Disabled pending product flow and approval |
+## Which environment to use
+
+| Environment | Open it | Use it for | What deploys there |
+| --- | --- | --- | --- |
+| Local | [localhost:8788](http://localhost:8788) after `npm run dev` | Editing and debugging code, running the demo, or reproducing a bug with test data | Your working copy via Wrangler. Use `npm run dev:ui` for UI-only work. |
+| Hosted dev | [dev.chromo-dev.pages.dev](https://dev.chromo-dev.pages.dev) | Sharing upcoming changes, testing hosted playback and layout, or rehearsing sign-in and imports with test accounts | A verified push to `dev` deploys to the `chromo-dev` Cloudflare Pages project as a preview. |
+| Production | [chromo.live](https://chromo.live) | Everyday listening, sharing the released app, or checking a live user report | A verified push to `main` deploys to the `chromo` Cloudflare Pages project. |
+
+Both hosted URLs open as a guest. Account features require signing in to Chromo. Share the stable dev URL for feedback. A link to an individual Pages deployment can be blocked. Hosted dev can differ from production in both code and provider configuration.
+
+For Spotify or YouTube, sign in on the environment you are testing and open **Import playlist**. Availability depends on that deployment's provider settings and the signed-in account. The page checks the authenticated `/api/playlists/capabilities` endpoint. If the option is available, complete an import with an approved test account to verify provider access. For a live user report, confirm the released behavior on production and use dev or local for experiments.
+
+For migration, deployment, or release checks, follow the [deployment runbook](../setup/DEPLOYMENT_RUNBOOK.md).
+
+## Data and identity
+
+| Environment | Neon | Clerk | Resend |
+| --- | --- | --- | --- |
+| Local | Isolated `development` branch when configured | Development instance when configured | Disabled by default. Explicit single-user, single-recipient test only. |
+| Hosted dev | Isolated `preview` branch with independent role | Development instance with the exact preview origin | Disabled |
+| Production | Production branch with its own role | Production instance | Disabled pending product flow and approval |
+
+Use the account and data from the environment you are testing. Keep production credentials and data out of local and preview.
 
 ## Browser build configuration
 
@@ -21,7 +39,7 @@ Set local values in the ignored `.dev.vars` file. In Pages, keep `APP_ENV` in Wr
 | --- | --- |
 | `APP_ENV` | Set by Wrangler for local, preview and production. |
 | `APP_URL`, `ALLOWED_ORIGINS` | Canonical environment origin and comma-separated exact origins without paths or trailing slashes. HTTPS required for hosted origins. |
-| `PREVIEW_ACCESS_DIGEST` | Preview-only encrypted verifier for the owner-held passcode. Required on the canonical HTTPS alias. Keep out of Vite, other environments and Git. |
+| `PREVIEW_ACCESS_DIGEST` | Encrypted verifier for the owner-held passcode on builds that use the private preview gate. Keep out of Vite, other environments and Git. |
 | `DATABASE_URL` | Neon branch-specific PostgreSQL URL with `sslmode=require`. Use an application role at runtime. |
 | `NEON_DATABASE_HOST` | Independently verified exact hostname from Neon for this environment, including the pooler suffix if used at runtime. |
 | `CLERK_PUBLISHABLE_KEY` | Same Clerk public key as the browser for this environment. |

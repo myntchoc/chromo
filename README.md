@@ -2,6 +2,8 @@
 
 Chromo is an album-themed lyric visualizer built with React, Vite, and a same-origin Cloudflare Pages API. The current demo plays original instrumentals and renders authored lyric timing without a streaming account.
 
+Use [production](https://chromo.live) for everyday listening and [hosted dev](https://dev.chromo-dev.pages.dev) to try upcoming changes. Use [local development](#local-development) when editing code. The [environment guide](docs/architecture/ENVIRONMENT_MATRIX.md) explains which environment to use for account tests, provider imports, and release checks.
+
 ## Local development
 
 Use Node.js 24.

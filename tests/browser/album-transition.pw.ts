@@ -330,7 +330,12 @@ test("a catalog typography upgrade after the worker budget waits for the next ly
   const profileReady = new Promise<void>((resolve) => { releaseProfile = resolve; });
   let requests = 0;
   await page.route("**/api/typography/profile?*", async (route) => {
-    const artworkHash = new URL(route.request().url()).searchParams.get("id");
+    const { searchParams } = new URL(route.request().url());
+    const artworkHash = searchParams.get("id");
+    if (searchParams.get("provider") !== "artwork" || !artworkHash || !/^[a-f0-9]{64}$/.test(artworkHash)) {
+      await route.fulfill({ json: { profile: null } });
+      return;
+    }
     const attempt = ++requests;
     const pending = attempt < 8;
     if (attempt === 2) {
@@ -454,7 +459,12 @@ for (const source of ["OCR", "reviewed"]) {
     let originalHash: string | null = null;
     let originalLookups = 0;
     await page.route("**/api/typography/profile?*", async (route) => {
-      const artworkHash = new URL(route.request().url()).searchParams.get("id");
+      const { searchParams } = new URL(route.request().url());
+      const artworkHash = searchParams.get("id");
+      if (searchParams.get("provider") !== "artwork" || !artworkHash || !/^[a-f0-9]{64}$/.test(artworkHash)) {
+        await route.fulfill({ json: { profile: null } });
+        return;
+      }
       originalHash ??= artworkHash;
       if (artworkHash === originalHash) originalLookups += 1;
       const profile = allowed && artworkHash === originalHash ? {

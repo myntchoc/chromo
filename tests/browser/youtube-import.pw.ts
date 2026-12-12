@@ -368,7 +368,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   });
 
   await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
-  await page.getByLabel("Playlist URL").fill(`https://music.youtube.com/playlist?list=${playlistId}`);
+  await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
   const open = page.getByRole("link", { name: /^Play .*entry 1$/ });

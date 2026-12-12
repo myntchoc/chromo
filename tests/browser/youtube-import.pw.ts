@@ -236,6 +236,8 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(activeCover).toBeVisible();
   await expect(artworkSleeve).toHaveCSS("background-color", surface);
   expect(coverRequests).toBe(1);
+  await page.getByRole("button", { name: "Theme inspector" }).click();
+  await expect(page.getByText(/Display type chosen by Chromo for the track title/)).toBeVisible();
 });
 
 
@@ -608,6 +610,97 @@ test("private YouTube playlists use a fresh consent code and preserve metadata w
   expect(await page.evaluate(() => Object.values({ ...localStorage, ...sessionStorage }))).not.toContain(code);
 });
 
+test("starts Static with a generated theme and keeps it across Gemini Rights tracks", async ({ page }) => {
+  const fixture = "http://127.0.0.1:4188/tests/browser/fixtures/playlist-import.html";
+  const playlistId = "PL0123456789_abcdef";
+  const albumPlaylistId = "OLAK5uy_m5n8aTO9Pq_okaD4q_Ww5I2pvg2B3cTOA";
+  const entries = [
+    { id: "A1b2C3d4E50", title: "Static", artist: "Steve Lacy", album: "Gemini Rights" },
+    { id: "A1b2C3d4E51", title: "Helmet", artist: "steve lacy", album: "gemini rights" },
+    { id: "A1b2C3d4E52", title: "N Side", artist: "Steve Lacy", album: "Apollo XXI" },
+    { id: "A1b2C3d4E53", title: "Unknown recording" },
+  ].map((entry) => ({ ...entry, source: "youtube", availability: "listed", durationMs: 180_000, youtubeVideo: { embedAllowed: true } }));
+  const officialEntries = entries.slice(0, 2).map(({ id, title, source, availability, durationMs, youtubeVideo }, index) => ({
+    id, title, source, availability, durationMs, youtubeVideo,
+    channel: index === 0 ? "Steve Lacy - Topic" : "Official channel",
+  }));
+  await page.route("**/api/playlists/capabilities", (route) => route.fulfill({ json: {
+    spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false,
+  } }));
+  await page.route("**/api/playlists/import", (route) => {
+    const id = new URL(route.request().postDataJSON().url).searchParams.get("list");
+    const official = id === albumPlaylistId;
+    return route.fulfill({ json: { completion: "complete", playlist: {
+      title: official ? "Album - Gemini Rights" : "Cold-start queue",
+      origin: { provider: "youtube", id }, entries: official ? officialEntries : entries,
+    } } });
+  });
+  await page.route("**/api/typography/profile?*", (route) => route.fulfill({ json: { profile: null } }));
+  await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ body: "" }));
+  await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ body: "<button>Play video</button>", contentType: "text/html" }));
+
+  async function openStatic(id = playlistId) {
+    await page.goto(fixture);
+    await page.getByLabel("Playlist URL").fill(`https://music.youtube.com/playlist?list=${id}`);
+    await page.getByRole("button", { name: "Import playlist", exact: true }).click();
+    await page.getByRole("link", { name: "Open library" }).click();
+    await page.getByRole("link", { name: "Play Static, entry 1" }).click();
+    await expect(page.getByRole("heading", { name: "Static", exact: true })).toBeVisible();
+  }
+  const theme = () => page.getByRole("heading", { level: 1 }).evaluate((heading) => {
+    const sleeve = heading.closest(".demo-sleeve");
+    const shell = heading.closest(".chromo-demo");
+    const controls = shell?.querySelector(".demo-controls");
+    if (!sleeve || !shell || !controls) throw new Error("Incomplete listening view");
+    const title = getComputedStyle(heading);
+    return {
+      background: getComputedStyle(shell).backgroundColor,
+      sleeve: getComputedStyle(sleeve).backgroundColor,
+      controls: getComputedStyle(controls).backgroundColor,
+      text: title.color,
+      font: title.fontFamily,
+    };
+  });
+  await openStatic();
+  await expect(page.getByText("Generated album theme", { exact: true })).toBeVisible();
+  await expect(page.frameLocator('iframe[title="Static"]').getByRole("button", { name: "Play video" })).toBeVisible();
+  await page.getByRole("button", { name: "Theme inspector" }).click();
+  await expect(page.getByText("Palette generated from album metadata.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Display type chosen by Chromo/)).toBeVisible();
+  const gemini = await theme();
+  const rgb = (color: string): Rgb => {
+    const [red = NaN, green = NaN, blue = NaN] = color.match(/\d+/g)?.map(Number) ?? [];
+    return [red, green, blue];
+  };
+  expect(ratio(rgb(gemini.text), rgb(gemini.sleeve))).toBeGreaterThanOrEqual(4.5);
+
+  const next = page.getByRole("button", { name: "Next playlist track" });
+  await next.click();
+  await expect(page.getByRole("heading", { name: "Helmet", exact: true })).toBeVisible();
+  expect(await theme()).toEqual(gemini);
+  await next.click();
+  await expect(page.getByRole("heading", { name: "N Side", exact: true })).toBeVisible();
+  expect((await theme()).sleeve).not.toBe(gemini.sleeve);
+  await next.click();
+  await expect(page.getByRole("heading", { name: "Unknown recording", exact: true })).toBeVisible();
+  await expect(page.getByText("Generated recording theme", { exact: true })).toBeVisible();
+  expect((await theme()).sleeve).not.toBe(gemini.sleeve);
+
+  await openStatic();
+  expect(await theme()).toEqual(gemini);
+
+  await openStatic(albumPlaylistId);
+  await expect(page.getByText("Gemini Rights", { exact: true })).toBeVisible();
+  await expect(page.getByText("Generated album theme", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Theme inspector" }).click();
+  await expect(page.getByText("Palette generated from the YouTube album link.", { exact: true })).toBeVisible();
+  const officialGemini = await theme();
+  await next.click();
+  await expect(page.getByRole("heading", { name: "Helmet", exact: true })).toBeVisible();
+  await expect(page.getByText("Generated album theme", { exact: true })).toBeVisible();
+  expect(await theme()).toEqual(officialGemini);
+});
+
 test("applies eligible remote art across a release and clears it on the next release", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const origin = "http://127.0.0.1:4188";
@@ -801,7 +894,7 @@ test("applies eligible remote art across a release and clears it on the next rel
   await expect(page.getByRole("heading", { name: "Next album" })).toBeVisible();
   await expect(player.locator("#track-title .album-typography-title")).toHaveCount(0);
   await expect(sleeve).toHaveCount(0);
-  await expect(page.getByText("Default theme", { exact: true })).toBeVisible();
+  await expect(page.getByText("Generated recording theme", { exact: true })).toBeVisible();
   await expect(page.locator("[data-album-recognition]")).toHaveCount(0);
   await expect(page.getByText("Exact remote edition")).toHaveCount(0);
   await expect(levels).toHaveCount(0);
@@ -833,7 +926,7 @@ test("applies eligible remote art across a release and clears it on the next rel
   const displayCover = player.locator(".demo-cover img");
   await expect(displayCover).toHaveAttribute("src", coverUrl);
   await displayCover.evaluate((image) => (image as HTMLImageElement).decode());
-  await expect(player).toHaveAttribute("data-album-theme", "default");
+  await expect(player).toHaveAttribute("data-album-theme", "generated-album");
   await expect(player).toHaveAttribute("data-album-recognition", "processed");
   await expect(page.getByRole("link", { name: "Cover from Internet Archive (CC0)" })).toBeVisible();
 
@@ -886,7 +979,7 @@ test("applies eligible remote art across a release and clears it on the next rel
     await page.getByRole("button", { name: "Next playlist track" }).click();
     await expect(player.locator("iframe")).toHaveAttribute("src", new RegExp(id));
     await expect(player.locator(".demo-cover img")).toHaveCount(0);
-    await expect(player).toHaveAttribute("data-album-theme", "default");
+    await expect(player).toHaveAttribute("data-album-theme", "generated-recording");
     await expect(player).not.toHaveAttribute("data-album-recognition", /.+/);
   }
   expect(exactProfileRequests).toBe(beforeRejected);
@@ -909,7 +1002,7 @@ test("applies eligible remote art across a release and clears it on the next rel
   await expect(player.locator(".demo-cover img")).toHaveAttribute("src", /^data:image\/png/);
   await expect(player).toHaveAttribute("data-album-theme", "artwork");
   await expect(player).toHaveAttribute("data-album-recognition", "pending");
-  await page.getByRole("button", { name: "Album typography", exact: true }).click();
+  await page.getByRole("button", { name: "Theme inspector", exact: true }).click();
   await expect(page.getByText("Cover lettering analysis in progress")).toBeVisible();
   const title = player.locator("#track-title .album-typography-title");
   await expect(title).toHaveCSS("font-family", inferredFamily);

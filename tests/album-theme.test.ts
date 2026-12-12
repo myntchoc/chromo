@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { extractBands, restingBands, stripeHeight, stripeLimits } from "../src/visualizer/audio-bands";
-import { artworkProfile, listeningColors, ratio, type Rgb, type ThemeRecipe } from "../src/visualizer/palette";
+import { artworkProfile, generatedPalette, listeningColors, ratio, type Rgb, type ThemeRecipe } from "../src/visualizer/palette";
 
 function rgb(color: string): Rgb {
   const byte = (start: number) => Number.parseInt(color.slice(start, start + 2), 16);
@@ -60,6 +60,11 @@ describe("artwork themes", () => {
   it("falls back when the artwork is fully transparent", () => {
     expect(artworkProfile(new Uint8ClampedArray([255, 255, 255, 0]))).toBeUndefined();
   });
+});
+
+it("keeps generated album theme text and controls readable across the listening view", () => {
+  const { recipe, palette, dominant, accentLight } = generatedPalette(["album", "record 62", "artist 19"]);
+  assertListeningContrast(listeningColors(recipe, palette, accentLight ?? dominant, dominant));
 });
 
 describe("mascot stripes", () => {

@@ -2,7 +2,7 @@ name: Verify Chromo
 
 on:
   pull_request:
-    branches: [main, album-presentations]
+    branches: [main, dev, album-presentations]
   push:
     branches: [main, dev]
 

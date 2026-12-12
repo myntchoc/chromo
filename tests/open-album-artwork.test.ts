@@ -22,7 +22,7 @@ describe("open album front artwork", () => {
       const source = "https://commons.wikimedia.org/wiki/File:Edition_cover.png";
       const wrap = (value: string) => ({ value });
       const original = `${index}-62.png`;
-      const fetcher = vi.fn<typeof fetch>().mockImplementation(async (request) => {
+      const fetcher = vi.fn<typeof fetch>().mockImplementation(async (request, init) => {
         const target = new URL(String(request));
         if (target.pathname === "/ws/2/url") {
           return Response.json({ resource: publisher, relations: [{ type: "purchase for download", release: { id } }] });
@@ -49,6 +49,9 @@ describe("open album front artwork", () => {
           } }] } });
         }
         if (target.href === url || target.pathname === `/download/${index}/${original}`) {
+          if (target.href === url && !/^Chromo\/.+ \(https:\/\/chromo\.live\)$/.test(new Headers(init?.headers).get("user-agent") ?? "")) {
+            return new Response("Please identify your user agent.", { status: 403 });
+          }
           const otherFile = target.href === url && result === "different bytes";
           return new Response(otherFile ? bytes.slice(0, 4) : bytes, { headers: { "content-type": "image/png" } });
         }

@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { version } from "../package.json";
 import { archiveArtworkUrl, commonsArtworkUrl, maxOpenAlbumArtworkBytes, type openAlbumArtwork } from "../shared/open-album-artwork";
 import { retryAfterSeconds } from "./retry-after";
 
@@ -19,7 +20,10 @@ export async function readCoverBytes(url: string, signal: AbortSignal, fetcher =
   const source = new URL(url);
   const path = source.pathname.slice("/download/".length);
   if (archive && source.href !== `https://archive.org/download/${path}`) return;
-  const init = { signal, credentials: "omit", referrerPolicy: "no-referrer", redirect: "manual" } as const;
+  const init = {
+    signal, credentials: "omit", referrerPolicy: "no-referrer", redirect: "manual",
+    headers: archive ? undefined : { "user-agent": `Chromo/${version} (https://chromo.live)` },
+  } as const;
   const load = (target: URL) => fetcher(target, init)
     .catch((cause: unknown) => { throw new OpenArtworkSourceUnavailable("Artwork connection failed", { cause }); });
   let response = await load(source);

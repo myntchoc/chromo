@@ -401,7 +401,7 @@ describe("playlist import availability", () => {
     expect(await (await call("user_alice", canonical, { ...optedInSpotify, SPOTIFY_CLIENT_ID: undefined })).json()).toEqual(disabled);
     const publicYouTube: Env = { ...production, ENABLE_PUBLIC_YOUTUBE_IMPORT: "true" };
     expect(await (await call("user_alice", canonical, publicYouTube)).json()).toEqual({ ...disabled, youtubePublic: true });
-    expect(await (await call("user_bob", canonical, publicYouTube)).json()).toEqual(disabled);
+    expect(await (await call("user_bob", canonical, publicYouTube)).json()).toEqual({ ...disabled, youtubePublic: true });
     expect(await (await call("user_alice", canonical, { ...publicYouTube, YOUTUBE_DATA_API_KEY: undefined })).json())
       .toEqual(disabled);
     expect(external).not.toHaveBeenCalled();
@@ -450,6 +450,51 @@ describe("opt-in YouTube playlist import endpoint", () => {
     expect(limited.headers.get("cache-control")).toBe("no-store");
     expect(gate).toHaveBeenCalledTimes(2);
     expect(playlistFetch).not.toHaveBeenCalled();
+  });
+
+  it("lets another signed-in production account import public YouTube and YouTube Music playlists only", async () => {
+    const canonical = "https://chromo.example.test";
+    const production: Env = {
+      ...configured, APP_ENV: "production", APP_URL: canonical, ALLOWED_ORIGINS: canonical,
+      CLERK_PUBLISHABLE_KEY: configured.CLERK_PUBLISHABLE_KEY?.replace("pk_test_", "pk_live_"),
+      CLERK_SECRET_KEY: "sk_live_fixture", ENABLE_PUBLIC_YOUTUBE_IMPORT: "true",
+      ENABLE_SPOTIFY_PLAYLIST_IMPORT: "true", SPOTIFY_CLIENT_ID: "b".repeat(32),
+    };
+    const provider = vi.fn<typeof fetch>(async (target) => {
+      const destination = new URL(String(target));
+      if (destination.pathname.endsWith("/playlists")) {
+        return Response.json({ items: [{ snippet: { title: "Public playlist" } }] });
+      }
+      return Response.json({ items: [{ id: "entry-1", snippet: { playlistId, title: "Unavailable video" } }] });
+    });
+    const importPath = "/api/playlists/import";
+    const post = (payload: object, path = importPath, config = production, signedIn = true) => {
+      const headers = new Headers(options.headers);
+      if (signedIn) headers.set("authorization", `Bearer ${token("user_bob", { azp: canonical })}`);
+      return handleApi(new Request(canonical + path, { ...options, body: JSON.stringify(payload), headers }), config,
+        { ...services, playlistFetch: provider });
+    };
+    expect((await post({ url }, importPath, production, false)).status).toBe(401);
+    expect((await post({ url }, importPath, { ...production, ENABLE_PUBLIC_YOUTUBE_IMPORT: undefined })).status).toBe(403);
+    expect((await post({}, "/api/playlists/youtube/authorize")).status).toBe(403);
+    expect((await post({}, "/api/playlists/spotify/authorize")).status).toBe(403);
+    expect((await post({ url, youtubeGrant: { code: "private-code" } })).status).toBe(403);
+    expect((await post({ url, continuation: { provider: "youtube", cursor: "a".repeat(43) } })).status).toBe(403);
+    expect((await post({ url: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M" })).status).toBe(403);
+    expect(provider).not.toHaveBeenCalled();
+
+    for (const host of ["www.youtube.com", "music.youtube.com"]) {
+      const response = await post({ url: `https://${host}/playlist?list=${playlistId}` });
+      expect(response.status).toBe(200);
+      expect(playlistImportResult.parse(await response.json())).toMatchObject({
+        completion: "complete", playlist: { title: "Public playlist", origin: { provider: "youtube", id: playlistId } },
+      });
+    }
+    expect((await post({ url, continuation: { provider: "youtube", pageToken: "public-page" } })).status).toBe(200);
+    expect(provider.mock.calls).toHaveLength(6);
+    for (const [, init] of provider.mock.calls) {
+      expect(new Headers(init?.headers).get("x-goog-api-key")).toBe(configured.YOUTUBE_DATA_API_KEY);
+    }
   });
 
   it("imports metadata through the authenticated route without writing to the database", async () => {

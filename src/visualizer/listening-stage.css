@@ -397,8 +397,17 @@
 .chromo-stage:not([data-fullscreen]) .demo-stage-heading > span:first-child { min-inline-size: min(8rem, 50%); overflow-wrap: anywhere; }
 
 @media (max-width: 24rem) {
-  .chromo-stage:not([data-fullscreen]) .demo-controls .demo-transport-buttons { max-inline-size: 100%; flex-wrap: wrap; }
-  .chromo-stage:not([data-fullscreen]) .demo-controls .demo-transport-buttons button { min-inline-size: 2.1rem; }
+  .chromo-stage:not([data-fullscreen]) .demo-controls .demo-transport-buttons {
+    inline-size: min(15rem, 100%);
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: .4rem;
+  }
+  .chromo-stage:not([data-fullscreen]) .demo-controls .demo-transport-buttons button { min-inline-size: 0; padding-inline: .4rem; }
+  .stage-extra-controls:has(.stage-display-settings[open]),
+  .stage-view-buttons:has(.stage-display-settings[open]),
+  .stage-display-settings[open] { inline-size: 100%; }
+  .stage-display-settings[open] > .stage-settings-fields { position: static; inline-size: 100%; }
+  .stage-display-settings label { flex-wrap: wrap; }
   .chromo-stage:not([data-fullscreen]) .demo-stage-heading { flex-wrap: wrap; }
   .stage-volume { flex-wrap: wrap; max-inline-size: 100%; }
   .stage-volume input { max-inline-size: 100%; }

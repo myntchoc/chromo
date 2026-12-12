@@ -59,6 +59,10 @@ test("player controls remain usable at twice the default text size", async ({ pa
     await expect(control).toBeInViewport({ ratio: 0.99 });
   }
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(await page.evaluate(() => innerWidth));
+  await page.locator(".stage-display-settings summary").click();
+  await expect(page.getByRole("checkbox", { name: "Album typography", exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(await page.evaluate(() => innerWidth));
+  await page.locator(".stage-display-settings summary").click();
   await speed.selectOption("1.5");
   await expect(page.locator("audio")).toHaveJSProperty("playbackRate", 1.5);
   await play.focus();
@@ -481,7 +485,8 @@ test("demo playback follows the media clock and preserves per-track choices", as
   await expect(page.getByRole("region", { name: "Untimed lyrics" })).toBeVisible();
   await page.getByRole("button", { name: "Next demo track" }).click();
   await expect(playMode).toHaveText("No lyrics");
-  await expect(page.locator(".lyric-stage").getByText("Horizon", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Horizon", exact: true })).toBeVisible();
+  await expect(page.locator(".lyric-stage").getByRole("heading", { name: "Instrumental", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Next demo track" }).click();
   await viewSources.click();
   await expect(lineEdition).toBeChecked();
@@ -1277,7 +1282,7 @@ test("local artwork changes the album theme and keeps the title readable", async
     await expect(sleeve.locator(".demo-now-playing .demo-cover img")).toBeVisible();
     await expect(sleeve).toHaveAttribute("data-theme", theme);
     const { surface, ink } = await sleeve.evaluate((stage) => {
-      const title = stage.querySelector(".lyric-active");
+      const title = stage.querySelector(".demo-now-playing h1");
       if (!title) throw new Error("Stage title is missing");
       return { surface: getComputedStyle(stage).backgroundColor, ink: getComputedStyle(title).color };
     });

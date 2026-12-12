@@ -202,17 +202,6 @@
     background-position: 50% 50%, 50% 50%;
   }
 }
-@media (forced-colors: none) and (prefers-reduced-motion: no-preference) {
-  .studio-youtube-layout:not([data-high-contrast]) .demo-sleeve[data-artwork-palette] {
-    animation: studio-cover-flow 24s ease-in-out infinite alternate paused;
-  }
-  .studio-youtube-layout[data-cover-motion] .demo-sleeve[data-artwork-palette] {
-    animation-play-state: running;
-  }
-}
-@keyframes studio-cover-flow {
-  to { background-position: 100% 0%, 0% 100%; }
-}
 .studio-youtube-layout .demo-transport-buttons [aria-pressed="true"] {
   color: var(--control-ink);
   background-color: var(--green);

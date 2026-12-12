@@ -187,7 +187,7 @@ test("rapid skips and a resize leave the current artwork, focus, and lyric contr
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     const middle = getComputedStyle(stage).getPropertyValue("--album-light");
     const target = stage.style.getPropertyValue("--album-light");
-    const active = stage.querySelector(".lyric-active");
+    const active = stage.querySelector(".lyric-active, .lyric-stage[data-lyric-status] h2");
     const sleeve = stage.querySelector(".demo-sleeve");
     const foreground = active ? getComputedStyle(active).color : "";
     const background = sleeve ? getComputedStyle(sleeve).backgroundColor : "";

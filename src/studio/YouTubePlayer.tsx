@@ -16,6 +16,7 @@ import type { useOpenAlbumArtwork, usePublishedArtwork } from "../visualizer/loc
 import { restingBands } from "../visualizer/audio-bands";
 import { artworkLighting, generatedPalette, listeningColors, sleeveColors } from "../visualizer/palette";
 import { LyricStage } from "../visualizer/LyricStage";
+import { usePlayerFullscreen } from "../visualizer/fullscreen";
 import { LyricTranscript } from "../visualizer/LyricTranscript";
 import { needsReadingFont } from "../visualizer/lyric-layout";
 import { useLyricAccess } from "../visualizer/remote-lyrics";
@@ -149,6 +150,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const artworkPalette = artwork?.profile ?? openCover?.palette;
   const cover = artwork?.preview ?? openCover?.album.url;
   const player = useRef<HTMLElement>(null);
+  const fullscreen = usePlayerFullscreen(player);
   const preference = useTypographyPreference(profile?.edition.key, "album-title", getToken);
   const font = useSelectedFont(preference.value?.fontId);
   const album = openCover?.album.title ?? profile?.edition.title ?? playback.album ?? "";
@@ -198,6 +200,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const playing = state === 1;
   const buffering = state === 3;
   const [feedback, setFeedback] = useState("");
+  const [instrumental, setInstrumental] = useState(false);
   const [canRetryTiming, setCanRetryTiming] = useState(false);
   const retryTiming = useRef<() => void>(undefined);
   const request = useRef<AbortController | null>(null);
@@ -453,6 +456,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
           signal.throwIfAborted();
           continue;
         }
+        setInstrumental(result.kind === "instrumental");
         if (result.kind === "match") {
           setLyrics(result.lyrics);
           setFeedback("");
@@ -460,6 +464,8 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
           setFeedback(`LRCLIB is limiting requests. Try again in ${result.retryAfterSeconds} seconds.`);
         } else if (result.kind === "unavailable" || result.kind === "timeout") {
           setFeedback("LRCLIB lookup is temporarily unavailable.");
+        } else if (result.kind === "instrumental") {
+          setFeedback("LRCLIB marks this recording as instrumental.");
         } else {
           setFeedback("No lyrics were found for this recording.");
         }
@@ -487,13 +493,13 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   useStageChrome(player, playing && !miniature && !reducedMotion);
   return <ListeningPage>
     <section ref={player} className="demo-player studio-youtube-layout chromo-stage" data-stage-view={stage.view} data-video-expanded={videoExpanded || undefined} data-lyric-size={stage.size} aria-labelledby="track-title"
-      data-high-contrast={contrast || undefined} data-album-theme={themeSource}
+      data-high-contrast={contrast || undefined} data-stage-fullscreen={fullscreen.active ? fullscreen.mode : undefined} data-album-theme={themeSource}
       data-cover-motion={playing && !reducedMotion && !contrast && Boolean(artworkPalette) || undefined}
       data-album-recognition={recognitionStatus}
       style={{ ...readingStyle, ...shown.roleFonts }}>
       <div className="demo-sleeve" data-theme={recipe} data-artwork-palette={Boolean(artworkPalette) || undefined}
         style={{ ...sleeveColors(palette), ...coverLighting, "--display": titleFont.family, "--display-style": titleFont.style } as CSSProperties} {...stage.touchHandlers}>
-        {!miniature && !contrast && <AlbumBackdrop base={palette.surface} main={dominant} accent={accentLight ?? palette.accent}
+        {!miniature && !contrast && <AlbumBackdrop recipe={recipe} profile={appearance} artwork={Boolean(artworkPalette)} main={dominant} accent={accentLight ?? dominant}
           moving={playing && !reducedMotion} reducedMotion={reducedMotion} />}
         <NowPlayingHeader title={heading} artist={artistHeading}
           detail={openCover ? <small className="studio-artwork-credit">
@@ -505,7 +511,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
               openCover.album.source.startsWith("https://commons.wikimedia.org/") ? "Wikimedia Commons" : "Internet Archive"
             } (CC0)</a>}. {artworkPalette ? "Theme by Chromo." : generatedLabel}
           </small> : !artworkPalette ? <small className="studio-artwork-credit">{generatedLabel}</small> : undefined}
-          cover={<Cover theme={recipe} preview={cover} aspectRatio={artwork?.aspectRatio ?? openCover?.aspectRatio}
+          cover={cover && <Cover theme={recipe} preview={cover} aspectRatio={artwork?.aspectRatio ?? openCover?.aspectRatio}
             onError={openCover ? onOpenCoverError : undefined} />}
           mascot={artworkPalette && <PlaybackMascot theme={recipe} palette={palette.mascot} bands={restingBands} />} />
         <div className="studio-youtube-video" ref={host} />
@@ -522,7 +528,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
             title={title} recordingId={id} fullscreen={false} playing={playing} seekCount={seekCount}
             titlePresentation={profile || openCover?.direction ? heading : undefined} typographyMotion={shown.track.direction.motion}
             reducedMotion={reducedMotion} readingFont={readingFont}
-            empty={{ artist: recording?.artist }} />
+            empty={{ heading: instrumental ? "Instrumental" : !synced && timedStage ? "Waiting for playback" : "Lyrics unavailable" }} />
           <footer>
             {canLookUp && !lyrics && <div className="studio-actions">
               <button type="button" onClick={() => { void findLyrics(); enableQueueLyrics(); }} disabled={feedback === "Looking up lyrics…"}>Look up synced lyrics</button>
@@ -544,7 +550,6 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
               else transport.current?.playVideo();
             }}>{playing || buffering ? "Ⅱ" : "▶"}</button>
           {next && <button type="button" aria-label="Next playlist track" onClick={next}>›</button>}
-          {shuffle && <button type="button" aria-pressed={shuffle.enabled} onClick={shuffle.toggle}>Shuffle</button>}
         </div>
         {live ? <p role="status">{playbackFeedback || "Live on YouTube"}</p> : <PlaybackTimeline
           position={(position ?? 0) / 1000} duration={duration}
@@ -553,9 +558,16 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
             setSeekCount((count) => count + 1);
             transport.current?.seekTo(seconds, true);
           } : undefined} />}
-        {stage.controls}
-        <button className="stage-video-toggle" type="button" aria-pressed={videoExpanded}
-          onClick={() => setVideoExpanded((expanded) => !expanded)}>Video</button>
+        <div className="stage-extra-controls">
+          {shuffle && <button type="button" aria-pressed={shuffle.enabled} onClick={shuffle.toggle}>Shuffle</button>}
+          {stage.controls}
+          <button className="stage-video-toggle" type="button" aria-pressed={videoExpanded}
+            onClick={() => setVideoExpanded((expanded) => !expanded)}>Video</button>
+          <button type="button" ref={fullscreen.active ? fullscreen.exit : undefined}
+            onClick={(event) => fullscreen.active ? void fullscreen.leave() : void fullscreen.enter("player", event.currentTarget)}>
+            {fullscreen.active ? "Exit fullscreen" : "Enter fullscreen"}
+          </button>
+        </div>
         {canRetryTiming && <button type="button" onClick={() => retryTiming.current?.()}>Retry player connection</button>}
       </div>
       {lyrics?.kind === "timed" && <>

@@ -36,9 +36,13 @@ const grant = z.object({
   file: z.string().min(1).max(300), evidence: z.string().min(1).max(1000),
   languages: z.string().regex(/^[a-z0-9_]+(?:\+[a-z0-9_]+){0,3}$/).default("eng"),
 });
-const workerGrant = z.union([grant.omit({ file: true }).extend({
-  remote: openAlbumArtwork,
-}), grant]);
+const allowArtworkPreview = process.env.CHROMO_YOUTUBE_ARTWORK_PREVIEW === "1";
+const remoteWorkerGrant = grant.omit({ file: true }).extend({
+  source: z.enum(["owned", "licensed", "preview-experiment"]), remote: openAlbumArtwork,
+}).refine(({ source, remote, publishEvidence }) => source === "preview-experiment"
+  ? allowArtworkPreview && remote.license === "preview-experiment" && !publishEvidence
+  : remote.license !== "preview-experiment");
+const workerGrant = z.union([remoteWorkerGrant, grant]);
 const operatorRelease = z.object({
   release: edition, artwork: grant.optional(),
   cover: publishedCover.extend({
@@ -794,7 +798,7 @@ export async function consumeTypography(
     if (!job?.lease) return;
     const lease = and(eq(typographyJobs.id, job.id), eq(typographyJobs.lease, job.lease));
     const currentJob = sql`${typographyJobId(job.catalogVersion, job.roleScope)} = ${job.id}`;
-    const currentGrant = retainsArtworkRecognition(sql`${job.artworkHash}`);
+    const currentGrant = retainsArtworkRecognition(sql`${job.artworkHash}`, allowArtworkPreview);
     let temporary: string | undefined;
     let stage: "artwork" | "recognition" | "publication" = "artwork";
     try {

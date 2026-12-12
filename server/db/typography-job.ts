@@ -13,11 +13,12 @@ export function typographyJobId(catalogVersion: string, roleScope?: readonly Typ
   return sql`encode(sha256(convert_to(${scopedIdentity}::text, 'UTF8')), 'hex')`;
 }
 
-export function retainsArtworkRecognition(artworkHash: SQL) {
+export function retainsArtworkRecognition(artworkHash: SQL, allowPreview = false) {
   return sql`coalesce(
     e.active and e.release->>'artworkHash' = ${artworkHash}
       and e.artwork_grant->>'sha256' = ${artworkHash}
-      and e.artwork_grant->>'source' in ('owned', 'licensed')
+      and (e.artwork_grant->>'source' in ('owned', 'licensed')
+        or (${allowPreview} and e.artwork_grant->>'source' = 'preview-experiment'))
       and e.artwork_grant->'analyze' = 'true'::jsonb
       and e.artwork_grant->'retainDerived' = 'true'::jsonb,
     false

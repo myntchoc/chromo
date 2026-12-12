@@ -5,7 +5,7 @@ import { artworkProfile, type ThemeRecipe } from "./palette";
 import { matchesOpenAlbumRecording } from "./open-album-recording";
 import type { LocalTrack } from "./playback";
 import { artworkDirection, hashBytes, typographyAsset } from "./typography";
-import { maxOpenAlbumArtworkBytes, openAlbumArtworkPayload } from "../../shared/open-album-artwork";
+import { artworkPreviewOrigin, maxOpenAlbumArtworkBytes, openAlbumArtworkPayload, previewYoutubePlaylist } from "../../shared/open-album-artwork";
 import { readSessionToken } from "../session-token";
 import { maxPublishedCoverBytes } from "../../shared/typography";
 
@@ -81,7 +81,7 @@ async function fetchOpenAlbumCover(link: string, getToken: () => Promise<string 
   const payload = openAlbumArtworkPayload.safeParse(await response.json()).data;
   const album = payload?.artwork;
   if (!album) return;
-  const { program, typography } = payload;
+  const { program, typography, videoIds } = payload;
   let cover: Response;
   try {
     cover = await fetch(album.url, { credentials: "omit", referrerPolicy: "no-referrer", signal });
@@ -89,7 +89,7 @@ async function fetchOpenAlbumCover(link: string, getToken: () => Promise<string 
     signal.throwIfAborted();
     if (!(error instanceof TypeError)) throw error;
     // An eligible image can display in an img even when its host blocks browser pixel access.
-    return { album, program, file: undefined, typography };
+    return { album, program, videoIds, file: undefined, typography };
   }
   const mime = cover.headers.get("content-type")?.split(";")[0];
   if (!cover.ok || !cover.body || !mime || !["image/jpeg", "image/png", "image/webp"].includes(mime)) {
@@ -114,7 +114,7 @@ async function fetchOpenAlbumCover(link: string, getToken: () => Promise<string 
   const hash = await crypto.subtle.digest("SHA-1", bytes);
   if (Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("") !== album.sha1 || signal.aborted) return;
   const verifiedTypography = typography && await hashBytes(bytes) === typography.sha256 ? typography : undefined;
-  return { album, program, file, typography: verifiedTypography };
+  return { album, program, videoIds, file, typography: verifiedTypography };
 }
 
 async function canDecodeRemoteCover(src: string, signal: AbortSignal) {
@@ -137,6 +137,7 @@ type OpenAlbumPresentation = {
   displayReady: boolean;
   album: NonNullable<Awaited<ReturnType<typeof fetchOpenAlbumCover>>>["album"];
   program: NonNullable<Awaited<ReturnType<typeof fetchOpenAlbumCover>>>["program"];
+  videoIds?: readonly string[];
   palette?: NonNullable<ReturnType<typeof artworkProfile>>;
   aspectRatio?: number;
   direction?: ReturnType<typeof artworkDirection>;
@@ -144,11 +145,13 @@ type OpenAlbumPresentation = {
 };
 
 export function useOpenAlbumArtwork(
-  recording: { publisherAlbumUrl?: string; title: string; durationMs?: number } | undefined,
+  recording: { id: string; publisherAlbumUrl?: string; title: string; durationMs?: number } | undefined,
   nextLink: string | undefined,
   getToken?: () => Promise<string | null>,
+  playlistId?: string,
 ) {
-  const link = recording?.publisherAlbumUrl;
+  const fallback = location.origin === artworkPreviewOrigin ? previewYoutubePlaylist.safeParse(playlistId).data : undefined;
+  const link = recording && (recording.publisherAlbumUrl ?? fallback);
   const requests = useRef(new Map<string, { controller: AbortController; ready: Promise<void>; prefetched: boolean }>());
   const [loaded, setLoaded] = useState(() => new Map<string, OpenAlbumPresentation>());
   useEffect(() => {
@@ -178,7 +181,7 @@ export function useOpenAlbumArtwork(
           return;
         }
         const presentation = {
-          album: cover.album, program: cover.program, typography: cover.typography, displayReady: false,
+          album: cover.album, program: cover.program, videoIds: cover.videoIds, typography: cover.typography, displayReady: false,
         };
         publish(presentation);
         if (!cover.file) {
@@ -216,6 +219,9 @@ export function useOpenAlbumArtwork(
     };
   }, []);
   const selected = link && getToken ? loaded.get(link) : undefined;
+  if (selected?.album.license === "preview-experiment") {
+    return recording && selected.videoIds?.includes(recording.id) ? selected : undefined;
+  }
   if (recording && selected?.program && matchesOpenAlbumRecording(selected.album, selected.program, recording)) {
     return selected;
   }

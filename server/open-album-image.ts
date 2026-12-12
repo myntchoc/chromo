@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import { version } from "../package.json";
-import { archiveArtworkUrl, commonsArtworkUrl, maxOpenAlbumArtworkBytes, type openAlbumArtwork } from "../shared/open-album-artwork";
+import { archiveArtworkUrl, commonsArtworkUrl, maxOpenAlbumArtworkBytes, previewYoutubeArtworkUrl, type openAlbumArtwork } from "../shared/open-album-artwork";
 import { retryAfterSeconds } from "./retry-after";
 
 export async function imageDigest(algorithm: "SHA-1" | "SHA-256", bytes: ArrayBuffer) {
@@ -16,7 +16,7 @@ export class OpenArtworkSourceUnavailable extends Error {
 
 export async function readCoverBytes(url: string, signal: AbortSignal, fetcher = fetch) {
   const archive = archiveArtworkUrl.safeParse(url).success;
-  if (!archive && !commonsArtworkUrl.safeParse(url).success) return;
+  if (!archive && !commonsArtworkUrl.safeParse(url).success && !previewYoutubeArtworkUrl.safeParse(url).success) return;
   const source = new URL(url);
   const path = source.pathname.slice("/download/".length);
   if (archive && source.href !== `https://archive.org/download/${path}`) return;

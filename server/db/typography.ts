@@ -192,9 +192,12 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
   }
 
   return {
-    async registerOpenArtwork(artwork: z.infer<typeof openAlbumArtwork>, signal: AbortSignal, fetcher = fetch) {
+    async registerOpenArtwork(artwork: z.infer<typeof openAlbumArtwork>, signal: AbortSignal, fetcher = fetch, previewBytes?: ArrayBuffer) {
+      const experiment = artwork.license === "preview-experiment";
+      if (experiment && (!previewBytes || await imageDigest("SHA-1", previewBytes) !== artwork.sha1)) return;
       const identity = await imageDigest("SHA-256", new TextEncoder().encode(
-        JSON.stringify([artwork.reference.id, artwork.sha1, artwork.lettering?.title ?? null, artwork.lettering?.artist ?? null]),
+        JSON.stringify([artwork.reference.id, artwork.sha1, artwork.lettering?.title ?? null, artwork.lettering?.artist ?? null,
+          ...(experiment ? ["preview-experiment"] : [])]),
       ).buffer);
       const reference = { provider: "open-album-artwork", id: identity } as const;
       const key = `open-album-${identity}`;
@@ -212,7 +215,8 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       const existing = await readReceipt();
       if (existing) return existing;
 
-      const image = await readOpenAlbumImage(artwork, signal, fetcher).catch(async (error: unknown) => {
+      const image = experiment && previewBytes ? { sha256: await imageDigest("SHA-256", previewBytes) }
+        : await readOpenAlbumImage(artwork, signal, fetcher).catch(async (error: unknown) => {
         if (!(error instanceof OpenArtworkSourceUnavailable) || error.retryAfter > 1 || signal.aborted) throw error;
         await new Promise<void>((resume) => setTimeout(resume, error.retryAfter * 1_000));
         signal.throwIfAborted();
@@ -226,7 +230,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       }).data;
       if (!release) return;
       const grant = {
-        source: "licensed", analyze: true, retainDerived: true, publishEvidence: true,
+        source: experiment ? "preview-experiment" : "licensed", analyze: true, retainDerived: true, publishEvidence: !experiment,
         sha256: image.sha256, evidence: artwork.source, languages: "eng", remote: artwork,
       };
 
@@ -246,7 +250,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
     async profile(
       reference: ReleaseReference,
       corroborating: readonly ReleaseReference[] = [],
-      dispatch?: (jobId: string) => Promise<void>,
+      dispatch?: (jobId: string) => Promise<void>, allowPreview = false,
     ) {
       const referenceKeys = [...new Set([reference, ...corroborating].map(({ provider, id }) => `${provider}:${id}`))];
       const matchingEdition = db.select({ key: typographyReferences.editionKey }).from(typographyReferences)
@@ -283,10 +287,11 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
         ));
       if (!record) return null;
       const { release, grant, catalogVersion, claims, lettering } = record;
+      if (grant?.source === "preview-experiment" && !allowPreview) return null;
       let analysis: Recognition | null = null;
       let recognitionPending = false;
       if (release.artworkHash && catalogVersion && grant?.analyze === true && grant.retainDerived === true &&
-          grant.sha256 === release.artworkHash && (grant.source === "owned" || grant.source === "licensed")) {
+          grant.sha256 === release.artworkHash && (grant.source === "owned" || grant.source === "licensed" || (allowPreview && grant.source === "preview-experiment"))) {
         const currentIds = [undefined, ...typographyRecognitionRoles.map((role) => [role] as const)].map((scope) =>
           sql`(select ${typographyJobId(catalogVersion, scope)} from typography_editions e
             where e.key = ${release.key} and e.active)`);
@@ -320,7 +325,8 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
               ${typographyModelVersion}, ${roleArray}, 'pending'
             from typography_editions e where e.key = ${release.key} and e.active
               and e.artwork_grant->>'analyze' = 'true' and e.artwork_grant->>'retainDerived' = 'true'
-              and e.artwork_grant->>'source' in ('owned', 'licensed')
+              and (e.artwork_grant->>'source' in ('owned', 'licensed')
+                or (${allowPreview} and e.artwork_grant->>'source' = 'preview-experiment'))
               and e.artwork_grant->>'sha256' = e.release->>'artworkHash'
             on conflict (id) do update set status = 'pending', attempts = 0, result = null, lease = null,
               updated_at = now(), available_at = now()
@@ -411,7 +417,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       const id = await hashOf(JSON.stringify(snapshot));
       const eligibleEdition = analysis ? sql`
         from typography_editions e
-        where e.key = ${release.key} and ${retainsArtworkRecognition(sql`${analysis.artworkHash}`)}
+        where e.key = ${release.key} and ${retainsArtworkRecognition(sql`${analysis.artworkHash}`, allowPreview)}
           ${snapshot.recognition ? sql`and e.artwork_grant->'publishEvidence' = 'true'::jsonb` : sql``}
       ` : undefined;
       const readSavedProfile = () => db.select({ profile: typographyProfiles.profile }).from(typographyProfiles)

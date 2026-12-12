@@ -2,9 +2,10 @@ import { version } from "../package.json";
 import { preferencesPatch, type UserId } from "../shared/contracts";
 import { type LyricCapabilities, lyricLookupRequest, unisonLookupRequest } from "../shared/lyric-lookup";
 import { parsePlaylistLink, type PlaylistCapabilities, playlistImportRequest, playlistLimitHeader, playlistPublisherAlbumHeader, playlistStatusHeader, spotifyAuthorizationRequest } from "../shared/playlists";
-import { publisherAlbumUrl } from "../shared/open-album-artwork";
+import { artworkPreviewOrigin, previewYoutubePlaylist, publisherAlbumUrl } from "../shared/open-album-artwork";
 import { neonTypographyProviderRateGate } from "./db/typography-provider-state";
 import { resolveOpenAlbumArtwork } from "./open-album-artwork";
+import { resolvePreviewYoutubeArtwork } from "./preview-youtube-artwork";
 import { musicBrainzAccess } from "./typography-musicbrainz";
 import { saveSongOverrides } from "../shared/song-overrides";
 import { importApplePlaylist } from "./apple-playlists";
@@ -63,6 +64,7 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
   const requestId = crypto.randomUUID();
   const url = new URL(request.url);
   const path = url.pathname;
+  const artworkPreview = env.APP_ENV === "preview" && env.APP_URL === artworkPreviewOrigin && url.origin === artworkPreviewOrigin;
   const headers = new Headers({
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
@@ -88,6 +90,7 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
       return await handleTypography(
         request, (api.typography ?? neonTypographyRepository)(database.data.DATABASE_URL), headers, undefined,
         queue ? async (jobId) => { await queue.send(jobId); } : undefined,
+        artworkPreview,
       );
     } catch {
       console.warn(JSON.stringify({ event: "typography_request_failed", requestId, path }));
@@ -110,16 +113,29 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
 
     if (path === "/api/playlists/open-artwork") {
       if (owner !== parsePlaylistImportEnv(env)?.owner) return error(403, "forbidden");
+      const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+      if (contentType !== "application/json") return error(415, "unsupported_media_type");
+      const input = await readBoundedJson(request, 512);
+      const database = parseDatabaseEnv(env);
+      const lookupSignal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
+      const previewPlaylist = previewYoutubePlaylist.safeParse(input);
+      if (previewPlaylist.success) {
+        if (!artworkPreview) return error(404, "not_found");
+        if (!database.success) return error(503, "provider_not_configured");
+        const cover = await resolvePreviewYoutubeArtwork(previewPlaylist.data, lookupSignal, api.playlistFetch)
+          .catch(() => undefined);
+        if (!cover) return json({ artwork: null });
+        const typography = await (api.typography ?? neonTypographyRepository)(database.data.DATABASE_URL)
+          .registerOpenArtwork(cover.artwork, lookupSignal, api.playlistFetch, cover.bytes)
+          .catch(() => undefined);
+        return json({ artwork: cover.artwork, videoIds: cover.videoIds, typography });
+      }
       const access = musicBrainzAccess.safeParse({
         mode: env.TYPOGRAPHY_MUSICBRAINZ_ACCESS, contact: env.TYPOGRAPHY_MUSICBRAINZ_CONTACT,
       });
-      const database = parseDatabaseEnv(env);
       if (!access.success || !database.success) return error(503, "provider_not_configured");
-      const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-      if (contentType !== "application/json") return error(415, "unsupported_media_type");
-      const link = publisherAlbumUrl.safeParse(await readBoundedJson(request, 512));
+      const link = publisherAlbumUrl.safeParse(input);
       if (!link.success) return error(400, "invalid_album_link");
-      const lookupSignal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
       const release = await resolveOpenAlbumArtwork(link.data, {
         contact: access.data.contact,
         rateLimitGate: (api.openArtworkRateGate ?? neonTypographyProviderRateGate)(database.data.DATABASE_URL),

@@ -103,7 +103,13 @@ export function artworkProfile(pixels: Uint8ClampedArray): ArtworkProfile | unde
     count, color: [Math.round(red / count), Math.round(green / count), Math.round(blue / count)] satisfies Rgb,
   }));
   swatches.sort((a, b) => b.count - a.count);
-  const base = swatches[0]?.color ?? dark;
+  const dominant = swatches[0];
+  let base = dominant?.color ?? dark;
+  if (dominant && luminance(base) < .12 && chroma(base) < 25) {
+    const prominentColor = swatches.find(({ color, count }) =>
+      count >= Math.max(area * .06, dominant.count * .5) && chroma(color) >= 70 && luminance(color) <= .20);
+    if (prominentColor) base = prominentColor.color;
+  }
   const [baseL, baseA, baseB] = oklab(base);
   const candidates = swatches.flatMap(({ color, count }) => {
     if (count < Math.max(1, area * .0008)) return [];

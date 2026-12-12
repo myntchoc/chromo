@@ -85,6 +85,7 @@ export function atLyricBoundary(lyrics: Lyrics, beforeMs: number, positionMs: nu
 }
 
 export function playbackLyrics(lyrics: Lyrics, format: LyricCandidate["format"], durationMs: number): Lyrics {
+  if (format === "json") return lyricsWithDisplayEnds(lyrics, durationMs, "voice");
   return format === "lyricsfile" || (lyrics.kind === "timed" && lyrics.untimedTranscript)
-    ? lyricsWithDisplayEnds(lyrics, durationMs) : lyrics;
+    ? lyricsWithDisplayEnds(lyrics, durationMs, "source") : lyrics;
 }

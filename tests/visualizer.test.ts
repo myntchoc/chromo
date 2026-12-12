@@ -9,10 +9,10 @@ import { demoSongSources } from "../shared/song-overrides";
 import { applySongOverrideValues, songOverrideChanges } from "../src/studio/account-song-overrides";
 import { lyricDensity, needsReadingFont, renderedCueKind } from "../src/visualizer/lyric-layout";
 import { resolvePlaybackSources } from "../src/visualizer/playback-sources";
-import { type LyricCandidate, selectLyrics } from "../src/visualizer/sources";
+import { type LyricCandidate, playbackLyrics, selectLyrics } from "../src/visualizer/sources";
 import { changeSourceOffset, sourceOffset } from "../src/visualizer/source-options";
 import { readStoredSongOptions, saveStoredSongOptions, songOptionsPrefix } from "../src/studio/song-options";
-import { activeLineIndex, activeWordIndex, lineStart, lineText, lyricsTier, lyricsWithDisplayEnds, type LyricLine, type Lyrics, soundingLineIndex, vocalLinesByLane } from "../shared/lyric-timeline";
+import { activeLineIndex, activeWordIndex, lineStart, lineText, lyricsTier, type LyricLine, type Lyrics, soundingLineIndex, vocalLinesByLane } from "../shared/lyric-timeline";
 
 describe("embedded lyric timing", () => {
   it("preserves authored word timestamps and attributes the source to the selected playback asset", () => {
@@ -252,11 +252,12 @@ describe("normalized JSON lyric import", () => {
       { id: "backing", kind: "line", text: "Backing", startMs: 2000, endMs: 4000, lane: { kind: "background", id: "backing" } },
       { id: "next", kind: "line", text: "Next", startMs: 5000, lane: { kind: "vocal", id: "lead" } },
     ] }), 7000);
-    const display = lyricsWithDisplayEnds(lyrics, 7000);
+    const display = playbackLyrics(lyrics, "json", 7000);
     if (display.kind !== "timed") throw new Error("Expected timed file");
     const activeIds = (at: number) => vocalLinesByLane(display.lines).flatMap((lane) => lane[soundingLineIndex(lane, at)]?.id ?? []);
     expect(activeIds(2500)).toEqual(["lead", "backing"]);
     expect(activeIds(5000)).toEqual(["next"]);
+    expect(activeIds(7000)).toEqual([]);
   });
 
   it("plays the original demo fixture with exact word and line timing", () => {

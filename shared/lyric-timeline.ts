@@ -124,20 +124,22 @@ export function lyricDisplayEnd(lane: readonly LyricLine[], line: LyricLine, dur
   return Math.max(next?.startMs ?? durationMs, lastWord?.endMs ?? 0);
 }
 
-export function lyricsWithDisplayEnds(lyrics: Lyrics, durationMs: number): Lyrics {
+export function lyricsWithDisplayEnds(lyrics: Lyrics, durationMs: number, scope: "source" | "voice"): Lyrics {
   if (lyrics.kind !== "timed" || lyrics.lines.every(({ endMs }) => endMs !== undefined)) return lyrics;
   const { lines } = lyrics;
   const lanes = new Map<string, LyricLine[]>();
-  for (const line of lines) {
-    const key = lyricLaneKey(line);
-    const lane = lanes.get(key);
-    if (lane) lane.push(line);
-    else lanes.set(key, [line]);
+  if (scope === "voice") {
+    for (const line of lines) {
+      const key = lyricLaneKey(line);
+      const lane = lanes.get(key);
+      if (lane) lane.push(line);
+      else lanes.set(key, [line]);
+    }
   }
   const [first, ...rest] = lines;
   const withEnd = (line: LyricLine): LyricLine => {
     if (line.endMs !== undefined) return line;
-    let endMs = lyricDisplayEnd(lanes.get(lyricLaneKey(line)) ?? [], line, durationMs);
+    let endMs = lyricDisplayEnd(lanes.get(lyricLaneKey(line)) ?? lines, line, durationMs);
     if (lyrics.untimedTranscript) {
       const lastWord = line.kind === "words" ? line.words.at(-1) : undefined;
       // A partial timeline can skip whole verses between supplied cues.

@@ -197,7 +197,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const durationMs = recording?.durationMs;
   const timedStage = useMemo(() => {
     if (lyrics?.kind !== "timed") return undefined;
-    return durationMs === undefined ? lyrics : lyricsWithDisplayEnds(lyrics, durationMs);
+    return durationMs === undefined ? lyrics : lyricsWithDisplayEnds(lyrics, durationMs, "source");
   }, [lyrics, durationMs]);
   const readingStyle = useReadingFonts(lyrics ?? noLyrics, title);
   const roleFonts = useLyricRoleFonts(lyrics ?? noLyrics, profile, preferences.preferReadingFont);

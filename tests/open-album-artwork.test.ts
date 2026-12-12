@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { resolveOpenAlbumArtwork } from "../server/open-album-artwork";
 
@@ -13,6 +14,57 @@ const options = {
 };
 
 describe("open album front artwork", () => {
+  it.each(["CC BY", "CC0", "restricted", "uncredited", "different bytes"] as const)(
+    "checks the license and bytes of a file matching an exact release front: %s", async (result) => {
+      const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+      const sha1 = createHash("sha1").update(bytes).digest("hex");
+      const url = "https://upload.wikimedia.org/wikipedia/commons/f/f0/Edition_cover.png";
+      const source = "https://commons.wikimedia.org/wiki/File:Edition_cover.png";
+      const wrap = (value: string) => ({ value });
+      const original = `${index}-62.png`;
+      const fetcher = vi.fn<typeof fetch>().mockImplementation(async (request) => {
+        const target = new URL(String(request));
+        if (target.pathname === "/ws/2/url") {
+          return Response.json({ resource: publisher, relations: [{ type: "purchase for download", release: { id } }] });
+        }
+        if (target.pathname === `/ws/2/release/${id}`) {
+          return Response.json({ id, title: "Digital Edition", "artist-credit": [{ name: "Artist" }], relations: [
+            { type: "purchase for download", url: { resource: publisher } },
+          ] });
+        }
+        if (target.hostname === "coverartarchive.org") {
+          return Response.json({ images: [{ front: true, approved: true, image: `https://coverartarchive.org/release/${id}/62.png` }] });
+        }
+        if (target.pathname === `/metadata/${index}`) {
+          return Response.json({ files: [{ name: original, format: "PNG", sha1, source: "original" }] });
+        }
+        if (target.searchParams.get("aisha1") === sha1) {
+          return Response.json({ query: { allimages: [{ url, descriptionurl: source, size: bytes.length, sha1, extmetadata: {
+            License: wrap(result === "CC0" ? "cc0" : "cc-by-4.0"),
+            LicenseUrl: wrap(result === "CC0" ? "https://creativecommons.org/publicdomain/zero/1.0/" :
+              "https://creativecommons.org/licenses/by/4.0/deed.en"),
+            Restrictions: wrap(result === "restricted" ? "Other restrictions" : ""),
+            Artist: result === "uncredited" ? undefined : wrap("Artist"),
+            Attribution: result === "uncredited" ? undefined : wrap("Cover photographer"),
+          } }] } });
+        }
+        if (target.href === url || target.pathname === `/download/${index}/${original}`) {
+          const otherFile = target.href === url && result === "different bytes";
+          return new Response(otherFile ? bytes.slice(0, 4) : bytes, { headers: { "content-type": "image/png" } });
+        }
+        return new Response(null, { status: 404 });
+      });
+      const artwork = await resolveOpenAlbumArtwork(publisher, { ...options, fetcher });
+      if (result === "CC BY") {
+        expect(artwork).toMatchObject({ url, source, sha1, license: "CC-BY-4.0", attribution: "Cover photographer" });
+      } else if (result === "CC0") {
+        expect(artwork).toMatchObject({ url, source, sha1, license: "CC0-1.0" });
+      } else {
+        expect(artwork).toBeUndefined();
+      }
+    },
+  );
+
   it.each(["match", "alternate edition", "different front", "unlicensed"] as const)(
     "resolves a publisher-linked CC0 archive front only when the evidence matches: %s", async (result) => {
       let attempts = 0;

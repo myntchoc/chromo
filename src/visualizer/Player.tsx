@@ -1,3 +1,4 @@
+import { AlbumBackdrop, StageQueue, type StageSettings, useStageChrome, useStageView } from "./ListeningStage";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "@fontsource-variable/dm-sans/wght.css";
@@ -131,7 +132,9 @@ export function PlaybackTimeline({ position, duration, status, seek }: {
   </div>;
 }
 
-export function Player({ track, options, changeOptions, preferences, stepTrack, nextLocal, localPositions, getToken, lyricAccess, sourceSettingsReady = true, cache, themeView, openSettings, recordingChoices, embeddedMediaReader, artworks }: {
+export function Player({ track, options, changeOptions, preferences, stepTrack, nextLocal, localPositions, getToken, lyricAccess, sourceSettingsReady = true, cache, themeView, openSettings, recordingChoices, embeddedMediaReader, artworks, miniature, stageSettings }: {
+  miniature?: boolean;
+  stageSettings?: StageSettings;
   track: PlaybackTrack;
   options: SongOptions;
   changeOptions: ChangeSourceOptions;
@@ -171,7 +174,7 @@ export function Player({ track, options, changeOptions, preferences, stepTrack, 
     <audio preload="metadata" ref={audioRef} />
     <TrackPlayer key={track.id} track={track} options={options} changeOptions={changeOptions}
       preferences={preferences} stepTrack={stepTrack} getToken={getToken} lyricAccess={lyricAccess} sourceSettingsReady={sourceSettingsReady}
-      embeddedMediaReader={embeddedMediaReader} artworks={artworks}
+      embeddedMediaReader={embeddedMediaReader} artworks={artworks} miniature={miniature} stageSettings={stageSettings}
       cache={cache} inspecting={open} setInspecting={themeView?.navigate ?? setInspecting} openSettings={openSettings}
       recordingChoices={recordingChoices} audioRef={audioRef} meter={meter} autoplay={autoplay} localPositions={localPositions}
       onEnded={nextLocal ? () => {
@@ -181,7 +184,9 @@ export function Player({ track, options, changeOptions, preferences, stepTrack, 
   </ListeningPage>;
 }
 
-function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady, cache, inspecting, setInspecting, openSettings, recordingChoices, embeddedMediaReader, artworks, audioRef, meter, autoplay, onEnded, localPositions }: {
+function TrackPlayer({ miniature, stageSettings, track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady, cache, inspecting, setInspecting, openSettings, recordingChoices, embeddedMediaReader, artworks, audioRef, meter, autoplay, onEnded, localPositions }: {
+  miniature?: boolean;
+  stageSettings?: StageSettings;
   track: PlaybackTrack;
   options: SongOptions;
   changeOptions: ChangeSourceOptions;
@@ -571,6 +576,8 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
     (opener?.isConnected ? opener : fullscreen.active ? fullscreen.exit.current : sourceTrigger.current)?.focus({ preventScroll: true });
   }
 
+  const stage = useStageView(stageSettings);
+  useStageChrome(playerRef, playbackState === "playing" && !miniature && !inspecting && !fullscreen.active && !reducedMotion);
   return (<>
     {inspecting && <AlbumThemeInspector track={track} album={album} recipe={recipe} fontId={fontId} local={local}
       override={options.theme} readingFont={readingFont} preferReadingFont={preferences.preferReadingFont}
@@ -579,13 +586,15 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
       canLookup={Boolean(localRelease.hash) && !artworkLookup && !sourceMatchesCover}
       onLookup={() => setApprovedCoverHash(localRelease.hash)}
       onBack={() => setInspecting(false)} />}
-    <section ref={playerRef} className="demo-player"
+    <section ref={playerRef} className="demo-player chromo-stage" data-stage-view={stage.view} data-lyric-size={stage.size}
       style={{ ...readingStyle, ...activeLayout.roleFonts }} aria-labelledby="track-title" hidden={inspecting}
       data-fullscreen={fullscreen.active ? fullscreen.mode : undefined} data-reduce-motion={reducedMotion}
       data-high-contrast={contrast || undefined}>
       <div className="demo-sleeve" data-theme={recipe} data-artwork-palette={palette ? true : undefined}
         data-local-album={localTrack ? true : undefined} data-cover-layout={treatment?.alignment} style={stageStyle}
-        data-typography-motion={display?.track.direction.motion}>
+        data-typography-motion={display?.track.direction.motion} {...stage.touchHandlers}>
+        {!miniature && !contrast && !fullscreen.active && <AlbumBackdrop base={palette?.surface ?? colors.page} main={profile?.dominant ?? lighting}
+          accent={profile?.accentLight ?? colors.accent} moving={playbackState === "playing" && !reducedMotion} reducedMotion={reducedMotion} />}
         {fullscreen.active && !artwork && <FullscreenMotif theme={recipe} />}
         <div className="demo-lyric-column" data-lyrics={tier} data-lyric-theme={activeLayout.recipe}>
           <header className="demo-stage-heading">
@@ -602,7 +611,11 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
           </footer>
         </div>
         <NowPlayingHeader title={title} artist={artistPresentation} cover={stageCover}
-          mascot={<PlaybackMascot theme={recipe} palette={palette?.mascot} bands={reducedMotion ? restingBands : bands} />} />
+          mascot={<PlaybackMascot theme={recipe} palette={palette?.mascot} bands={reducedMotion ? restingBands : bands} />}
+          detail={album && <small className="stage-album-name" dir="auto">{album}</small>} />
+        {stage.view === "queue" && <StageQueue current={track.id} items={recordingChoices.recordings.map((item) => ({
+          ...item, select: () => recordingChoices.select(item.id),
+        }))} />}
         <div className="demo-visual-options">
           <button type="button" ref={sourceTrigger} onClick={(event) => openSources(event.currentTarget)}>Lyrics source</button>
           <button type="button" onClick={() => setInspecting(true)}>Album theme</button>
@@ -644,6 +657,13 @@ function TrackPlayer({ track, options, changeOptions, preferences, stepTrack, ge
         </div>
         <PlaybackTimeline position={timelinePosition} duration={duration} status={playbackStatus}
           seek={ready ? seek : undefined} />
+        {stage.controls}
+        <label className="stage-volume">
+          <span>Volume</span><input type="range" min="0" max="1" step=".05" defaultValue={audioRef.current?.volume ?? 1}
+            onChange={(event) => {
+              if (audioRef.current) audioRef.current.volume = event.currentTarget.valueAsNumber;
+            }} />
+        </label>
         <label className="demo-speed">
           <span className="demo-speed-label">Speed</span>
           <select defaultValue="1" onChange={(event) => {

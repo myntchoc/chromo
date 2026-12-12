@@ -305,7 +305,7 @@ test("the export stays available when a signed-in account cannot import a servic
   await url.press("Enter");
   await page.getByRole("button", { name: "Use export file" }).click();
   await expect(page.getByLabel("Chromo JSON playlist export")).toBeEnabled();
-  expect(playlistCalls).toEqual(["/api/playlists/capabilities"]);
+  expect(playlistCalls.filter((path) => path !== "/api/playlists/saved")).toEqual(["/api/playlists/capabilities"]);
 });
 
 test("a signed-in session sees unavailable lyrics providers before sending recording details", async ({ page }) => {

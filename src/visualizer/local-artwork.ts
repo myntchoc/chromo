@@ -171,12 +171,20 @@ export function useOpenAlbumArtwork(
   recording: { publisherAlbumUrl?: string; title: string; durationMs?: number } | undefined,
   nextLink: string | undefined,
   getToken?: () => Promise<string | null>,
+  playbackRevision = 0,
 ) {
   const link = recording?.publisherAlbumUrl;
+  const revision = useRef(playbackRevision);
   const requests = useRef(new Map<string, { controller: AbortController; ready: Promise<void>; prefetched: boolean }>());
   const [loaded, setLoaded] = useState(() => new Map<string, OpenAlbumPresentation>());
   useEffect(() => {
     const active = requests.current;
+    if (revision.current !== playbackRevision) {
+      revision.current = playbackRevision;
+      for (const request of active.values()) request.controller.abort();
+      active.clear();
+      setLoaded(new Map());
+    }
     const wanted = new Set(getToken ? [link, nextLink] : []);
     for (const [url, request] of active) {
       if (wanted.has(url)) continue;
@@ -231,7 +239,7 @@ export function useOpenAlbumArtwork(
       if (current && nextLink && nextLink !== link) void start(nextLink, true);
     });
     return () => { current = false; };
-  }, [link, nextLink, getToken]);
+  }, [link, nextLink, getToken, playbackRevision]);
   useEffect(() => {
     const active = requests.current;
     return () => {

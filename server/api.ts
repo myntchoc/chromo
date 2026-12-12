@@ -1,3 +1,4 @@
+import { maxPlaylistExportBytes, savedPlaylist, savedPlaylistId } from "../shared/playlists";
 import { version } from "../package.json";
 import { preferencesPatch, type UserId } from "../shared/contracts";
 import { type LyricCapabilities, lyricLookupRequest, unisonLookupRequest } from "../shared/lyric-lookup";
@@ -48,6 +49,7 @@ const methods = new Map([
   ["/api/preferences", ["GET", "PATCH"]],
   ["/api/song-overrides", ["GET", "PATCH"]],
   ["/api/email/test", ["POST"]],
+  ["/api/playlists/saved", ["GET", "PUT", "DELETE"]],
   ["/api/playlists/capabilities", ["GET"]],
   ["/api/playlists/import", ["POST"]],
   ["/api/playlists/open-artwork", ["POST"]],
@@ -313,6 +315,26 @@ export async function handleApi(
     if (path === "/api/me") {
       const createdAt = await repository.ensureProfile(owner);
       return json({ userId: owner, profileCreatedAt: createdAt.toISOString() });
+    }
+    if (path === "/api/playlists/saved") {
+      if (request.method === "GET") {
+        const after = url.searchParams.get("after");
+        if (after !== null && !savedPlaylistId.safeParse(after).success) return error(400, "invalid_playlist_cursor");
+        const items = await repository.listSavedPlaylists(owner, after ?? undefined);
+        return json({ items: items.slice(0, 10), after: items.length > 10 ? items[9]?.key : undefined });
+      }
+      if (request.method === "DELETE") {
+        const key = savedPlaylistId.safeParse(url.searchParams.get("key"));
+        if (!key.success) return error(400, "invalid_playlist_id");
+        await repository.deleteSavedPlaylist(owner, key.data);
+      } else {
+        const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+        if (contentType !== "application/json") return error(415, "unsupported_media_type");
+        const item = savedPlaylist.safeParse(await readBoundedJson(request, maxPlaylistExportBytes + 128));
+        if (!item.success) return error(400, "invalid_saved_playlist");
+        await repository.savePlaylist(owner, item.data);
+      }
+      return new Response(null, { status: 204, headers });
     }
     if (path === "/api/song-overrides") {
       if (request.method === "GET") return json(await repository.getSongOverrides(owner));

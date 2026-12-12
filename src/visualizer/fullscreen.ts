@@ -1,12 +1,14 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 
 type FullscreenMode = "off" | "native" | "viewport";
+type FullscreenView = "player" | "lyrics";
 
 export function usePlayerFullscreen(root: RefObject<HTMLElement | null>) {
   const [mode, setMode] = useState<FullscreenMode>("off");
   const [controls, setControls] = useState(true);
+  const [view, setView] = useState<FullscreenView>("player");
   const pending = useRef(false);
-  const entry = useRef<HTMLButtonElement>(null);
+  const returnTo = useRef<HTMLButtonElement>(null);
   const exit = useRef<HTMLButtonElement>(null);
   const reveal = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
@@ -38,14 +40,16 @@ export function usePlayerFullscreen(root: RefObject<HTMLElement | null>) {
       (controls ? exit : reveal).current?.focus({ preventScroll: true });
     } else if (restoreFocus.current) {
       restoreFocus.current = false;
-      entry.current?.focus({ preventScroll: true });
+      returnTo.current?.focus({ preventScroll: true });
     }
   }, [active, controls]);
 
-  async function enter() {
+  async function enter(next: FullscreenView, trigger: HTMLButtonElement) {
     const player = root.current;
     if (!player || pending.current) return;
     pending.current = true;
+    returnTo.current = trigger;
+    setView(next);
     setControls(true);
     try {
       if (document.fullscreenEnabled && player.requestFullscreen) {
@@ -68,5 +72,5 @@ export function usePlayerFullscreen(root: RefObject<HTMLElement | null>) {
     setMode("off");
   }
 
-  return { mode, active, controls, setControls, entry, exit, reveal, enter, leave };
+  return { mode, active, lyrics: active && view === "lyrics", controls, setControls, exit, reveal, enter, leave };
 }

@@ -85,7 +85,7 @@ function useLyricFit(
 export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen, reducedMotion, readingFont, seekCount, playing, empty, titlePresentation, typographyMotion }: {
   lyrics: Lyrics; positionMs: number; title: string; fullscreen: boolean; reducedMotion: boolean; readingFont: boolean;
   recordingId: string; seekCount?: number; playing?: boolean;
-  empty?: { artist?: string; message?: string };
+  empty?: { artist?: string; message?: string; heading?: string };
   titlePresentation?: ReactNode;
   typographyMotion?: TypographyDirection["motion"];
 }) {
@@ -197,6 +197,13 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
       region.scrollTop += word.top - box.top - region.clientHeight * 0.25;
     }
   }, [activeWord, isReading, index]);
+
+  if (lyrics.kind === "none" && !fullscreen && empty?.heading) {
+    return <div className="lyric-stage" data-lyric-status data-lyric-font={readingFont ? "reading" : undefined}>
+      <h2>{empty.heading}</h2>
+      {empty.message && <p className="lyric-unavailable-help" role="status">{empty.message}</p>}
+    </div>;
+  }
 
   if (lyrics.kind === "plain") {
     return (

@@ -240,6 +240,14 @@ test("only plays an eligible YouTube video in its visible native player", async 
   expect(box?.width).toBeGreaterThanOrEqual(200);
   expect(box?.height).toBeGreaterThanOrEqual(200);
   await expect(iframe.contentFrame().getByRole("button", { name: "Play video" })).toBeVisible();
+  const frameAndDock = await iframe.evaluate((frame) => {
+    const frameBox = frame.getBoundingClientRect();
+    const controls = frame.closest(".chromo-stage")?.querySelector(".demo-controls")?.getBoundingClientRect();
+    return { frameBottom: frameBox.bottom, dockTop: controls?.top };
+  });
+  expect(frameAndDock.dockTop).toBeGreaterThanOrEqual(frameAndDock.frameBottom);
+  await expect(player.getByRole("heading", { name: "Lyrics unavailable", exact: true })).toBeVisible();
+  await expect(player.locator(".demo-lyric-column")).toHaveCSS("background-image", "none");
   await expect(player.getByRole("button", { name: "Look up synced lyrics" })).toHaveCount(0);
   await expect(player.getByRole("link", { name: "Open on YouTube (new tab)" })).toHaveAttribute("href", `https://www.youtube.com/watch?v=${eligible.id}`);
   await expect(page.locator("audio")).toHaveCount(0);
@@ -313,7 +321,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
   sharedCover = true;
   coverRequests = 0;
   await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
-  await page.getByLabel("Playlist URL").fill(`https://music.youtube.com/playlist?list=${playlistId}`);
+  await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
   await open.click();

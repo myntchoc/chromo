@@ -187,7 +187,7 @@ test("rapid skips and a resize leave the current artwork, focus, and lyric contr
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     const middle = getComputedStyle(stage).getPropertyValue("--album-light");
     const target = stage.style.getPropertyValue("--album-light");
-    const active = stage.querySelector(".lyric-active");
+    const active = stage.querySelector(".lyric-active, .lyric-stage[data-lyric-status] h2");
     const sleeve = stage.querySelector(".demo-sleeve");
     const foreground = active ? getComputedStyle(active).color : "";
     const background = sleeve ? getComputedStyle(sleeve).backgroundColor : "";
@@ -351,7 +351,12 @@ test("a catalog typography upgrade after the worker budget waits for the next ly
   const profileReady = new Promise<void>((resolve) => { releaseProfile = resolve; });
   let requests = 0;
   await page.route("**/api/typography/profile?*", async (route) => {
-    const artworkHash = new URL(route.request().url()).searchParams.get("id");
+    const { searchParams } = new URL(route.request().url());
+    const artworkHash = searchParams.get("id");
+    if (searchParams.get("provider") !== "artwork" || !artworkHash || !/^[a-f0-9]{64}$/.test(artworkHash)) {
+      await route.fulfill({ json: { profile: null } });
+      return;
+    }
     const attempt = ++requests;
     const pending = attempt < 8;
     if (attempt === 2) {
@@ -475,7 +480,12 @@ for (const source of ["OCR", "reviewed"]) {
     let originalHash: string | null = null;
     let originalLookups = 0;
     await page.route("**/api/typography/profile?*", async (route) => {
-      const artworkHash = new URL(route.request().url()).searchParams.get("id");
+      const { searchParams } = new URL(route.request().url());
+      const artworkHash = searchParams.get("id");
+      if (searchParams.get("provider") !== "artwork" || !artworkHash || !/^[a-f0-9]{64}$/.test(artworkHash)) {
+        await route.fulfill({ json: { profile: null } });
+        return;
+      }
       originalHash ??= artworkHash;
       if (artworkHash === originalHash) originalLookups += 1;
       const profile = allowed && artworkHash === originalHash ? {

@@ -66,6 +66,23 @@ test("player controls remain usable at twice the default text size", async ({ pa
   await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
 });
 
+test("the active lyric and pause button stay in view when a song starts on a small screen", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/player?track=window-open");
+  const play = page.getByRole("button", { name: "Play", exact: true });
+  await expect(play).toBeEnabled();
+  await expect(play).toBeInViewport({ ratio: .98 });
+  const before = await play.boundingBox();
+  if (!before) throw new Error("Expected visible play button");
+  await page.mouse.click(before.x + before.width / 2, before.y + before.height / 2);
+  await expect(page.locator(".lyric-flow .lyric-active")).toBeInViewport({ ratio: .98 });
+  const pause = page.getByRole("button", { name: "Pause", exact: true });
+  await expect(pause).toBeInViewport({ ratio: .98 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect((await pause.boundingBox())?.y).toBeCloseTo(before.y, 0);
+});
+
 test("keyboard focus survives a change from a long lyric to a short lyric", async ({ page }) => {
   await page.goto("/player");
   await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
@@ -280,7 +297,23 @@ test("timed lyrics glide upward across a late frame and settle immediately on se
   expect(await strip.evaluate((element) => element.getAnimations().length)).toBe(0);
 });
 
-test("fullscreen enlarges the active timed lyric", async ({ page }) => {
+test("fullscreen listening keeps the cover, lyric and transport together", async ({ page }) => {
+  await page.goto("/player?track=porch-light");
+  const timeline = page.getByRole("slider", { name: "Playback position" });
+  await expect(timeline).toBeEnabled();
+  await page.locator("audio").evaluate((audio: HTMLAudioElement) => { audio.currentTime = 2.2; });
+  const enter = page.getByRole("button", { name: "Enter fullscreen", exact: true });
+  await enter.click();
+  await expect(page.locator(".chromo-stage")).toHaveAttribute("data-stage-fullscreen", /native|viewport/);
+  await expect(page.locator(".demo-now-playing .demo-cover")).toBeVisible();
+  await expect(page.locator(".album-backdrop")).toBeVisible();
+  await expect(page.locator(".lyric-flow .lyric-active")).toHaveText("Leave the porch light on");
+  await expect(timeline).toBeEnabled();
+  await page.getByRole("button", { name: "Exit fullscreen", exact: true }).click();
+  await expect(enter).toBeFocused();
+});
+
+test("fullscreen lyrics enlarges the active timed lyric", async ({ page }) => {
   await page.goto("/player?track=porch-light");
   const audio = page.locator("audio");
   await expect(page.getByRole("slider", { name: "Playback position" })).toBeEnabled();
@@ -289,7 +322,7 @@ test("fullscreen enlarges the active timed lyric", async ({ page }) => {
   await expect(line).toHaveText("Leave the porch light on");
   const size = () => line.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
   const inlineSize = await size();
-  await page.getByRole("button", { name: "Enter fullscreen", exact: true }).click();
+  await page.getByRole("button", { name: "Fullscreen lyrics", exact: true }).click();
   await expect(page.locator(".demo-player")).toHaveAttribute("data-fullscreen", /native|viewport/);
   await expect.poll(size).toBeGreaterThan(inlineSize);
 });
@@ -447,11 +480,12 @@ test("demo playback follows the media clock and preserves per-track choices", as
   await expect(playMode).toHaveText("Word by word");
 });
 
-test("Horizon uses the reading font for its fallback title when enabled", async ({ page }) => {
+test("Horizon shows the instrumental state with the chosen reading font", async ({ page }) => {
   await page.goto("/player?track=horizon");
-  const title = page.locator(".lyric-stage").getByText("Horizon", { exact: true });
-  await expect(title).toBeVisible();
-  await expect(title).toHaveCSS("font-family", /Instrument Serif/);
+  const state = page.locator(".lyric-stage").getByRole("heading", { name: "Instrumental", exact: true });
+  await expect(state).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Horizon", exact: true })).toHaveCount(1);
+  await expect(state).toHaveCSS("font-family", /DM Sans/);
 
   await page.getByRole("link", { name: "Settings" }).click();
   await page.getByText("Font fallback", { exact: true }).click();
@@ -461,9 +495,9 @@ test("Horizon uses the reading font for its fallback title when enabled", async 
   await expect(save).toBeDisabled();
 
   await page.goto("/player?track=horizon");
-  await expect(title).toBeVisible();
-  await expect(title).toHaveCSS("font-family", /^"?Noto Sans"?,/);
-  await expect(title).toHaveCSS("font-style", "normal");
+  await expect(state).toBeVisible();
+  await expect(state).toHaveCSS("font-family", /^"?Noto Sans"?,/);
+  await expect(state).toHaveCSS("font-style", "normal");
 });
 
 test("the recording picker keeps the current recording or switches to an explicitly chosen demo", async ({ page }) => {
@@ -614,7 +648,7 @@ test("a media stall keeps pause available and clears on resume or track change",
   await expect(pause).toBeEnabled();
   await expect(timeline).toHaveValue("1.2");
   await expect(activeWord).toHaveText("Leave");
-  await page.getByRole("button", { name: "Enter fullscreen" }).click();
+  await page.getByRole("button", { name: "Fullscreen lyrics", exact: true }).click();
   const exit = page.getByRole("button", { name: "Exit fullscreen" });
   await expect(exit).toBeVisible();
   await expect(page.getByRole("link", { name: "Skip to main content" })).toHaveCount(0);

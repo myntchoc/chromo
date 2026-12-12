@@ -6,6 +6,6 @@
 1c0c8b974fc2e2a9d7a75e72dc3187e180041b9b:typography/knowledge/charli-xcx-brat-2024-expanded.json:generic-api-key:3
 1c0c8b974fc2e2a9d7a75e72dc3187e180041b9b:tests/typography.integration.test.ts:generic-api-key:240
 
-# Generated test record ID committed as a literal on PR #33 and its dev port.
-464aa85d21c88de2f35713aa60fbc9c6088d13c9:tests/foundation.integration.test.ts:generic-api-key:88
+# Same in-memory saved-playlist fixture UUID in the dev and redesign commits.
 5af45b1af5ad0e9bf58a3b6d43af06acf5504023:tests/foundation.integration.test.ts:generic-api-key:88
+464aa85d21c88de2f35713aa60fbc9c6088d13c9:tests/foundation.integration.test.ts:generic-api-key:88

@@ -71,7 +71,7 @@ The Pages runtime role needs `SELECT, INSERT, UPDATE` on
 `typography_source_checks` and `typography_provider_windows`. Add
 `TAVILY_API_KEY` as an encrypted Pages Functions binding in the target
 environment, then deploy through the guarded Pages release path. Leave the
-binding unset to pause discovery. The classifier worker needs no Tavily binding.
+binding unset to pause discovery on the next deployment. The classifier worker needs no Tavily binding.
 Verify a known edition without a reviewed title via the profile endpoint,
 inspect its source check with the operator CLI, and confirm no font attribution
 was added to the public profile.

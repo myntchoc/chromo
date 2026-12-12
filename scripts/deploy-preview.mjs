@@ -5,7 +5,7 @@ import { cp, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { typographyQueues } from "./pages-typography-deploy.mjs";
+import { assertTavilySecret, typographyQueues } from "./pages-typography-deploy.mjs";
 
 const projectName = "chromo-dev";
 const branch = "dev";
@@ -54,6 +54,7 @@ assert.equal(git("rev-parse", "HEAD"), sha);
 const current = await project();
 const config = current.deployment_configs.preview;
 const expected = config.env_vars;
+assertTavilySecret(expected);
 const producers = typographyQueues(config, "preview");
 assert.ok(expected?.APP_ENV?.value === "preview" && expected?.APP_URL?.value === origin, "Preview runtime origin or mode is incorrect");
 assert.ok(clerkKey?.startsWith("pk_test_") && clerkKey === expected.CLERK_PUBLISHABLE_KEY?.value, "Preview Clerk build and runtime keys must match");

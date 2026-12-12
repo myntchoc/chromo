@@ -16,8 +16,7 @@ const presentations = [{
   },
   typography: {
     family: "Oxanium",
-    credit: "The Marías’ album site",
-    source: "https://www.themarias.us/submarine-2",
+    // Verified on the heading at https://www.themarias.us/submarine-2.
   },
 }] as const;
 

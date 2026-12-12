@@ -556,7 +556,6 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
       <div className="studio-actions">
         {useReviewedPalette && reviewedStyle &&
           <a href={reviewedStyle.palette.source}>Palette from {reviewedStyle.palette.credit}</a>}
-        {reviewedTitle && <a href={reviewedTitle.source}>Title type from {reviewedTitle.credit}</a>}
         {artwork && profile?.cover && <a href={profile.cover.source}>Cover art by {profile.cover.rightsHolder}</a>}
         <a href={sourceUrl} target="_blank" rel="noreferrer">Open on YouTube (new tab)</a>
         <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube terms</a>

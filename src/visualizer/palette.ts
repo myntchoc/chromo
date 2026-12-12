@@ -25,6 +25,7 @@ type Palette = {
 export type ArtworkProfile = { recipe: ThemeRecipe; palette: Palette; dominant: string; accentLight?: string };
 const dark: Rgb = [16, 16, 16];
 const light: Rgb = [248, 248, 248];
+const lightPaletteThreshold = 0.39;
 
 function mix(base: Rgb, tint: Rgb, amount: number): Rgb {
   return [
@@ -120,8 +121,24 @@ export function artworkProfile(pixels: Uint8ClampedArray): ArtworkProfile | unde
     return [{ color, score: Math.sqrt(count) * chroma * distance }];
   });
   const distinct = candidates.sort((a, b) => b.score - a.score)[0]?.color;
+  return paletteProfile(base, distinct, lightness / area > lightPaletteThreshold);
+}
+
+export function generatedPalette(identity: readonly string[]) {
+  let hash = 0x811c9dc5;
+  for (const character of JSON.stringify(identity)) {
+    hash = Math.imul(hash ^ (character.codePointAt(0) ?? 0), 0x01000193);
+  }
+  const channel = (shift: number) => 32 + Math.round(((hash >>> shift) & 255) * 0.75);
+  const swatch: Rgb = [channel(0), channel(8), channel(16)];
+  const bright = luminance(swatch) > lightPaletteThreshold;
+  const base = bright ? swatch : mix(swatch, dark, 0.2);
+  const accent = mix([base[2], base[0], base[1]], [248, 218, 166], 0.38);
+  return paletteProfile(base, accent, bright);
+}
+
+function paletteProfile(base: Rgb, distinct: Rgb | undefined, bright: boolean): ArtworkProfile {
   const accent = distinct ?? base;
-  const bright = lightness / area > 0.39;
   const recipe = chroma(base) > 142 ? "afterimage" : bright ? "paper-sun" : "blue-hour";
   const surface = mix(bright ? light : dark, base, bright ? 0.22 : 0.3);
   const ink = readable(bright ? dark : light, surface, 7);

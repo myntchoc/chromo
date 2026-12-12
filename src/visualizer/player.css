@@ -333,7 +333,7 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
   font: 700 clamp(1.125rem, 1rem + 1vw, 1.5rem) / 1.25 var(--reading-family);
 }
 .lyric-unavailable-help { color: var(--lyric-muted); font-size: .875rem; line-height: 1.5; }
-:where(.demo-player:not([data-high-contrast])) [data-theme="afterimage"]:where(:not([data-artwork-palette])) :where([data-lyrics="none"]) .lyric-active {
+:where(.demo-player:not([data-high-contrast], [data-album-theme])) [data-theme="afterimage"]:where(:not([data-artwork-palette])) :where([data-lyrics="none"]) .lyric-active {
   color: var(--lyric-badge);
 }
 .lyric-stage:has(.lyric-reading-window) .lyric-nearby {

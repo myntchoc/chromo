@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { defaultPreferences } from "../../shared/contracts";
+import { artworkPreviewOrigin } from "../../shared/open-album-artwork";
 import { youtubeReadScope } from "../../shared/playlists";
 import { neutralDirection } from "../../shared/typography";
 import { ratio, type Rgb } from "../../src/visualizer/palette";
@@ -699,6 +700,99 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
   await expect(page.getByRole("heading", { name: "Helmet", exact: true })).toBeVisible();
   await expect(page.getByText("Generated album theme", { exact: true })).toBeVisible();
   expect(await theme()).toEqual(officialGemini);
+});
+
+test("tries the official preview album artwork when a publisher link returns no cover", async ({ page, request }) => {
+  const fixture = "/tests/browser/fixtures/playlist-import.html";
+  const cover = await readFile(new URL("./fixtures/typography-wordmark.png", import.meta.url));
+  const sha1 = createHash("sha1").update(cover).digest("hex");
+  const sha256 = createHash("sha256").update(cover).digest("hex");
+  const fontBytes = await readFile("node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2");
+  const fontHash = createHash("sha256").update(fontBytes).digest("hex");
+  const artworkReference = { provider: "open-album-artwork", id: "1".repeat(64) };
+  const publisher = "https://example.bandcamp.com/album/unresolved";
+  const albums = [
+    { id: "OLAK5uy_geminiFixture", title: "Gemini Rights", track: "Static", video: "A1b2C3d4E50" },
+    { id: "OLAK5uy_secondFixture", title: "Second Album", track: "Second Track", video: "A1b2C3d4E51" },
+  ] as const;
+  const coverUrl = "https://yt3.googleusercontent.com/fixture=w600";
+  const lookups: unknown[] = [];
+
+  await page.route(`${artworkPreviewOrigin}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    const response = await request.get(`http://127.0.0.1:4188${url.pathname}${url.search}`);
+    await route.fulfill({ response });
+  });
+  await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ body: "" }));
+  await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ body: "" }));
+  await page.route(coverUrl, (route) => route.fulfill({
+    body: cover, contentType: "image/png", headers: { "access-control-allow-origin": "*" },
+  }));
+  await page.route(`**/api/typography/asset?hash=${fontHash}`, (route) =>
+    route.fulfill({ body: fontBytes, contentType: "font/woff2" }));
+  await page.route("**/api/typography/profile?*", (route) => {
+    const id = new URL(route.request().url()).searchParams.get("id");
+    const [, album] = albums;
+    return route.fulfill({ json: { profile: id === artworkReference.id ? {
+      id: "fixture-preview-profile", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
+      resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: null, modelVersion: "fixture",
+      edition: { key: "fixture.second", title: album.title, artist: "Fixture Artist", edition: "Original",
+        artworkHash: sha256, references: [artworkReference, { provider: "youtube", id: album.id }],
+        evidence: "Browser fixture." },
+      direction: neutralDirection, recognition: null, roles: {
+        "album-title": { method: "visual-match", alternatives: [], font: {
+          id: "fixture.regular", family: "DM Sans", variant: "Regular", hash: fontHash, notice: "a".repeat(64),
+          classification: "sans", weight: 400, italic: false, axes: [], coverage: [[32, 126]], scripts: ["Latn"], languages: ["en"],
+        } },
+      },
+    } : null } });
+  });
+  await page.route("**/api/playlists/capabilities", (route) => route.fulfill({ json: {
+    spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false,
+  } }));
+  await page.route("**/api/playlists/import", (route) => {
+    const id = new URL(route.request().postDataJSON().url).searchParams.get("list");
+    const album = albums.find((item) => item.id === id);
+    if (!album) return route.abort();
+    return route.fulfill({ json: { completion: "complete", playlist: {
+      title: album.title, origin: { provider: "youtube", id },
+      entries: [{
+        id: album.video, source: "youtube", title: album.track, channel: "Fixture Artist - Topic",
+        availability: "listed", youtubeVideo: { embedAllowed: true, publisherAlbumUrl: publisher },
+      }],
+    } } });
+  });
+  await page.route("**/api/playlists/open-artwork", (route) => {
+    const input = route.request().postDataJSON();
+    lookups.push(input);
+    const album = albums.find(({ id }) => id === input);
+    return route.fulfill({ json: album ? {
+      artwork: {
+        title: album.title, artist: "Fixture Artist", url: coverUrl, sha1,
+        source: "https://music.youtube.com/browse/MPREFixture", license: "preview-experiment",
+        reference: { provider: "youtube", id: album.id },
+      },
+      videoIds: [album.video],
+      ...(album === albums[1] && { typography: { reference: artworkReference, sha256 } }),
+    } : { artwork: null } });
+  });
+
+  for (const album of albums) {
+    await page.goto(`${artworkPreviewOrigin}${fixture}`);
+    await page.getByLabel("Playlist URL").fill(`https://music.youtube.com/playlist?list=${album.id}`);
+    await page.getByRole("button", { name: "Import playlist", exact: true }).click();
+    await page.getByRole("link", { name: "Open library" }).click();
+    await page.getByRole("link", { name: `Play ${album.track}, entry 1` }).click();
+    await expect(page.getByRole("link", { name: "Cover from YouTube Music" })).toBeVisible();
+    await expect(page.locator(".studio-youtube-layout")).toHaveAttribute("data-album-theme", "artwork");
+    if (album === albums[1]) {
+      await expect(page.locator("#track-title .album-typography-title")).toHaveCSS("font-family", new RegExp(`Chromo-${fontHash}`));
+    } else {
+      await page.getByRole("button", { name: "Theme inspector" }).click();
+      await expect(page.getByText(/Display type chosen by Chromo/)).toBeVisible();
+    }
+  }
+  expect(lookups).toEqual(albums.flatMap(({ id }) => [publisher, id]));
 });
 
 test("applies eligible remote art across a release and clears it on the next release", async ({ page }) => {

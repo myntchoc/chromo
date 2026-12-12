@@ -151,7 +151,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const player = useRef<HTMLElement>(null);
   const preference = useTypographyPreference(profile?.edition.key, "album-title", getToken);
   const font = useSelectedFont(preference.value?.fontId);
-  const album = openCover?.album.title ?? profile?.edition.title ?? playback.album ?? "";
+  const album = openCover?.album.title ?? profile?.edition.title ?? playback.album ?? reviewedStyle?.title ?? "";
   const selected = useMemo(() => typographyPresentation(profile, "album-title", undefined, preference.value, font),
     [font, preference.value, profile]);
   const { family } = useTypographyFont(selected.font, album);
@@ -167,9 +167,10 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const [system, setSystem] = useState(systemAccessibility);
   const contrast = preferences.highContrast || system.highContrast;
   const reducedMotion = preferences.reducedMotion || system.reducedMotion;
-  const reviewedTitle = reviewedStyle && !selected.font && !selected.lettering && !preference.value &&
+  const reviewedTypeface = reviewedStyle && !selected.font && !selected.lettering && !preference.value &&
     (!profile?.roles["album-title"] || profile.roles["album-title"].method === "neutral-fallback") ? reviewedStyle.typography : undefined;
-  const titleFont = reviewedTitle ? { family: `${reviewedTitle.family}, "DM Sans", sans-serif`, style: "normal" }
+  const reviewedTitle = reviewedTypeface && { ...reviewedTypeface, fontFamily: `${reviewedTypeface.family}, "DM Sans", sans-serif` };
+  const titleFont = reviewedTitle ? { family: reviewedTitle.fontFamily, style: "normal" }
     : appearance ? albumFonts.sans : albumFonts["serif-italic"];
   useListeningTheme(player, { colors, lighting, contrast, reducedMotion, angular: recipe === "afterimage",
     accent: Boolean(appearance?.accentLight), family: titleFont.family, style: titleFont.style });
@@ -545,12 +546,13 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
         </div>
         <LyricTranscript lyrics={lyrics} readingFont={preferences.preferReadingFont} />
       </>}
-      {((profile && album) || recognitionStatus) && <section aria-label="Album typography">
+      {((album && (profile || reviewedTitle)) || recognitionStatus) && <section aria-label="Album typography">
         <button type="button" aria-expanded={showTypography} onClick={() => setShowTypography((visible) => !visible)}>Album typography</button>
         {showTypography && <>
           {recognitionStatus && <p role="status">{recognitionStatus === "pending"
             ? "Cover lettering analysis in progress" : "Cover lettering analyzed"}</p>}
-          {profile && album && <TypographyInspector text={album} profile={profile} preference={preference} getToken={getToken} />}
+          {album && (profile || reviewedTitle) && <TypographyInspector text={album} profile={profile}
+            reviewedTitle={reviewedTitle} preference={preference} getToken={getToken} />}
         </>}
       </section>}
       <div className="studio-actions">

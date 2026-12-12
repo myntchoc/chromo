@@ -20,13 +20,16 @@ export const openAlbumArtwork = z.strictObject({
   source: z.string().max(800).regex(
     /^https:\/\/(?:archive\.org\/details\/[A-Za-z0-9_.-]{1,180}|commons\.wikimedia\.org\/wiki\/File:[^?#\s]+)$/,
   ),
-  license: z.literal("CC0-1.0"),
+  license: z.enum(["CC0-1.0", "CC-BY-4.0"]),
+  attribution: z.string().trim().min(1).max(240).optional(),
   sha1: z.string().regex(/^[a-f0-9]{40}$/),
   lettering: z.strictObject({
     title: z.string().min(1).max(180).optional(),
     artist: z.string().min(1).max(180).optional(),
   }).optional(),
-});
+}).refine((artwork) => artwork.license === "CC0-1.0" ||
+  (artwork.attribution && commonsArtworkUrl.safeParse(artwork.url).success &&
+    artwork.source.startsWith("https://commons.wikimedia.org/")), { path: ["attribution"] });
 
 export const openAlbumTypography = z.strictObject({
   reference: z.strictObject({ provider: z.literal("open-album-artwork"), id: assetHash }),

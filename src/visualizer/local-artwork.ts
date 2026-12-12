@@ -33,15 +33,16 @@ const sameArtwork = (first: Artwork, second: Artwork) =>
   first.profile.accentLight === second.profile.accentLight &&
   Math.abs(Math.log(first.aspectRatio / second.aspectRatio)) <= .025 && sameCover(first.signature, second.signature);
 
-async function sampleArtwork(file: Blob, size = previewSize, known = () => true) {
-  const canvas = document.createElement("canvas");
-  canvas.width = sampleSize;
-  canvas.height = sampleSize;
-  const painter = canvas.getContext("2d", { willReadFrequently: true });
-  if (!painter) return;
+async function sampleArtwork(file: Blob, size = previewSize, known = () => true, didDecode?: () => void) {
   const bitmap = await createImageBitmap(file);
   try {
     if (!known()) return;
+    didDecode?.();
+    const canvas = document.createElement("canvas");
+    canvas.width = sampleSize;
+    canvas.height = sampleSize;
+    const painter = canvas.getContext("2d", { willReadFrequently: true });
+    if (!painter) return;
     painter.drawImage(bitmap, 0, 0, sampleSize, sampleSize);
     const pixels = painter.getImageData(0, 0, sampleSize, sampleSize).data;
     const composition = coverComposition(pixels, sampleSize);
@@ -177,17 +178,19 @@ export function useOpenAlbumArtwork(
           return;
         }
         const presentation = {
-          album: cover.album, program: cover.program, typography: cover.typography, displayReady: Boolean(cover.file),
+          album: cover.album, program: cover.program, typography: cover.typography, displayReady: false,
         };
         publish(presentation);
         if (!cover.file) {
           if (await canDecodeRemoteCover(cover.album.url, lookup)) publish({ ...presentation, displayReady: true });
           return;
         }
-        const sample = await sampleArtwork(cover.file, previewSize, () => !signal.aborted);
-        if (sample) publish({
-          ...presentation, palette: sample.profile, aspectRatio: sample.aspectRatio,
-          direction: artworkDirection(sample.composition),
+        let decoded = false;
+        const sample = await sampleArtwork(cover.file, previewSize, () => !lookup.aborted, () => { decoded = true; })
+          .catch(() => undefined);
+        if (decoded && !lookup.aborted) publish({
+          ...presentation, displayReady: true,
+          ...(sample && { palette: sample.profile, aspectRatio: sample.aspectRatio, direction: artworkDirection(sample.composition) }),
         });
       }).catch(() => undefined);
       active.set(url, { controller, ready, prefetched });

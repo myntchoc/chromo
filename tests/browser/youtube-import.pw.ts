@@ -618,6 +618,9 @@ test("applies eligible remote art across a release and clears it on the next rel
   const cover = await readFile(new URL("./fixtures/typography-wordmark.png", import.meta.url));
   const sha1 = createHash("sha1").update(cover).digest("hex");
   const sha256 = createHash("sha256").update(cover).digest("hex");
+  const unreadable = cover.subarray(0, 8);
+  const unreadableSha1 = createHash("sha1").update(unreadable).digest("hex");
+  const unreadableSha256 = createHash("sha256").update(unreadable).digest("hex");
   const fontBytes = await readFile("node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2");
   const fontHash = createHash("sha256").update(fontBytes).digest("hex");
   const inferredTitleFont = {
@@ -632,17 +635,20 @@ test("applies eligible remote art across a release and clears it on the next rel
   let withAttribution = false;
   let includeRelated = false;
   let sameCuratedEdition = false;
-  let remoteUnreachable = false;
+  let remoteFailure: "unreachable" | "corrupt" | "image" | undefined;
   let recognitionPending = false;
   let allowRuntimeCover: Promise<void> | undefined;
   let delayedUnavailable: Promise<void> | undefined;
-  await page.route((url) => [coverUrl, attributedCoverUrl].includes(url.href), (route) => remoteUnreachable
-    ? route.abort()
-    : route.fulfill({
-      contentType: "image/png", body: cover, headers: {
+  await page.route((url) => [coverUrl, attributedCoverUrl].includes(url.href), (route) => {
+    if (remoteFailure === "unreachable" || (remoteFailure === "image" && route.request().resourceType() === "image")) {
+      return route.abort();
+    }
+    return route.fulfill({
+      contentType: "image/png", body: remoteFailure === "corrupt" ? unreadable : cover, headers: {
         "cache-control": "no-store", "access-control-allow-origin": pixelsReadable ? "*" : "https://unrelated.example",
       },
-    }));
+    });
+  });
   await page.route(`**/api/typography/asset?hash=${fontHash}`, (route) =>
     route.fulfill({ body: fontBytes, contentType: "font/woff2" }));
   await page.route(`**/api/typography/asset?hash=${sha256}`, (route) =>
@@ -675,7 +681,8 @@ test("applies eligible remote art across a release and clears it on the next rel
       resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: null, modelVersion: recognitionPending ? null : "worker",
       ...(recognitionPending && { recognitionPending: true }),
       edition: { key: "fixture.exact-cover", title: "Exact remote edition", artist: "Fixture artist",
-        edition: "Original", artworkHash: sha256, references: [exactCover, exactRelease], evidence: "Browser fixture." },
+        edition: "Original", artworkHash: remoteFailure === "corrupt" ? unreadableSha256 : sha256,
+        references: [exactCover, exactRelease], evidence: "Browser fixture." },
       direction: neutralDirection, recognition: null, roles: {
         "album-title": sameCuratedEdition ? { method: "neutral-fallback", alternatives: [] }
           : { method: "visual-match", alternatives: [], font: inferredTitleFont },
@@ -715,14 +722,15 @@ test("applies eligible remote art across a release and clears it on the next rel
     }
     return route.fulfill({ json: {
       artwork: {
-        title: "Exact remote edition", artist: "Fixture artist", url: coverUrl, sha1,
+        title: "Exact remote edition", artist: "Fixture artist", url: coverUrl,
+        sha1: remoteFailure === "corrupt" ? unreadableSha1 : sha1,
         ...(withAttribution ? { source: "https://commons.wikimedia.org/wiki/File:Remote-art.png",
           license: "CC-BY-4.0", attribution: "Fixture cover artist", url: attributedCoverUrl }
           : { source: "https://archive.org/details/remote-art", license: "CC0-1.0" }),
         reference: exactRelease,
       },
       program: [{ title: "First movement", durationMs: 180000 }, { title: "Second movement", durationMs: 210000 }],
-      typography: { reference: exactCover, sha256 },
+      typography: { reference: exactCover, sha256: remoteFailure === "corrupt" ? unreadableSha256 : sha256 },
     } });
   });
 
@@ -890,7 +898,7 @@ test("applies eligible remote art across a release and clears it on the next rel
   expect(lookups - lastLookup).toBe(1);
 
   sameCuratedEdition = true;
-  remoteUnreachable = true;
+  remoteFailure = "unreachable";
   recognitionPending = true;
   await page.clock.install();
   const failedDisplay = page.waitForEvent("requestfailed", (request) =>
@@ -914,4 +922,23 @@ test("applies eligible remote art across a release and clears it on the next rel
   await expect(player.locator(".demo-cover img")).toHaveAttribute("src", /^data:image\/png/);
   await expect(title).toHaveCSS("font-family", inferredFamily);
   await expect(page.locator(".album-typography-preview [data-material=chrome]")).toBeVisible();
+
+  remoteFailure = "corrupt";
+  recognitionPending = true;
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.getByRole("link", { name: "Play First movement, entry 1" }).click();
+  await expect(player).toHaveAttribute("data-album-recognition", "pending");
+  await expect(player.locator(".demo-cover img")).toHaveAttribute("src", /^data:image\/png/);
+  await expect(player).toHaveAttribute("data-album-theme", "artwork");
+
+  remoteFailure = "image";
+  recognitionPending = false;
+  const failedDirectImage = page.waitForEvent("requestfailed", (request) =>
+    request.url() === attributedCoverUrl && request.resourceType() === "image");
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.getByRole("link", { name: "Play First movement, entry 1" }).click();
+  await failedDirectImage;
+  await expect(player.locator(".demo-cover img")).toHaveAttribute("src", /^data:image\/png/);
+  await expect(player).toHaveAttribute("data-album-theme", "artwork");
+  await expect(player).toHaveAttribute("data-album-recognition", "processed");
 });

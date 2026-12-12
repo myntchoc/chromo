@@ -124,12 +124,13 @@ function systemAccessibility() {
   };
 }
 
-export function YouTubePlayer({ playback, profile: publishedProfile, artwork, openArt, recognitionStatus, getToken, preferences, sourceSettingsReady, previous, next, onEnded, shuffle, lyricsEnabled, enableQueueLyrics, positionKey, positions }: {
+export function YouTubePlayer({ playback, profile: publishedProfile, artwork, openArt, recognitionStatus, onOpenCoverError, getToken, preferences, sourceSettingsReady, previous, next, onEnded, shuffle, lyricsEnabled, enableQueueLyrics, positionKey, positions }: {
   playback: YouTubePlayback; profile?: AlbumTypographyProfile | null;
   artwork?: ReturnType<typeof usePublishedArtwork>; openArt?: ReturnType<typeof useOpenAlbumArtwork>; recognitionStatus?: "pending" | "processed"; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
   previous?: () => void; next?: () => void; onEnded?: () => void;
   shuffle?: { enabled: boolean; toggle: () => void };
   lyricsEnabled: boolean; enableQueueLyrics: () => void;
+  onOpenCoverError?: () => void;
   positionKey: string; positions: Map<string, number>;
 }) {
   const { id, title, recording, sourceUrl, live } = playback;
@@ -476,7 +477,8 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
               openCover.album.source.startsWith("https://commons.wikimedia.org/") ? "Wikimedia Commons" : "Internet Archive"
             } (CC0)</a>}. {appearance ? "Theme by Chromo." : "Default theme."}
           </small> : !appearance && album ? <small className="studio-artwork-credit">Default theme</small> : undefined}
-          cover={cover && <Cover theme={recipe} preview={cover} aspectRatio={artwork?.aspectRatio ?? openCover?.aspectRatio} />}
+          cover={cover && <Cover theme={recipe} preview={cover} aspectRatio={artwork?.aspectRatio ?? openCover?.aspectRatio}
+            onError={openCover ? onOpenCoverError : undefined} />}
           mascot={appearance && <PlaybackMascot theme={recipe} palette={appearance?.palette.mascot} bands={restingBands} />} />
         <div className="studio-youtube-video" ref={host} />
         <section className="demo-lyric-column" aria-label={synced ? "Synced lyrics" : "Lyrics"}>

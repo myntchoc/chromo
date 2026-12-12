@@ -239,6 +239,8 @@ describe("open album playback association", () => {
     ["Goldberg Variations Complete (J.S. Bach BWV 988–990), with score, Kimiko Ishizaka piano", false],
   ] as const)("rejects a conflicting catalog number for a complete program: %s", (title, expected) => {
     expect(matchesOpenAlbumRecording(goldberg, variations, { title, durationMs: 487000 })).toBe(expected);
+    expect(matchesOpenAlbumRecording({ ...goldberg, title: "Goldberg Variations" }, variations,
+      { title, durationMs: 487000 })).toBe(expected);
   });
 
   it("abstains for missing duration or more than one plausible track", () => {

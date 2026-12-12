@@ -113,7 +113,8 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const presentation = albumPresentation.profile ? albumPresentation : evenRow ? evenPresentation : oddPresentation;
   const openArt = useOpenAlbumArtwork(youtubePlayback?.live ? undefined : youtubePlayback,
     nextYoutube?.live ? undefined : nextYoutube?.publisherAlbumUrl, getToken);
-  const openCover = openArt?.displayReady ? openArt : undefined;
+  const [failedOpenCover, setFailedOpenCover] = useState<typeof openArt>();
+  const openCover = openArt?.displayReady && openArt !== failedOpenCover ? openArt : undefined;
   const inferred = useTypographyProfile(openArt?.typography?.reference);
   function profileForOpenArtwork(profile: typeof inferred) {
     if (openArt?.typography && openArt.typography.sha256 === profile?.edition.artworkHash &&
@@ -304,6 +305,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
       {pathname === "/player" ? youtubePlayback ? <YouTubePlayer
         key={`${library?.key}:${youtubeRow}`} playback={youtubePlayback}
         profile={playerProfile} artwork={openCover ? undefined : presentation.artwork} openArt={openCover}
+        onOpenCoverError={openCover ? () => setFailedOpenCover(openCover) : undefined}
         recognitionStatus={recognitionStatus} getToken={getToken}
         preferences={preferences} sourceSettingsReady={settings.ready}
         positionKey={`${library?.key}:${youtubeRow}:${youtubePlayback.id}`} positions={youtubePositions}

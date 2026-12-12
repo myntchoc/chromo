@@ -82,8 +82,12 @@ export function matchesOpenAlbumRecording(
   const total = program.reduce((sum, track) => sum + (track.durationMs ?? 0), 0);
   // An album video can include a few seconds of credits and transitions between movements.
   if (Math.abs(durationMs - total) > Math.max(5_000, Math.min(45_000, total * 0.01))) return false;
-  const editionNumbers = bwvNumbers(album.title);
-  if (editionNumbers.length > 0 && supplied.some((number) => !editionNumbers.includes(number))) return false;
+  if (supplied.length > 0) {
+    const declared = bwvNumbers(album.title);
+    const editionNumbers = declared.length > 0 ? declared : bwvNumbers(program[0]?.title ?? "").filter((number) =>
+      program.every((track) => bwvNumbers(track.title).includes(number)));
+    if (editionNumbers.length > 0 && supplied.some((number) => !editionNumbers.includes(number))) return false;
+  }
   if (inContext(title, words(album.title), artist)) return true;
   const work = workAndMovement(program[0]?.title ?? "")?.name;
   return Boolean(work && phrase(workName(album.title), work) && phrase(workName(recording.title), work) &&

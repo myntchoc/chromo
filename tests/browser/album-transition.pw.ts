@@ -179,7 +179,7 @@ test("unavailable display fonts leave playback ready and preserve motion prefere
 test("rapid skips and a resize leave the current artwork, focus, and lyric contrast intact", async ({ page }) => {
   await pairRecordings(page, recordings.slice(0, 3));
   const main = page.locator(".chromo-demo[data-listening]");
-  await main.evaluate(async (stage) => Promise.all(stage.getAnimations().map((animation) => animation.finished)));
+  await expect.poll(() => main.evaluate((stage) => stage.getAnimations().filter((animation) => animation.playState === "running").length)).toBe(0);
   const colors = await main.evaluate(async (stage) => {
     const settled = getComputedStyle(stage).getPropertyValue("--album-light");
     const prev = document.querySelector<HTMLButtonElement>('[aria-label="Previous playlist track"]');
@@ -219,7 +219,8 @@ test("rapid skips and a resize leave the current artwork, focus, and lyric contr
 test("slightly different encodings of the same album cover share the presentation", async ({ page }) => {
   await pairRecordings(page, [recordings[0], recordings[3]]);
   await expect(sleeve(page)).toHaveAttribute("data-cover-layout", "start");
-  await page.locator(".chromo-demo[data-listening]").evaluate(async (stage) => Promise.all(stage.getAnimations().map((animation) => animation.finished)));
+  const shell = page.locator(".chromo-demo[data-listening]");
+  await expect.poll(() => shell.evaluate((stage) => stage.getAnimations().filter((animation) => animation.playState === "running").length)).toBe(0);
   const original = await sleeve(page).evaluate((element) => ({
     palette: getComputedStyle(element).backgroundColor,
     lighting: getComputedStyle(element).getPropertyValue("--album-light"),

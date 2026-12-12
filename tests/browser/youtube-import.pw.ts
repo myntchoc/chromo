@@ -917,7 +917,7 @@ test("applies eligible remote art across a release and clears it on the next rel
   });
 
   await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
-  await page.getByLabel("Playlist URL").fill(`https://www.youtube.com/playlist?list=${playlistId}`);
+  await page.getByLabel("Playlist URL").pressSequentially(`https://www.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
   await page.getByRole("link", { name: "Play Next album, entry 4" }).click();
@@ -1048,7 +1048,7 @@ test("applies eligible remote art across a release and clears it on the next rel
   let releaseRuntime = () => {};
   allowRuntimeCover = new Promise<void>((resolve) => { releaseRuntime = resolve; });
   await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
-  await page.getByLabel("Playlist URL").fill(`https://www.youtube.com/playlist?list=${playlistId}`);
+  await page.getByLabel("Playlist URL").pressSequentially(`https://www.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
   const lastLookup = lookups;

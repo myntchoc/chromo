@@ -3,8 +3,9 @@ import { and, eq, getTableColumns, gt, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-http";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { defaultPreferences, type Preferences, type PreferencesPatch, type UserId } from "../../shared/contracts";
+import type { SavedPlaylist } from "../../shared/playlists";
 import type { SavedSongOverrides, SongOverridePatch } from "../../shared/song-overrides";
-import { emailEvents, preferences, profiles, songOverrides, spotifyImportCursors } from "./schema";
+import { emailEvents, preferences, profiles, savedPlaylists, songOverrides, spotifyImportCursors } from "./schema";
 
 export type SavedPreferences = Preferences & { preferencesVersion: number; updatedAt: Date | null };
 export type EmailStatus = typeof emailEvents.$inferSelect.status;
@@ -13,6 +14,9 @@ export interface Repository {
   ensureProfile(owner: UserId): Promise<Date>;
   getPreferences(owner: UserId): Promise<SavedPreferences>;
   updatePreferences(owner: UserId, patch: PreferencesPatch): Promise<SavedPreferences>;
+  listSavedPlaylists(owner: UserId, after?: string): Promise<SavedPlaylist[]>;
+  savePlaylist(owner: UserId, item: SavedPlaylist): Promise<void>;
+  deleteSavedPlaylist(owner: UserId, key: string): Promise<void>;
   getSongOverrides(owner: UserId): Promise<SavedSongOverrides>;
   saveSongOverrides(owner: UserId, changes: SongOverridePatch, initialize?: true): Promise<SavedSongOverrides>;
   saveSpotifyCursor(keyHash: string, encryptedState: string, expiresAt: Date): Promise<void>;
@@ -45,6 +49,20 @@ export function createRepository(db: PgDatabase<PgQueryResultHKT>): Repository {
   return {
     ensureProfile,
     getSongOverrides,
+    async listSavedPlaylists(owner, after) {
+      return db.select({ key: savedPlaylists.key, playlist: savedPlaylists.playlist })
+        .from(savedPlaylists).where(and(eq(savedPlaylists.owner, owner), after ? gt(savedPlaylists.key, after) : undefined))
+        .orderBy(savedPlaylists.key).limit(11);
+    },
+    async savePlaylist(owner, item) {
+      await ensureProfile(owner);
+      await db.insert(savedPlaylists).values({ owner, ...item }).onConflictDoUpdate({
+        target: [savedPlaylists.owner, savedPlaylists.key], set: { playlist: item.playlist },
+      });
+    },
+    async deleteSavedPlaylist(owner, key) {
+      await db.delete(savedPlaylists).where(and(eq(savedPlaylists.owner, owner), eq(savedPlaylists.key, key)));
+    },
     async saveSongOverrides(owner, changes, initialize) {
       await ensureProfile(owner);
       const patch = sql`${JSON.stringify(changes)}::jsonb`;

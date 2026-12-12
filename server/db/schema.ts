@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { defaultPreferences, type Preferences } from "../../shared/contracts";
 import type { MusicBrainzLookupEvidence } from "../typography-musicbrainz";
+import type { ExportedPlaylist } from "../../shared/playlists";
 import type { SongOverrideValues } from "../../shared/song-overrides";
 import type { AlbumTypographyProfile, CorrectionRejection, KnowledgeClaim, LetteringAsset, Recognition, ReleaseEdition, TypographyFeedback, TypographyOverride, TypographyRecognitionRole, TypographyRole } from "../../shared/typography";
 
@@ -34,6 +35,12 @@ export const songOverrides = pgTable("user_song_overrides", {
   clerkUserId: text("clerk_user_id").primaryKey().references(() => profiles.clerkUserId, { onDelete: "cascade" }),
   overrides: jsonb().$type<SongOverrideValues>().notNull().default({}),
 }, (table) => [check("song_overrides_object", sql`jsonb_typeof(${table.overrides}) = 'object'`)]);
+
+export const savedPlaylists = pgTable("user_saved_playlists", {
+  owner: text().notNull().references(() => profiles.clerkUserId, { onDelete: "cascade" }),
+  key: uuid().notNull(),
+  playlist: jsonb().$type<ExportedPlaylist>().notNull(),
+}, (table) => [primaryKey({ columns: [table.owner, table.key] })]);
 
 export const spotifyImportCursors = pgTable("spotify_import_cursors", {
   keyHash: text("key_hash").primaryKey(),
@@ -170,6 +177,15 @@ export const typographyDiscoveryMisses = pgTable("typography_discovery_misses", 
   key: text().primaryKey(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 }, (table) => [index("typography_discovery_misses_expiry").on(table.expiresAt)]);
+
+export const typographySourceChecks = pgTable("typography_source_checks", {
+  editionKey: text("edition_key").primaryKey().references(() => typographyEditions.key, { onDelete: "cascade" }),
+  fingerprint: text().notNull(),
+  lease: uuid(),
+  nextCheckAt: timestamp("next_check_at", { withTimezone: true }).notNull(),
+  checkedAt: timestamp("checked_at", { withTimezone: true }),
+  sources: jsonb().$type<{ title: string; url: string }[]>().notNull().default([]),
+});
 
 export const typographyMusicBrainzEvidence = pgTable("typography_musicbrainz_evidence", {
   editionKey: text("edition_key").primaryKey().references(() => typographyEditions.key, { onDelete: "cascade" }),

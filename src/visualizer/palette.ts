@@ -187,7 +187,7 @@ export function sleeveColors(palette: Palette | undefined) {
   } : undefined;
 }
 
-export function artworkLighting({ palette, dominant, accentLight }: ArtworkProfile) {
+export function artworkLighting({ palette, dominant, accentLight }: PaletteProfile) {
   const surface = colorChannels(palette.surface);
   const foregrounds = [palette.primary, palette.muted, palette.accent].map(colorChannels);
   const compatibleWash = (color: string) => {

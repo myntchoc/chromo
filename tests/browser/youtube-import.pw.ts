@@ -184,10 +184,15 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(page.locator("html")).toHaveAttribute("data-fixture-clock", "Second recording");
   await expect(page.getByRole("button", { name: "Next playlist track" })).toHaveCount(0);
   await page.getByRole("link", { name: "Library", exact: true }).click();
-  await expect(iframe).toHaveCount(0);
+  await expect(page.locator(".studio-playback")).toHaveAttribute("data-mini", "true");
+  const retainedIframe = page.locator(".studio-youtube-video iframe");
+  await expect(retainedIframe).toBeInViewport();
+  await expect(retainedIframe).toHaveAttribute("src", new RegExp(secondVideo));
   await expect(open).toBeVisible();
-  await page.getByRole("link", { name: "Play Second recording, entry 2" }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-fixture-resumed", "1");
+  const requestsBeforeReopen = embedRequests;
+  await page.getByRole("link", { name: "Open now playing" }).click();
+  await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
+  expect(embedRequests).toBe(requestsBeforeReopen);
   await expect(page.locator('.demo-sleeve[data-artwork-palette] .demo-cover img')).toBeVisible();
 
   coverRequests = 0;

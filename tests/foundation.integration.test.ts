@@ -83,6 +83,26 @@ beforeAll(async () => {
 afterAll(async () => engine.close());
 
 describe("Pages API with real Clerk verification and isolated local PostgreSQL", () => {
+  it("saves uploaded playlists across sessions and isolates saves and deletes by account", async () => {
+    const path = "/api/playlists/saved";
+    const item = { key: "9cb7e2b2-15aa-4d56-85ac-2e5ccf2ad230", playlist: { title: "Saved export", entries: [
+      { source: "youtube", id: "abcdefghijk", title: "Opening track", availability: "listed" },
+    ] } };
+    const save = (bearer: string) => handleApi(request(path, bearer, {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(item),
+    }), env, services);
+    const remove = (bearer: string) => handleApi(request(`${path}?key=${item.key}`, bearer, { method: "DELETE" }), env, services);
+    const list = async (bearer: string) => (await handleApi(request(path, bearer), env, services)).json();
+    expect((await handleApi(request(path), env, services)).status).toBe(401);
+    expect((await save(token("user_playlistowner"))).status).toBe(204);
+    expect((await save(token("user_playlistowner"))).status).toBe(204);
+    expect((await remove(token("user_playlistother"))).status).toBe(204);
+    expect(await list(token("user_playlistother"))).toEqual({ items: [] });
+    expect(await list(token("user_playlistowner", { sid: "sess_other_device" }))).toEqual({ items: [item] });
+    expect((await remove(token("user_playlistowner"))).status).toBe(204);
+    expect(await list(token("user_playlistowner"))).toEqual({ items: [] });
+  });
+
   it("reapplies the versioned schema without duplicating the migration", async () => {
     await migrate(db, { migrationsFolder: "./drizzle" });
     const result = await db.execute<{ count: number }>(

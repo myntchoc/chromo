@@ -5,7 +5,7 @@ import { albumFonts, albumFontSample, preloadReadingFaces, recipeFonts } from ".
 import { Mascot, PlayerNavIcon, preloadDemoCover } from "../visualizer/Artwork";
 import { albumLabels, demoTracks } from "../visualizer/demo";
 import { createEmbeddedMediaReader } from "../visualizer/embedded-media";
-import { createArtworkCache, createPublishedArtworkCache, preloadLocalArtwork, useOpenAlbumArtwork, usePublishedArtwork } from "../visualizer/local-artwork";
+import { createArtworkCache, createPublishedArtworkCache, preloadLocalArtwork, useOpenAlbumArtwork, usePublishedArtwork, useRemoteArtworkPalette } from "../visualizer/local-artwork";
 import { needsReadingFont } from "../visualizer/lyric-layout";
 import { resolvePlaybackSources } from "../visualizer/playback-sources";
 import type { LocalTrack, PlaybackTrack } from "../visualizer/playback";
@@ -19,6 +19,7 @@ import { StudioLink } from "./navigation";
 import { useStudioPreferences } from "./preferences";
 import { YouTubePlayer, youtubePlaybackFor } from "./YouTubePlayer";
 import { Settings } from "./Settings";
+import { reviewedAlbumPresentation } from "./reviewed-album-presentation";
 import { useSongOptions } from "./song-options";
 import { type ImportedLibrary, ImportPlaylist, ImportSummary, PlaylistLibrary, SpotifyPrivacy, SpotifyReturn, StudioHome } from "./StudioViews";
 import "./studio.css";
@@ -102,6 +103,8 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
     }
     setShuffledRows([youtubeRow, ...remaining]);
   }
+  const reviewedStyle = useMemo(() => reviewedAlbumPresentation(library), [library]);
+  const reviewedPalette = useRemoteArtworkPalette(reviewedStyle?.palette);
   const albumPresentation = useYouTubePresentation(retainPublishedArtwork, youtubePlayback?.albumReference);
   const needsVideoProfile = !youtubePlayback?.albumReference || albumPresentation.profile === null;
   const currentVideoReference = needsVideoProfile ? youtubePlayback?.typographyReference : undefined;
@@ -306,6 +309,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
         key={`${library?.key}:${youtubeRow}`} playback={youtubePlayback}
         profile={playerProfile} artwork={openCover ? undefined : presentation.artwork} openArt={openCover}
         onOpenCoverError={openCover ? () => setFailedOpenCover(openCover) : undefined}
+        reviewedStyle={reviewedStyle} reviewedPalette={reviewedPalette}
         recognitionStatus={recognitionStatus} getToken={getToken}
         preferences={preferences} sourceSettingsReady={settings.ready}
         positionKey={`${library?.key}:${youtubeRow}:${youtubePlayback.id}`} positions={youtubePositions}

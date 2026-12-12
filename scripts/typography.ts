@@ -98,8 +98,16 @@ async function storeFontRendition(db: Db, root: string, rendition: z.infer<typeo
   await storeAsset(db, rendition.sha256, "font/woff2", asset);
 }
 
+async function readCatalog(folder: string) {
+  return registry.parse(JSON.parse((await readLocal(folder, "registry.json", 48 * 1024 * 1024)).toString()));
+}
+
+export async function readTypographyCatalogVersion(folder: string) {
+  return (await readCatalog(folder)).version;
+}
+
 async function publishCatalog(db: Db, folder: string) {
-  const catalog = registry.parse(JSON.parse((await readLocal(folder, "registry.json", 48 * 1024 * 1024)).toString()));
+  const catalog = await readCatalog(folder);
   const rows = [];
   for (const [id, entry] of Object.entries(catalog.fonts)) {
     let renderHash: string | null = null;
@@ -1102,7 +1110,7 @@ async function main() {
     }
     else if (action === "process" && extra) {
       const limit = z.int().min(1).max(100).parse(budget === undefined ? 10 : Number(budget));
-      const catalogVersion = registry.parse(JSON.parse((await readLocal(source, "registry.json", 48 * 1024 * 1024)).toString())).version;
+      const catalogVersion = await readTypographyCatalogVersion(resolve(source));
       const result = await db.execute(sql`select 1 from typography_catalog where active and catalog_version = ${catalogVersion} limit 1`);
       const rows = z.union([z.object({ rows: z.array(z.unknown()) }).transform((value) => value.rows), z.array(z.unknown())]).parse(result);
       if (!rows.length) throw new Error("Publish the matching catalog before processing");

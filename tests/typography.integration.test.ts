@@ -1163,7 +1163,8 @@ it("classifies a verified remote front cover once and never stores the image", a
     url: "https://archive.org/download/fixture-album/cover.png", source: "https://archive.org/details/fixture-album", sha1,
   } as const;
   const image = vi.fn<typeof fetch>(async () =>
-    new Response(new Uint8Array(bytes), { headers: { "content-type": "image/png" } }));
+    new Response(new Uint8Array(bytes), { headers: { "content-type": "image/png" } }))
+    .mockResolvedValueOnce(new Response(null, { status: 503, headers: { "retry-after": "1" } }));
   let editionKey: string | undefined;
   try {
     await writeFile(worker, `#!/usr/bin/env node
@@ -1176,6 +1177,11 @@ if (digest !== grant.sha256) process.exit(3);
 process.stdout.write(JSON.stringify({ model: "${typographyModelVersion}", catalogVersion: "${catalog}",
   artworkHash: digest, regions: [] }));
 `, { mode: 0o755 });
+    const throttled = vi.fn<typeof fetch>(async () => new Response(null, {
+      status: 429, headers: { "retry-after": "60" },
+    }));
+    await expect(repo.registerOpenArtwork(remote, AbortSignal.timeout(3_000), throttled)).rejects.toThrow("429");
+    expect(throttled).toHaveBeenCalledTimes(1);
     const receipt = await repo.registerOpenArtwork(remote, AbortSignal.timeout(3_000), image);
     expect(receipt?.sha256).toBe(sha256);
     if (!receipt) throw new Error("Missing artwork receipt");
@@ -1185,7 +1191,7 @@ process.stdout.write(JSON.stringify({ model: "${typographyModelVersion}", catalo
     const pending = await repo.profile(receipt.reference);
     expect(pending).toMatchObject({ edition: { artworkHash: sha256 }, recognitionPending: true });
     expect(await repo.registerOpenArtwork(remote, AbortSignal.timeout(3_000), image)).toEqual(receipt);
-    expect(image).toHaveBeenCalledTimes(1);
+    expect(image).toHaveBeenCalledTimes(2);
     const sameEdition = eq(typographyJobs.editionKey, editionKey);
     const queued = db.select().from(typographyJobs).where(sameEdition);
     expect(await queued).toHaveLength(1);
@@ -1203,7 +1209,7 @@ process.stdout.write(JSON.stringify({ model: "${typographyModelVersion}", catalo
     process.env.TYPOGRAPHY_PYTHON = worker;
     await consumeTypography(db, root, catalog, join(root, "missing-artwork-mount"), 1, image);
     expect(await queued).toMatchObject([{ status: "completed", attempts: 1 }]);
-    expect(image).toHaveBeenCalledTimes(2);
+    expect(image).toHaveBeenCalledTimes(3);
     expect(await repo.profile(receipt.reference)).toMatchObject({
       modelVersion: typographyModelVersion, recognition: { artworkHash: sha256, regions: [] },
     });

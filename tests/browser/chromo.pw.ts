@@ -336,6 +336,20 @@ test("fullscreen lyrics enlarges the active timed lyric", async ({ page }) => {
   await expect.poll(size).toBeGreaterThan(inlineSize);
 });
 
+test("opening settings from fullscreen lyrics releases the old stage", async ({ page }) => {
+  await page.goto("/player?track=horizon");
+  await page.getByRole("button", { name: "Fullscreen lyrics", exact: true }).click();
+  await expect(page.locator(".chromo-stage")).toHaveAttribute("data-fullscreen", /native|viewport/);
+  await page.getByRole("button", { name: "Import lyrics", exact: true }).click();
+  await page.getByRole("button", { name: "Back to sources", exact: true }).click();
+  await page.getByRole("dialog", { name: "Lyrics source" }).getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.locator(".chromo-stage")).not.toHaveAttribute("data-fullscreen");
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+  await expect(page.getByRole("link", { name: "Open now playing", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+});
+
 test("a cue that outgrows the glide becomes keyboard-scrollable after text resize", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 900 });
   await page.goto("/player");

@@ -213,6 +213,9 @@ function TrackPlayer({ miniature, stageSettings, fullscreenControl, track, optio
   const [autoStart] = useState(autoplay);
   const playerRef = useRef<HTMLElement>(null);
   const fullscreen = usePlayerFullscreen(playerRef);
+  useLayoutEffect(() => {
+    if (fullscreen.active && (miniature || inspecting)) void fullscreen.leave();
+  }, [fullscreen.active, fullscreen.leave, inspecting, miniature]);
   const [fullscreenReduced, setFullscreenReduced] = useState(false);
   const [systemReduced, setSystemReduced] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [systemContrast, setSystemContrast] = useState(() => window.matchMedia("(prefers-contrast: more)").matches);
@@ -591,7 +594,7 @@ function TrackPlayer({ miniature, stageSettings, fullscreenControl, track, optio
       onBack={() => setInspecting(false)} />}
     <section ref={playerRef} className="demo-player chromo-stage" data-stage-view={stage.view} data-lyric-size={stage.size}
       style={{ ...readingStyle, ...activeLayout.roleFonts }} aria-labelledby="track-title" hidden={inspecting}
-      data-fullscreen={fullscreen.active ? fullscreen.mode : undefined}
+      data-fullscreen={fullscreen.active && !miniature && !inspecting ? fullscreen.mode : undefined}
       data-reduce-motion={reducedMotion}
       data-high-contrast={contrast || undefined}>
       <div className="demo-sleeve" data-theme={recipe} data-artwork-palette={palette ? true : undefined}

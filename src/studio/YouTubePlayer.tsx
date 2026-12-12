@@ -141,6 +141,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const reference = openCover?.album.reference;
   const profile = !reference || publishedProfile?.edition.references.some((candidate) =>
     candidate.provider === reference.provider && candidate.id === reference.id) ? publishedProfile : null;
+  const useReviewedPalette = reviewedPalette && !artwork?.profile && !openCover?.palette;
   const appearance = artwork?.profile ?? openCover?.palette ?? reviewedPalette;
   const cover = artwork?.preview ?? openCover?.album.url;
   const recipe = appearance?.recipe ?? "blue-hour";
@@ -166,7 +167,9 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const [system, setSystem] = useState(systemAccessibility);
   const contrast = preferences.highContrast || system.highContrast;
   const reducedMotion = preferences.reducedMotion || system.reducedMotion;
-  const titleFont = reviewedStyle && !profile ? { family: `${reviewedStyle.typography.family}, "DM Sans", sans-serif`, style: "normal" }
+  const reviewedTitle = reviewedStyle && !selected.font && !selected.lettering && !preference.value &&
+    (!profile?.roles["album-title"] || profile.roles["album-title"].method === "neutral-fallback") ? reviewedStyle.typography : undefined;
+  const titleFont = reviewedTitle ? { family: `${reviewedTitle.family}, "DM Sans", sans-serif`, style: "normal" }
     : appearance ? albumFonts.sans : albumFonts["serif-italic"];
   useListeningTheme(player, { colors, lighting, contrast, reducedMotion, angular: recipe === "afterimage",
     accent: Boolean(appearance?.accentLight), family: titleFont.family, style: titleFont.style });
@@ -487,7 +490,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
         <div className="studio-youtube-video" ref={host} />
         <section className="demo-lyric-column" aria-label={synced ? "Synced lyrics" : "Lyrics"}>
           <header className="demo-stage-heading">
-            <span dir="auto" style={reviewedStyle && !profile ? { fontFamily: titleFont.family } : undefined}>{profile && album ?
+            <span dir="auto" style={reviewedTitle ? { fontFamily: titleFont.family } : undefined}>{profile && album ?
               <TypographyTitle text={album} direction={shown.selected.direction} face={shown.selected.font} family={shown.family}
                 accessible={contrast}
                 axes={shown.selected.axes} lettering={shown.selected.lettering} /> : album}</span>
@@ -551,9 +554,9 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
         </>}
       </section>}
       <div className="studio-actions">
-        {reviewedPalette && reviewedStyle && !artwork && !openCover &&
+        {useReviewedPalette && reviewedStyle &&
           <a href={reviewedStyle.palette.source}>Palette from {reviewedStyle.palette.credit}</a>}
-        {reviewedStyle && !profile && <a href={reviewedStyle.typography.source}>Title type from {reviewedStyle.typography.credit}</a>}
+        {reviewedTitle && <a href={reviewedTitle.source}>Title type from {reviewedTitle.credit}</a>}
         {artwork && profile?.cover && <a href={profile.cover.source}>Cover art by {profile.cover.rightsHolder}</a>}
         <a href={sourceUrl} target="_blank" rel="noreferrer">Open on YouTube (new tab)</a>
         <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube terms</a>

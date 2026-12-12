@@ -21,7 +21,7 @@ The mock test covers requests and idempotency. For a live test, obtain approval 
 
 1. Select an approved Cloudflare account and Pages project. Use Git integration or Direct Upload according to that project's release workflow. Before the initial build, review production branch controls and ensure no production deployment starts without approval. Use Node 24, repository root, build command `npm run build`, output `dist`, and Pages Functions from `functions/`. [Pages Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/)
 2. Review [Wrangler configuration](../../wrangler.jsonc) as a starting point. Keep account-specific configuration outside Git. Preserve the `fetch_redirect_error` compatibility flag in any separate deployment config so authenticated outbound requests reject redirects. Add the public Clerk key and `CHROMO_BUILD_ENV` to the appropriate build environment. For a local Direct Upload preview build, also set `CF_PAGES=1` to apply the hosted build checks. Set runtime bindings in their own preview or production scope and use encrypted entries for secrets. Confirm effective bindings after each first deployment. [Pages configuration](https://developers.cloudflare.com/pages/functions/wrangler-configuration/) · [Cloudflare redirect compatibility](https://developers.cloudflare.com/changelog/post/2026-11-28-fetch-redirect-error/)
-3. Set `APP_URL` to the exact HTTPS origin of the approved branch preview alias, and enable Cloudflare Access on that alias when available. Before deploying, generate a high-entropy owner-held preview passcode and set the preview-only encrypted `PREVIEW_ACCESS_DIGEST` binding to the SHA-256 hex digest of the full Basic authorization header (username `preview`). Keep the passcode and digest out of Git, build variables, and logs. The hosted preview build routes every request through middleware so the deployment’s immutable hostname cannot serve the app or API directly. Verify that the alias requires sign-in, the preview passcode opens the account shell, and the immutable hostname denies even authenticated requests. The preview cookie keeps the preview gate independent of the app’s Clerk session. Prepare the isolated preview schema from reviewed migrations with `npm run db:migrate:preview` using the preview branch credentials, and verify that the preview runtime role and hostname identify that branch. Run the same smoke and authenticated preference tests on preview. [Pages previews](https://developers.cloudflare.com/pages/configuration/preview-deployments/)
+3. Set `APP_URL` to the exact HTTPS origin of the dev branch alias. In the Pages Access application, add the public path override `/*` for `dev.chromo-dev.pages.dev`. Keep the wildcard Pages hostname protected. The hosted preview middleware also denies alternate deployment hostnames. Confirm signed-out visitors can open the alias and that account APIs still require Clerk sign-in. Prepare the isolated preview schema with `npm run db:migrate:preview`, verify the runtime role and branch, and run the authenticated preference tests. [Pages previews](https://developers.cloudflare.com/pages/configuration/preview-deployments/)
 4. Before production, review the production migration SQL and database restore point, confirm the Clerk production instance and redirects, validate the Pages custom domain, and get explicit release approval. Configure a path-preserving redirect from the production `<project>.pages.dev` hostname to the custom domain. Leave preview subdomains outside that redirect. Keep exact API origins in sync. [Pages canonical domain redirect](https://developers.cloudflare.com/pages/how-to/redirect-to-custom-domain/)
 5. After an authorized deployment, record the actual deployment ID/URL. Verify the UI root and deep refresh, health, anonymous 401, authenticated account checks, branch-scoped preference round trip, and disabled mail. The production job runs the public smoke checks automatically. Authenticated account and preference checks require a manual session.
 
@@ -36,17 +36,13 @@ scan on pushes to the trusted `dev` branch. Before publishing that branch,
 create a GitHub Actions `preview` environment restricted to `dev`.
 Set `CLOUDFLARE_ACCOUNT_ID` and the preview Clerk
 `VITE_CLERK_PUBLISHABLE_KEY` as environment variables. Store a dedicated
-Pages deployment token as `CLOUDFLARE_API_TOKEN`. The smoke check uses
-the `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` for a Cloudflare
-Access service token scoped to the preview app, plus
-`PREVIEW_BASIC_AUTH` for the existing preview gate. Store the full
-Basic authorization value as a GitHub environment secret.
+Pages deployment token as `CLOUDFLARE_API_TOKEN`.
 
 Keep provider and database credentials in encrypted Pages Preview
 bindings. To apply updated bindings, push a new verified commit to
 `dev` or rerun verification for its current tip. The deploy job checks
-the destination, commit SHA, matching runtime bindings, protected
-alias, and exact bytes of the frontend entry asset. A provider import
+the destination, commit SHA, matching runtime bindings, anonymous access on the dev alias, Clerk
+authentication for the account API, and the exact bytes of the frontend entry asset. A provider import
 still requires a separate authenticated test. If the smoke check
 fails after upload, inspect the recorded deployment before correcting
 and redeploying.

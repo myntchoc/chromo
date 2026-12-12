@@ -21,7 +21,6 @@ Set local values in the ignored `.dev.vars` file. In Pages, keep `APP_ENV` in Wr
 | --- | --- |
 | `APP_ENV` | Set by Wrangler for local, preview and production. |
 | `APP_URL`, `ALLOWED_ORIGINS` | Canonical environment origin and comma-separated exact origins without paths or trailing slashes. HTTPS required for hosted origins. |
-| `PREVIEW_ACCESS_DIGEST` | Preview-only encrypted verifier for the owner-held passcode. Required on the canonical HTTPS alias. Keep out of Vite, other environments and Git. |
 | `DATABASE_URL` | Neon branch-specific PostgreSQL URL with `sslmode=require`. Use an application role at runtime. |
 | `NEON_DATABASE_HOST` | Independently verified exact hostname from Neon for this environment, including the pooler suffix if used at runtime. |
 | `CLERK_PUBLISHABLE_KEY` | Same Clerk public key as the browser for this environment. |

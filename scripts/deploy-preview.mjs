@@ -11,11 +11,10 @@ const projectName = "chromo-dev";
 const branch = "dev";
 const origin = "https://dev.chromo-dev.pages.dev";
 const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token, GITHUB_SHA: sha,
-  PREVIEW_BASIC_AUTH: basic, CF_ACCESS_CLIENT_ID: accessId, CF_ACCESS_CLIENT_SECRET: accessSecret,
   VITE_CLERK_PUBLISHABLE_KEY: clerkKey, GH_TOKEN: githubToken } = process.env;
 assert.match(account ?? "", /^[a-f0-9]{32}$/, "Set the preview Cloudflare account ID");
 assert.match(sha ?? "", /^[a-f0-9]{40}$/, "Expected the verified GitHub commit SHA");
-assert.ok(token && basic?.startsWith("Basic ") && accessId && accessSecret, "Set the preview deployment and smoke credentials");
+assert.ok(token, "Set the preview deployment token");
 assert.ok(githubToken, "Set a GitHub token with read access to this repository");
 assert.equal(process.env.GITHUB_REF, "refs/heads/dev");
 assert.equal(process.env.GITHUB_REPOSITORY, "myntchoc/chromo");
@@ -43,7 +42,6 @@ function verifyBindings(actual, expected) {
   assert.equal(different.length, 0, `Preview bindings changed: ${different.join(", ")}`);
 }
 
-const smokeHeaders = { authorization: basic, "CF-Access-Client-Id": accessId, "CF-Access-Client-Secret": accessSecret };
 const request = (url, headers) => fetch(url, { headers, redirect: "manual", signal: AbortSignal.timeout(10_000) });
 function isProtected(response) {
   return [401, 403].includes(response.status) || ([302, 303, 307].includes(response.status) &&
@@ -57,7 +55,7 @@ const expected = config.env_vars;
 const producers = typographyQueues(config, "preview");
 assert.ok(expected?.APP_ENV?.value === "preview" && expected?.APP_URL?.value === origin, "Preview runtime origin or mode is incorrect");
 assert.ok(clerkKey?.startsWith("pk_test_") && clerkKey === expected.CLERK_PUBLISHABLE_KEY?.value, "Preview Clerk build and runtime keys must match");
-for (const name of ["PREVIEW_ACCESS_DIGEST", "CLERK_SECRET_KEY", "DATABASE_URL"]) {
+for (const name of ["CLERK_SECRET_KEY", "DATABASE_URL"]) {
   assert.equal(expected[name]?.type, "secret_text", `Missing encrypted preview binding: ${name}`);
 }
 assert.ok(config.compatibility_flags?.includes("fetch_redirect_error"), "Missing preview redirect protection");
@@ -66,8 +64,6 @@ const unsupported = Object.entries(config).filter(([key, value]) =>
     "placement", "fail_open", "build_image_major_version", "usage_model", "wrangler_config_hash", "queue_producers"].includes(key) &&
   value != null && Object.keys(value).length > 0).map(([key]) => key);
 assert.equal(unsupported.length, 0, `Unexpected preview settings: ${unsupported.join(", ")}`);
-assert.ok(isProtected(await request(`${origin}/api/health`)), "Preview is publicly accessible");
-assert.equal((await request(`${origin}/api/health`, smokeHeaders)).status, 200, "Preview smoke credentials failed before upload");
 
 const script = (await readFile("dist/index.html", "utf8")).match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
 assert.ok(script, "Preview build has no entry asset");
@@ -97,9 +93,6 @@ try {
     console.log("Skipping preview deployment because dev has advanced.");
   } else {
     const wranglerEnv = { ...process.env, WRANGLER_SEND_METRICS: "false" };
-    delete wranglerEnv.PREVIEW_BASIC_AUTH;
-    delete wranglerEnv.CF_ACCESS_CLIENT_ID;
-    delete wranglerEnv.CF_ACCESS_CLIENT_SECRET;
     delete wranglerEnv.GH_TOKEN;
     execFileSync(process.execPath, [
       resolve("node_modules/wrangler/bin/wrangler.js"), "pages", "deploy", "dist",
@@ -122,16 +115,18 @@ try {
       await delay(2_000);
     }
     assert.ok(deployment, "Cloudflare did not activate the verified dev commit");
-    const health = await request(`${origin}/api/health`, smokeHeaders);
-    assert.equal(health.status, 200);
+    const health = await request(`${origin}/api/health`);
+    assert.equal(health.status, 200, "Dev preview health must be reachable without Cloudflare or preview sign-in");
     assert.equal((await health.json()).status, "ok");
-    const page = await request(`${origin}/import`, smokeHeaders);
+    const page = await request(`${origin}/import`);
     assert.equal(page.status, 200);
     assert.ok((await page.text()).includes(`src="${script}"`), "Import route served a different build");
-    const asset = await request(`${origin}${script}`, smokeHeaders);
+    const asset = await request(`${origin}${script}`);
     assert.equal(asset.status, 200);
     assert.equal(digest(Buffer.from(await asset.arrayBuffer())), builtAsset, "Preview entry asset hash differs from the build");
-    assert.ok(isProtected(await request(`${origin}/import`)), "Preview sign-in is disabled");
+    const account = await request(`${origin}/api/me`);
+    assert.equal(account.status, 401, "Preview account API must require sign-in");
+    assert.equal((await account.json()).error.code, "authentication_required");
     const immutable = new URL(deployment.url);
     assert.equal(immutable.hostname, `${deployment.id.slice(0, 8)}.chromo-dev.pages.dev`);
     assert.ok(isProtected(await request(new URL(script, immutable))), "Immutable preview asset is public");

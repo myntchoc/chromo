@@ -618,6 +618,12 @@ test("applies eligible remote art across a release and clears it on the next rel
   const cover = await readFile(new URL("./fixtures/typography-wordmark.png", import.meta.url));
   const sha1 = createHash("sha1").update(cover).digest("hex");
   const sha256 = createHash("sha256").update(cover).digest("hex");
+  const fontBytes = await readFile("node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2");
+  const fontHash = createHash("sha256").update(fontBytes).digest("hex");
+  const inferredTitleFont = {
+    id: "fixture.regular", family: "DM Sans", variant: "Regular", hash: fontHash, notice: "a".repeat(64),
+    classification: "sans", weight: 400, italic: false, axes: [], coverage: [[32, 126]], scripts: ["Latn"], languages: ["en"],
+  };
   const exactRelease = { provider: "musicbrainz-release", id: "d4743d77-47b2-4c85-b294-f44977d6aa6d" };
   const exactCover = { provider: "open-album-artwork", id: "1".repeat(64) };
   let lookups = 0;
@@ -630,6 +636,8 @@ test("applies eligible remote art across a release and clears it on the next rel
       "cache-control": "no-store", "access-control-allow-origin": pixelsReadable ? "*" : "https://unrelated.example",
     },
   }));
+  await page.route(`**/api/typography/asset?hash=${fontHash}`, (route) =>
+    route.fulfill({ body: fontBytes, contentType: "font/woff2" }));
   await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ body: "" }));
   await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ body: "" }));
   await page.route("**/api/typography/profile?*", (route) => {
@@ -640,7 +648,10 @@ test("applies eligible remote art across a release and clears it on the next rel
       resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: null, modelVersion: "worker",
       edition: { key: "fixture.exact-cover", title: "Exact remote edition", artist: "Fixture artist",
         edition: "Original", artworkHash: sha256, references: [exactCover, exactRelease], evidence: "Browser fixture." },
-      direction: neutralDirection, recognition: null, roles: {},
+      direction: neutralDirection, recognition: null, roles: {
+        "album-title": { method: "visual-match", alternatives: [], font: inferredTitleFont },
+        "track-title": { method: "neutral-fallback", alternatives: [] },
+      },
     } : null } });
   });
   await page.route("**/api/playlists/capabilities", (route) => route.fulfill({ json: {
@@ -699,6 +710,10 @@ test("applies eligible remote art across a release and clears it on the next rel
   const player = page.locator(".studio-youtube-layout");
   await expect(player).toHaveAttribute("data-album-recognition", "processed");
   await expect(page.getByRole("link", { name: "Cover from Internet Archive (CC0)" })).toBeVisible();
+  const inferredFamily = new RegExp(`Chromo-${fontHash}`);
+  await expect(player.locator(".demo-stage-heading .album-typography-title")).toHaveCSS("font-family", inferredFamily);
+  await expect(player.locator("#track-title .album-typography-title")).toHaveCSS("font-family", inferredFamily);
+  await expect(player.locator(".demo-transport-track .album-typography-title")).toHaveCSS("font-family", inferredFamily);
   const surfaceStyles = () => player.evaluate((node) => {
     const shell = node.closest(".chromo-demo");
     const nav = shell?.querySelector(".studio-header");
@@ -730,6 +745,7 @@ test("applies eligible remote art across a release and clears it on the next rel
   expect(ratio(rgb(levelColor), rgb(adapted.sleeve))).toBeGreaterThanOrEqual(3);
   await page.getByRole("button", { name: "Next playlist track" }).click();
   await expect(page.getByRole("heading", { name: "Second movement" })).toBeVisible();
+  await expect(player.locator("#track-title .album-typography-title")).toHaveCSS("font-family", inferredFamily);
   await expect(sleeve.locator(".demo-cover img")).toHaveAttribute("src", coverUrl);
   expect(await surfaceStyles()).toEqual(adapted);
   await expect(levels.locator("[data-band]").first()).toHaveCSS("background-color", levelColor);
@@ -737,6 +753,7 @@ test("applies eligible remote art across a release and clears it on the next rel
   expect(lookups).toBe(1);
   await page.getByRole("button", { name: "Next playlist track" }).click();
   await expect(page.getByRole("heading", { name: "Next album" })).toBeVisible();
+  await expect(player.locator("#track-title .album-typography-title")).toHaveCount(0);
   await expect(sleeve).toHaveCount(0);
   await expect(page.getByText("Default theme", { exact: true })).toBeVisible();
   await expect(page.locator("[data-album-recognition]")).toHaveCount(0);

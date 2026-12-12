@@ -198,9 +198,9 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   useLayoutEffect(() => {
     const previous = previousClock.current;
     previousClock.current = position;
-    if (!timedStage || previous === undefined || position === undefined ||
+    if (!playing || !timedStage || previous === undefined || position === undefined ||
         atLyricBoundary(timedStage, previous + offsetMs, position + offsetMs)) setShown(visual);
-  }, [offsetMs, position, timedStage, visual]);
+  }, [offsetMs, playing, position, timedStage, visual]);
   const readingFont = useMemo(() => preferences.preferReadingFont || needsReadingFont(lyrics ?? noLyrics, title),
     [lyrics, preferences.preferReadingFont, title]);
 

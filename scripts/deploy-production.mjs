@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { productionUrl, smokeProduction } from "./production-smoke.mjs";
+import { expectedPreviousBindings, typographyQueues } from "./pages-typography-deploy.mjs";
 
 const projectName = "chromo";
 const branch = "main";
@@ -70,11 +71,13 @@ const previous = project.canonical_deployment;
 assert.ok(previous?.id && previous.latest_stage?.status === "success", "Expected a healthy rollback target");
 const production = project.deployment_configs.production;
 const expected = bindings(production.env_vars);
-verifyBindings(bindings(previous.env_vars), expected, "Active deployment");
+const activeBindings = bindings(previous.env_vars);
+verifyBindings(activeBindings, expectedPreviousBindings(expected, activeBindings), "Active deployment");
+const producers = typographyQueues(production, "production");
 
 const supportedSettings = new Set([
   "env_vars", "compatibility_date", "compatibility_flags", "always_use_latest_compatibility_date",
-  "placement", "fail_open", "build_image_major_version", "usage_model", "wrangler_config_hash",
+  "placement", "fail_open", "build_image_major_version", "usage_model", "wrangler_config_hash", "queue_producers",
 ]);
 const additionalSettings = Object.entries(production)
   .filter(([key, value]) => !supportedSettings.has(key) && value != null && Object.keys(value).length > 0)
@@ -89,6 +92,7 @@ try {
     compatibility_date: production.compatibility_date,
     compatibility_flags: production.compatibility_flags,
     ...(production.placement?.mode ? { placement: production.placement } : {}),
+    ...(producers.length ? { queues: { producers } } : {}),
     vars: Object.fromEntries(Object.entries(expected)
       .filter(([, value]) => value.type === "plain_text").map(([name, value]) => [name, value.value])),
   };
@@ -112,6 +116,7 @@ try {
       const deployed = await waitForDeployment(previous.id);
       verifyBindings(bindings(deployed.project.deployment_configs.production.env_vars), expected, "Project");
       verifyBindings(bindings(deployed.active.env_vars), expected, "Deployment");
+      assert.deepEqual(typographyQueues(deployed.project.deployment_configs.production, "production"), producers);
       await smokeProduction();
       console.log(`Verified production deployment ${deployed.active.id} for ${sha}`);
     } catch (error) {
@@ -124,13 +129,18 @@ try {
         const plainToRestore = Object.fromEntries(Object.entries(expected)
           .filter(([name, binding]) => binding.type === "plain_text"
             && JSON.stringify(afterRollback[name]) !== JSON.stringify(binding)));
-        if (Object.keys(plainToRestore).length) {
+        const queueToRestore = producers.length && !Object.keys(restored.queue_producers ?? {}).length
+          ? production.queue_producers : undefined;
+        if (Object.keys(plainToRestore).length || queueToRestore) {
           await pages("", "PATCH", { deployment_configs: { production: {
-            env_vars: plainToRestore,
+            ...(Object.keys(plainToRestore).length ? { env_vars: plainToRestore } : {}),
+            ...(queueToRestore ? { queue_producers: queueToRestore } : {}),
             wrangler_config_hash: restored.wrangler_config_hash,
           } } });
         }
-        verifyBindings(bindings((await pages()).deployment_configs.production.env_vars), expected, "Restored project");
+        const restoredProject = (await pages()).deployment_configs.production;
+        verifyBindings(bindings(restoredProject.env_vars), expected, "Restored project");
+        assert.deepEqual(typographyQueues(restoredProject, "production"), producers);
         await smokeProduction();
       }
       throw error;

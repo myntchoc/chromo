@@ -2,12 +2,10 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { Client } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-serverless";
-import { assetHash } from "../shared/typography";
 import { parseDatabaseEnv } from "../server/env";
-import { consumeTypography } from "./typography";
+import { consumeTypography, readTypographyCatalogVersion } from "./typography";
 
 const token = process.env.TYPOGRAPHY_WORKER_TOKEN;
-const catalogVersion = assetHash.parse(process.env.TYPOGRAPHY_WORKER_CATALOG_VERSION);
 const database = parseDatabaseEnv({
   DATABASE_URL: process.env.TYPOGRAPHY_DATABASE_URL,
   NEON_DATABASE_HOST: process.env.TYPOGRAPHY_NEON_DATABASE_HOST,
@@ -19,6 +17,7 @@ if (!token || !/^[A-Za-z0-9_-]{43,128}$/.test(token) || !database.success) {
 const digest = (value: string) => createHash("sha256").update(value).digest();
 const expectedAuthorization = digest(`Bearer ${token}`);
 const catalog = process.env.TYPOGRAPHY_WORKER_CATALOG ?? "/catalog";
+const catalogVersion = await readTypographyCatalogVersion(catalog);
 const artwork = process.env.TYPOGRAPHY_WORKER_ARTWORK ?? "/artwork";
 const connectionString = database.data.DATABASE_URL;
 let processing = false;

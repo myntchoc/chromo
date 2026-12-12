@@ -214,7 +214,7 @@ test("the final enhanced LRC word fills to its paragraph end", async ({ page }) 
   await expect(activeWord).toHaveCSS("background-image", /linear-gradient/);
 });
 
-test("timed lyrics glide upward without overshoot and settle immediately on seek", async ({ page }) => {
+test("timed lyrics glide upward across a late frame and settle immediately on seek", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/player?track=porch-light");
   const audio = page.locator("audio");
@@ -226,10 +226,17 @@ test("timed lyrics glide upward without overshoot and settle immediately on seek
   await page.getByRole("button", { name: "Play", exact: true }).click();
 
   const samples = await strip.evaluate((element) => new Promise<number[]>((resolve) => {
+    const audio = document.querySelector("audio");
     const values: number[] = [];
     const deadline = performance.now() + 6_000;
     let cueStarted: number | undefined;
+    let delayedFrame = false;
     function frame(now: number) {
+      if (!delayedFrame && audio && audio.currentTime >= 4.8 && audio.currentTime < 5) {
+        delayedFrame = true;
+        const frameMayResume = performance.now() + 260;
+        while (performance.now() < frameMayResume) { /* Keep the media clock running between renders. */ }
+      }
       if (element.querySelector(".lyric-active")?.textContent?.includes("Blue drifts")) {
         cueStarted ??= now;
         values.push(element.getBoundingClientRect().top);

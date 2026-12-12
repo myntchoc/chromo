@@ -164,6 +164,7 @@ export function parsePlaylistImportEnv(env: Env) {
   return {
     owner: owner.data,
     youtubeKey: (previewOrLocal || productionPublicYouTube) && youtube.success ? youtube.data : undefined,
+    publicYouTubeForAll: productionPublicYouTube && youtube.success,
     youtubeOAuth: youtubeOAuth?.success ? { clientId: youtubeOAuth.data.YOUTUBE_OAUTH_CLIENT_ID, secret: youtubeOAuth.data.YOUTUBE_OAUTH_CLIENT_SECRET } : undefined,
     appleToken: previewOrLocal && apple.success ? apple.data : undefined,
     allowAppleLibrary: previewOrLocal && env.ENABLE_APPLE_MUSIC_LIBRARY_IMPORT === "true",

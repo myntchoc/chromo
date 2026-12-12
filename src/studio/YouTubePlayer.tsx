@@ -414,25 +414,33 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
         setFeedback("Sign in to look up synced lyrics.");
         return;
       }
-      const response = await fetch("/api/lyrics/lookup?source=youtube", {
-        method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify(recording), credentials: "same-origin", redirect: "error", signal,
-      });
-      if (response.status === 401 || response.status === 403 || response.status === 503) {
-        setFeedback("Synced lyric lookup is unavailable for this session.");
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const response = await fetch("/api/lyrics/lookup?source=youtube", {
+          method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify(recording), credentials: "same-origin", redirect: "error", signal,
+        });
+        if (response.status === 401 || response.status === 403 || response.status === 503) {
+          setFeedback("Synced lyric lookup is unavailable for this session.");
+          return;
+        }
+        const result = lrclibLookupResponse.parse(await response.json());
+        signal.throwIfAborted();
+        if (result.kind === "rate_limited" && result.retryAfterSeconds === 1 && attempt === 0) {
+          await new Promise<void>((resume) => window.setTimeout(resume, 1000));
+          signal.throwIfAborted();
+          continue;
+        }
+        if (result.kind === "match") {
+          setLyrics(result.lyrics);
+          setFeedback("");
+        } else if (result.kind === "rate_limited") {
+          setFeedback(`LRCLIB is limiting requests. Try again in ${result.retryAfterSeconds} seconds.`);
+        } else if (result.kind === "unavailable" || result.kind === "timeout") {
+          setFeedback("LRCLIB lookup is temporarily unavailable.");
+        } else {
+          setFeedback("No lyrics were found for this recording.");
+        }
         return;
-      }
-      const result = lrclibLookupResponse.parse(await response.json());
-      signal.throwIfAborted();
-      if (result.kind === "match") {
-        setLyrics(result.lyrics);
-        setFeedback("");
-      } else if (result.kind === "rate_limited") {
-        setFeedback(`LRCLIB is limiting requests. Try again in ${result.retryAfterSeconds} seconds.`);
-      } else if (result.kind === "unavailable" || result.kind === "timeout") {
-        setFeedback("LRCLIB lookup is temporarily unavailable.");
-      } else {
-        setFeedback("No lyrics were found for this recording.");
       }
     } catch {
       if (!controller.signal.aborted) setFeedback("LRCLIB lookup is temporarily unavailable.");

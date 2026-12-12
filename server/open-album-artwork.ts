@@ -43,14 +43,15 @@ const publicRelease = archiveFiles.extend({
 });
 
 const metadataValue = z.object({ value: z.string() });
+const commonsUsageMetadata = z.object({
+  License: metadataValue, LicenseUrl: metadataValue, Restrictions: metadataValue,
+  Artist: metadataValue.optional(), Attribution: metadataValue.optional(),
+});
 const commonsMatches = z.object({
   continue: z.unknown().optional(),
   query: z.object({ allimages: z.array(z.object({
     url: z.url(), descriptionurl: z.url(), sha1, size: z.number().int().positive().max(maxOpenAlbumArtworkBytes),
-    extmetadata: z.object({
-      License: metadataValue, LicenseUrl: metadataValue, Restrictions: metadataValue,
-      ImageDescription: metadataValue.optional(), Artist: metadataValue.optional(),
-    }),
+    extmetadata: commonsUsageMetadata.extend({ ImageDescription: metadataValue.optional() }),
   })).max(4) }),
 });
 const commonsPublisherFiles = z.object({
@@ -58,10 +59,8 @@ const commonsPublisherFiles = z.object({
   query: z.object({ pages: z.array(z.object({
     imageinfo: z.array(z.object({
       url: z.url(), descriptionurl: z.url(), sha1, size: z.number().int().positive().max(maxOpenAlbumArtworkBytes),
-      extmetadata: z.object({
-        License: metadataValue, LicenseUrl: metadataValue, Restrictions: metadataValue,
-        Credit: metadataValue, Artist: metadataValue, Categories: metadataValue,
-        ObjectName: metadataValue, ImageDescription: metadataValue, Attribution: metadataValue.optional(),
+      extmetadata: commonsUsageMetadata.extend({
+        Credit: metadataValue, Categories: metadataValue, ObjectName: metadataValue, ImageDescription: metadataValue,
       }),
     })).max(1).optional(),
   })).max(5) }),
@@ -80,6 +79,21 @@ const identical = (items: string[]) => new Set(items).size === 1 ? items[0] : un
 const cc0 = /^https?:\/\/creativecommons\.org\/publicdomain\/zero\/1\.0\/?$/;
 const publicDomainMark = /^https?:\/\/creativecommons\.org\/publicdomain\/mark\/1\.0\/?$/;
 const cc0Statement = /^(released under )?cc0 1\.0 universal\.?$/i;
+
+function commonsUsage(metadata: z.infer<typeof commonsUsageMetadata>) {
+  if (metadata.Restrictions.value.trim()) return;
+  const licenseUrl = metadata.LicenseUrl.value;
+  if (metadata.License.value === "cc0" &&
+      /^https?:\/\/creativecommons\.org\/publicdomain\/zero\/1\.0(?:\/deed(?:\.[a-z-]+)?)?\/?$/.test(licenseUrl)) {
+    return { license: "CC0-1.0" } as const;
+  }
+  const attribution = (metadata.Attribution?.value || metadata.Artist?.value)?.trim();
+  if (metadata.License.value === "cc-by-4.0" &&
+      /^https?:\/\/creativecommons\.org\/licenses\/by\/4\.0(?:\/deed(?:\.[a-z-]+)?)?\/?$/.test(licenseUrl) &&
+      attribution && attribution.length <= 240 && !/[<>&\p{C}]/u.test(attribution)) {
+    return { license: "CC-BY-4.0", attribution } as const;
+  }
+}
 
 function permitsOpenUse(license?: string | null, rights?: string | null) {
   return Boolean(
@@ -158,18 +172,17 @@ export async function resolveOpenAlbumArtwork(publisherAlbumUrl: string, options
     }).toString();
     const matches = await request(target, commonsMatches);
     if (matches?.continue) return;
-    const imports = matches?.query.allimages.filter(({ sha1, extmetadata }) =>
-      sha1 === hash && extmetadata.License.value === "cc0" && !extmetadata.Restrictions.value.trim() &&
-      /^https?:\/\/creativecommons\.org\/publicdomain\/zero\/1\.0(?:\/deed(?:\.[a-z-]+)?)?\/?$/.test(extmetadata.LicenseUrl.value));
-    const image = imports?.length === 1 ? imports[0] : undefined;
-    if (!image) return;
-    const url = new URL(image.url);
-    url.search = "";
-    return commonsArtworkUrl.safeParse(url.href).success
-      ? {
-        url: url.href, source: image.descriptionurl, sha1: hash,
+    const imports = matches?.query.allimages.flatMap((image) => {
+      const usage = image.sha1 === hash ? commonsUsage(image.extmetadata) : undefined;
+      const url = new URL(image.url);
+      url.search = "";
+      if (!usage || !commonsArtworkUrl.safeParse(url.href).success) return [];
+      return [{
+        url: url.href, source: image.descriptionurl, sha1: hash, usage,
         imageTitle: image.extmetadata.ImageDescription?.value, imageArtist: image.extmetadata.Artist?.value,
-      } : undefined;
+      }];
+    });
+    return imports?.length === 1 ? imports[0] : undefined;
   };
 
   let reviewedCover: Promise<z.infer<typeof openAlbumArtwork> | undefined> | undefined;
@@ -219,15 +232,12 @@ export async function resolveOpenAlbumArtwork(publisherAlbumUrl: string, options
       });
       const front = fronts.length === 1 ? fronts[0] : undefined;
       if (front) {
-        const { extmetadata } = front;
-        const attribution = (extmetadata.Attribution?.value || extmetadata.Artist.value).trim();
-        if (extmetadata.License.value === "cc-by-4.0" &&
-            /^https?:\/\/creativecommons\.org\/licenses\/by\/4\.0\/?$/.test(extmetadata.LicenseUrl.value) &&
-            !extmetadata.Restrictions.value.trim() && attribution && !/[<>&\p{C}]/u.test(attribution)) {
+        const usage = commonsUsage(front.extmetadata);
+        if (usage) {
           const url = new URL(front.url);
           url.search = "";
           const reviewed = commonsArtworkUrl.safeParse(url.href).success && openAlbumArtwork.safeParse({
-            reference, title: release.title, artist, license: "CC-BY-4.0", attribution,
+            reference, title: release.title, artist, ...usage,
             url: url.href, source: front.descriptionurl, sha1: front.sha1,
           }).data;
           if (reviewed) return reviewed;
@@ -287,7 +297,7 @@ export async function resolveOpenAlbumArtwork(publisherAlbumUrl: string, options
     const letteringTitle = observedLabel(licensed.imageTitle, release.title);
     const letteringArtist = observedLabel(licensed.imageArtist, artist);
     return openAlbumArtwork.safeParse({
-      reference, title: release.title, artist, license: "CC0-1.0",
+      reference, title: release.title, artist, ...licensed.usage,
       url: licensed.url, source: licensed.source, sha1: licensed.sha1,
       ...((letteringTitle || letteringArtist) && { lettering: { title: letteringTitle, artist: letteringArtist } }),
     }).data ?? reviewedCover;

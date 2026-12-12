@@ -340,7 +340,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
         setPlaybackSnapshot(selected);
         if (playbackSnapshot && playbackSnapshot !== selected) setShuffled(undefined);
       }
-      if (!listening && path === playbackRoute) setPlaybackRevision((previous) => previous + 1);
+      if (!listening) setPlaybackRevision((previous) => previous + 1);
     }
     commitRoute(path, replace, "page", fromLyrics);
   }

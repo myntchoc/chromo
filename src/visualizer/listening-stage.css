@@ -175,8 +175,16 @@
   background: var(--studio);
   border-top: 1px solid var(--studio-border);
 }
-#studio-content:has(.studio-playback[data-mini]:not([hidden])) { display: flex; flex-direction: column; min-block-size: calc(100svh - 5rem); }
-#studio-content > :not(.studio-playback) { flex: 1; }
+#studio-content:has(.studio-playback[data-mini]:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  block-size: calc(100dvh - 5rem);
+}
+#studio-content:has(.studio-playback[data-mini]:not([hidden])) > :not(.studio-playback) {
+  flex: 1 1 0;
+  min-block-size: 0;
+  overflow-y: auto;
+}
 .studio-playback[data-mini] .demo-main:not(.demo-main-inspector) { width: 100%; padding: 0; margin: 0; }
 .studio-playback[data-mini] .chromo-stage > :not(.demo-controls, .demo-sleeve),
 .studio-playback[data-mini] .demo-sleeve > :not(.studio-youtube-video),
@@ -184,12 +192,12 @@
 .studio-playback[data-mini] .chromo-stage:not([data-fullscreen]) .demo-sleeve { display: none; }
 .studio-playback[data-mini] .studio-youtube-layout:not([data-fullscreen]) .demo-sleeve { display: contents; }
 .studio-playback[data-mini] .chromo-stage:not([data-fullscreen]) .studio-youtube-video {
-  position: absolute;
-  bottom: calc(100% + .5rem);
-  inset-inline-end: .65rem;
-  width: min(23rem, calc(100vw - 1.3rem));
-  box-shadow: 0 .2rem 1.6rem #0005;
+  grid-area: auto;
+  justify-self: end;
+  width: min(23rem, calc(100% - 1.3rem));
+  margin-inline: .65rem;
 }
+.studio-playback[data-mini] .studio-youtube-video iframe { max-height: 200px; }
 .studio-return-to-stage {
   display: inline-flex;
   padding: .35rem var(--stage-gutter);
@@ -398,4 +406,17 @@
 .chromo-stage:not([data-fullscreen]) .demo-stage-heading .album-typography-title img {
   inline-size: 100%;
   block-size: auto;
+}
+
+.chromo-stage:not([data-fullscreen], [data-stage-view="cover"]) .demo-sleeve[data-local-album] {
+  grid-template-columns: minmax(0, .89fr) minmax(0, 1.11fr);
+}
+.chromo-stage:not([data-fullscreen])[data-stage-view="cover"] .demo-sleeve[data-local-album] {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 52rem) {
+  .chromo-stage:not([data-fullscreen]) .demo-sleeve[data-local-album] { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 74rem) {
+  #studio-content:has(.studio-playback[data-mini]:not([hidden])) { block-size: 100dvh; }
 }

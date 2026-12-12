@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   type AlbumTypographyProfile, type ReleaseReference, type RenderingFont,
   type TypographyDirection, type TypographyOverride, type TypographyRole,
-  fontCovers, neutralDirection, preferredFontHash, profileResponse, renderingFont, typographyOverride,
+  fontCovers, neutralDirection, preferredFontHash, profileResponse, renderingFont, typographyOverride, typographyRoles,
 } from "../../shared/typography";
 import { lineText, type Lyrics } from "../../shared/lyric-timeline";
 import { readSessionToken } from "../session-token";
@@ -61,8 +61,9 @@ export function useTypographyProfile(reference: ReleaseReference | undefined) {
     let attempts = 0;
 
     function scheduleRefresh(lookupKey: string) {
-      if (latest && shouldRefreshProfile(latest) && attempts < maxProfileAttempts) {
-        timer = setTimeout(() => { void update(lookupKey); }, 12_000);
+      if (attempts >= maxProfileAttempts || latest === null) return;
+      if (latest === undefined || shouldRefreshProfile(latest)) {
+        timer = setTimeout(() => { void update(lookupKey); }, latest === undefined ? 1_000 : 12_000);
       }
     }
 
@@ -223,6 +224,26 @@ export function useTypographyPreference(release: string | undefined, role: Typog
   return { value: key && saved?.key === key && saved.account === getToken ? saved.value : null, save, release };
 }
 
+export function withReviewedTypography(reviewed: AlbumTypographyProfile, inferred: AlbumTypographyProfile | null | undefined) {
+  if (!inferred) return reviewed;
+  const roles = { ...inferred.roles };
+  for (const role of typographyRoles) {
+    const published = reviewed.roles[role];
+    if (!published) continue;
+    const runtime = roles[role];
+    const identification = published.identification;
+    if (!runtime || runtime.method === "neutral-fallback" || identification?.status === "verified" ||
+        identification?.status === "custom" || published.method === "verified-original" ||
+        published.method === "licensed-base-face" || published.method === "same-family-variant" ||
+        published.method === "knowledge-based-substitute" || published.method === "authorized-lettering") {
+      roles[role] = published;
+    } else if (identification) {
+      roles[role] = { ...runtime, identification };
+    }
+  }
+  return { ...reviewed, roles };
+}
+
 export function artworkDirection(composition: CoverComposition): TypographyDirection {
   const { contrast, density, focusX, focusY, accentLight } = composition;
   const centered = Math.abs(focusX - .5) + Math.abs(focusY - .5) < .16;
@@ -249,13 +270,18 @@ export function typographyPresentation(
     roleProfile?.method ?? (provisional ? "procedural" : "neutral-fallback");
   const personal = preference && (!preference.fontId || preference.fontId === font?.id) ? preference : undefined;
   const base = roleProfile?.direction ?? profile?.edition.direction ?? provisional ?? neutralDirection;
-  const displayFont = personal && font ? font : roleProfile?.font;
+  const albumTitle = role === "track-title" && !preference && !roleProfile?.font && !roleProfile?.lettering &&
+      (!roleProfile || roleProfile.method === "neutral-fallback") ? profile?.roles["album-title"] : undefined;
+  // Apply the album's visual approximation as display styling without transferring its attribution or lettering.
+  const coverStyle = albumTitle?.font && (albumTitle.method === "visual-match" || albumTitle.method === "visual-substitute")
+    ? albumTitle : undefined;
+  const displayFont = personal && font ? font : roleProfile?.font ?? coverStyle?.font;
   const observedCase = roleProfile?.observedLetterCase;
   const sample = role === "album-title" ? profile?.edition.title : role === "artist-name" ? profile?.edition.artist : undefined;
   const transformed = observedCase === "uppercase" ? sample?.toUpperCase() : sample?.toLowerCase();
   const letterCase = observedCase && (!displayFont || (transformed && fontCovers(displayFont, transformed))) ? observedCase : base.letterCase;
   return {
-    label: typographyLabels[personal ? "manual" : automatic],
+    label: typographyLabels[personal ? "manual" : coverStyle ? "visual-substitute" : automatic],
     direction: {
       ...base, material: personal?.material ?? base.material,
       texture: personal?.texture ?? base.texture,
@@ -266,7 +292,7 @@ export function typographyPresentation(
     substitute: personal ? undefined : roleProfile?.substitute,
     sameFamilyOriginal: personal ? undefined : roleProfile?.sameFamilyOriginal,
     font: displayFont,
-    axes: personal ? undefined : roleProfile?.axes,
+    axes: personal ? undefined : coverStyle ? coverStyle.axes : roleProfile?.axes,
   };
 }
 

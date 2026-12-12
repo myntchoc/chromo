@@ -20,6 +20,9 @@ export interface Env {
   RESEND_API_KEY?: string;
   RESEND_FROM_EMAIL?: string;
   PLAYLIST_IMPORT_USER_ID?: string;
+  TYPOGRAPHY_MUSICBRAINZ_ACCESS?: string;
+  TYPOGRAPHY_MUSICBRAINZ_CONTACT?: string;
+  TYPOGRAPHY_RECOGNITION_QUEUE?: Queue<string>;
   YOUTUBE_DATA_API_KEY?: string;
   ENABLE_PUBLIC_YOUTUBE_IMPORT?: string;
   ENABLE_PRIVATE_YOUTUBE_IMPORT?: string;
@@ -29,6 +32,7 @@ export interface Env {
   APPLE_MUSIC_WEB_DEVELOPER_TOKEN?: string;
   ENABLE_APPLE_MUSIC_LIBRARY_IMPORT?: string;
   SPOTIFY_CLIENT_ID?: string;
+  ENABLE_SPOTIFY_PLAYLIST_IMPORT?: string;
   LYRIC_LOOKUP_USER_ID?: string;
   ENABLE_LRCLIB_LOOKUP?: string;
   ENABLE_PUBLIC_YOUTUBE_LYRIC_SYNC?: string;
@@ -144,7 +148,8 @@ export function appleMusicWebToken(env: Env, origin: string) {
 export function parsePlaylistImportEnv(env: Env) {
   const previewOrLocal = env.APP_ENV === "local" || env.APP_ENV === "preview";
   const productionPublicYouTube = env.APP_ENV === "production" && env.ENABLE_PUBLIC_YOUTUBE_IMPORT === "true";
-  if (!previewOrLocal && !productionPublicYouTube) return null;
+  const productionSpotify = env.APP_ENV === "production" && env.ENABLE_SPOTIFY_PLAYLIST_IMPORT === "true";
+  if (!previewOrLocal && !productionPublicYouTube && !productionSpotify) return null;
   const owner = userId.safeParse(env.PLAYLIST_IMPORT_USER_ID);
   if (!owner.success) return null;
   const youtube = youtubeDataKey.safeParse(env.YOUTUBE_DATA_API_KEY);
@@ -157,11 +162,11 @@ export function parsePlaylistImportEnv(env: Env) {
   const spotify = z.string().regex(/^[a-f0-9]{32}$/i).safeParse(env.SPOTIFY_CLIENT_ID);
   return {
     owner: owner.data,
-    youtubeKey: youtube.success ? youtube.data : undefined,
+    youtubeKey: (previewOrLocal || productionPublicYouTube) && youtube.success ? youtube.data : undefined,
     youtubeOAuth: youtubeOAuth?.success ? { clientId: youtubeOAuth.data.YOUTUBE_OAUTH_CLIENT_ID, secret: youtubeOAuth.data.YOUTUBE_OAUTH_CLIENT_SECRET } : undefined,
     appleToken: previewOrLocal && apple.success ? apple.data : undefined,
     allowAppleLibrary: previewOrLocal && env.ENABLE_APPLE_MUSIC_LIBRARY_IMPORT === "true",
-    spotifyClientId: previewOrLocal && spotify.success ? spotify.data : undefined,
+    spotifyClientId: (previewOrLocal || productionSpotify) && spotify.success ? spotify.data : undefined,
   };
 }
 

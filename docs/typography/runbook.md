@@ -196,7 +196,12 @@ by different covers. The profile shows the documented Arial family and
 rasterized treatment under Typeface evidence. This example is documentary only.
 
 Each worker run also enqueues currently reviewed editions and handles a
-bounded number of jobs. No user request enqueues an external URL or paid work.
+bounded number of jobs. The playlist resolver can enqueue work through the
+same profile lookup after it independently verifies a CC0 front cover.
+The worker accepts only the resolver’s validated Internet Archive or
+Wikimedia original, checks its byte hash, and removes the temporary
+classifier input after the run. The published profile records visual
+inference. The curated attribution path stays separate.
 For a hosted deployment, run the worker periodically with a read-only artwork
 mount, a writable directory for the catalog descriptors, an isolated restricted
 network policy, and the chosen Neon credentials. The included Dockerfile is
@@ -214,7 +219,13 @@ networking disabled. See the [model license and
 attribution notice](https://github.com/RapidAI/RapidOCR/blob/v3.10.1/python/MODEL_LICENSES.md).
 Run
 `process` with the same arguments as the CLI, a read-only artwork volume,
-resource limits and an isolated development database first. The image build
+resource limits and an isolated development database first. For open
+artwork, permit read-only egress to the validated artwork hosts and
+their allowed archive storage redirects. Publish the same approved
+catalog version the worker runs. In preview, start playback from a
+publisher-linked edition and verify that the artwork and theme appear
+while the profile advances from pending to a completed model result.
+Check abstention, external failures, and track changes before release. The image build
 also runs the CLI as the container user against a temporary PGlite database
 with networking disabled, so missing worker dependencies fail the build.
 

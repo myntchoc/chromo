@@ -23,6 +23,7 @@ export const releaseReference = z.discriminatedUnion("provider", [
   z.object({ provider: z.literal("apple"), id: providerReference }),
   z.object({ provider: z.literal("youtube"), id: providerReference }),
   z.object({ provider: z.literal("artwork"), id: assetHash }),
+  z.object({ provider: z.literal("open-album-artwork"), id: assetHash }),
   z.object({ provider: z.literal("musicbrainz-release"), id: musicBrainzId }),
   z.object({ provider: z.literal("discogs-release"), id: z.string().regex(/^[1-9][0-9]{0,11}$/) }),
   z.object({ provider: z.literal("barcode"), id: releaseBarcode }),

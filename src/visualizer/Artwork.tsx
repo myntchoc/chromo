@@ -22,11 +22,13 @@ export function preloadDemoCover(theme: ThemeRecipe) {
   return image.decode().catch(() => {});
 }
 
-export function Cover({ theme, preview, aspectRatio }: { theme: string; preview?: string; aspectRatio?: number }) {
+export function Cover({ theme, preview, aspectRatio, onError }: {
+  theme: string; preview?: string; aspectRatio?: number; onError?: () => void;
+}) {
   const src = preview ?? localAsset(`cover-${theme}.png`);
   return <span className="demo-cover" data-cover={theme} data-local-cover={Boolean(preview) || undefined}
     aria-hidden="true" style={aspectRatio ? { aspectRatio } : undefined}>
-    {src && <img src={src} alt="" width="228" height="228" />}
+    {src && <img key={src} src={src} alt="" width="228" height="228" onError={onError} />}
   </span>;
 }
 

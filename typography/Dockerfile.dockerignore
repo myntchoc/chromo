@@ -12,10 +12,13 @@ typography/**
 !scripts
 scripts/**
 !scripts/typography.ts
+!scripts/typography-worker-http.ts
 !server
 server/**
 !server/env.ts
 !server/read-json.ts
+!server/open-album-image.ts
+!server/retry-after.ts
 !server/typography-musicbrainz.ts
 !server/typography-knowledge-providers.ts
 !server/db

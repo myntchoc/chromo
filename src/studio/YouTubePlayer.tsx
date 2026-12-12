@@ -9,9 +9,10 @@ import type { ImportedLibrary } from "./StudioViews";
 import { ListeningPage, NowPlayingHeader, PlaybackTimeline, useListeningTheme } from "../visualizer/Player";
 import type { AlbumTypographyProfile, ReleaseReference } from "../../shared/typography";
 import { readSessionToken } from "../session-token";
-import { Cover } from "../visualizer/Artwork";
+import { Cover, PlaybackMascot } from "../visualizer/Artwork";
 import { albumFonts } from "../visualizer/album-fonts";
-import type { usePublishedArtwork } from "../visualizer/local-artwork";
+import type { useOpenAlbumArtwork, usePublishedArtwork } from "../visualizer/local-artwork";
+import { restingBands } from "../visualizer/audio-bands";
 import { listeningColors, sleeveColors } from "../visualizer/palette";
 import { LyricStage } from "../visualizer/LyricStage";
 import { LyricTranscript } from "../visualizer/LyricTranscript";
@@ -78,6 +79,8 @@ export type YouTubePlayback = {
   title: string;
   artist?: string;
   sourceUrl: string;
+  publisherAlbumUrl?: string;
+  durationMs?: number;
   typographyReference: ReleaseReference | undefined;
   albumReference?: ReleaseReference;
   album?: string;
@@ -99,10 +102,9 @@ export function youtubePlaybackFor(imported: ImportedLibrary | null, index: numb
     ? lyricLookupRequest.safeParse({ title: item.title, artist, album, durationMs: item.durationMs }).data
     : undefined;
   return { id: item.id, title: item.title, artist, album, albumReference, sourceUrl, live: item.youtubeVideo.broadcast === "live",
-    typographyReference: playlistTypographyReference(item), recording };
+    publisherAlbumUrl: item.youtubeVideo.publisherAlbumUrl, durationMs: item.durationMs, typographyReference: playlistTypographyReference(item), recording };
 }
 
-type TimedLyrics = Extract<Lyrics, { kind: "timed" }>;
 const noLyrics: Lyrics = { kind: "none" };
 
 function createFrame(src: string, title: string) {
@@ -122,15 +124,22 @@ function systemAccessibility() {
   };
 }
 
-export function YouTubePlayer({ playback, profile, artwork, getToken, preferences, sourceSettingsReady, previous, next, onEnded, lyricsEnabled, enableQueueLyrics, positionKey, positions }: {
+export function YouTubePlayer({ playback, profile: publishedProfile, artwork, openArt, recognitionStatus, onOpenCoverError, getToken, preferences, sourceSettingsReady, previous, next, onEnded, shuffle, lyricsEnabled, enableQueueLyrics, positionKey, positions }: {
   playback: YouTubePlayback; profile?: AlbumTypographyProfile | null;
-  artwork?: ReturnType<typeof usePublishedArtwork>; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
+  artwork?: ReturnType<typeof usePublishedArtwork>; openArt?: ReturnType<typeof useOpenAlbumArtwork>; recognitionStatus?: "pending" | "processed"; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
   previous?: () => void; next?: () => void; onEnded?: () => void;
+  shuffle?: { enabled: boolean; toggle: () => void };
   lyricsEnabled: boolean; enableQueueLyrics: () => void;
+  onOpenCoverError?: () => void;
   positionKey: string; positions: Map<string, number>;
 }) {
   const { id, title, recording, sourceUrl, live } = playback;
-  const appearance = artwork?.profile;
+  const openCover = artwork ? undefined : openArt;
+  const reference = openCover?.album.reference;
+  const profile = !reference || publishedProfile?.edition.references.some((candidate) =>
+    candidate.provider === reference.provider && candidate.id === reference.id) ? publishedProfile : null;
+  const appearance = artwork?.profile ?? openCover?.palette;
+  const cover = artwork?.preview ?? openCover?.album.url;
   const recipe = appearance?.recipe ?? "blue-hour";
   const lighting = appearance?.accentLight ?? appearance?.dominant ?? "#455474";
   const colors = useMemo(() => listeningColors(recipe, appearance?.palette, lighting, appearance?.dominant),
@@ -138,24 +147,28 @@ export function YouTubePlayer({ playback, profile, artwork, getToken, preference
   const player = useRef<HTMLElement>(null);
   const preference = useTypographyPreference(profile?.edition.key, "album-title", getToken);
   const font = useSelectedFont(preference.value?.fontId);
-  const album = profile?.edition.title ?? playback.album ?? "";
+  const album = openCover?.album.title ?? profile?.edition.title ?? playback.album ?? "";
   const selected = useMemo(() => typographyPresentation(profile, "album-title", undefined, preference.value, font),
     [font, preference.value, profile]);
   const { family } = useTypographyFont(selected.font, album);
   const [showTypography, setShowTypography] = useState(false);
-  const track = useMemo(() => typographyPresentation(profile, "track-title", undefined, null, undefined), [profile]);
+  const track = useMemo(() => typographyPresentation(profile, "track-title", openCover?.direction, null, undefined),
+    [profile, openCover?.direction]);
+  const artist = playback.artist ?? openCover?.album.artist ?? profile?.edition.artist ?? "YouTube Music";
+  const artistStyle = useMemo(() => typographyPresentation(profile, "artist-name", undefined, null, undefined), [profile]);
+  const artistFamily = useTypographyFont(artistStyle.font, artist).family;
   const trackFamily = useTypographyFont(track.font, title).family;
   const [offsetOverride, setOffsetOverride] = useState<number>();
   const offsetMs = offsetOverride ?? preferences.manualLyricOffsetMs;
   const [system, setSystem] = useState(systemAccessibility);
   const contrast = preferences.highContrast || system.highContrast;
   const reducedMotion = preferences.reducedMotion || system.reducedMotion;
-  const titleFont = artwork ? albumFonts.sans : albumFonts["serif-italic"];
+  const titleFont = appearance ? albumFonts.sans : albumFonts["serif-italic"];
   useListeningTheme(player, { colors, lighting, contrast, reducedMotion, angular: recipe === "afterimage",
     accent: Boolean(appearance?.accentLight), family: titleFont.family, style: titleFont.style });
   const host = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const [lyrics, setLyrics] = useState<TimedLyrics>();
+  const [lyrics, setLyrics] = useState<Exclude<Lyrics, { kind: "none" }>>();
   const [position, setPosition] = useState<number>();
   const [duration, setDuration] = useState(0);
   const [state, setState] = useState(-1);
@@ -175,8 +188,10 @@ export function YouTubePlayer({ playback, profile, artwork, getToken, preference
   const canLookUp = sourceSettingsReady && !preferences.disabledLyricProviders.includes("lrclib") &&
     typeof access === "object" && access.lrclib;
   const durationMs = recording?.durationMs;
-  const timedStage = useMemo(() => lyrics && durationMs !== undefined ? lyricsWithDisplayEnds(lyrics, durationMs) : lyrics,
-    [lyrics, durationMs]);
+  const timedStage = useMemo(() => {
+    if (lyrics?.kind !== "timed") return undefined;
+    return durationMs === undefined ? lyrics : lyricsWithDisplayEnds(lyrics, durationMs);
+  }, [lyrics, durationMs]);
   const readingStyle = useReadingFonts(lyrics ?? noLyrics, title);
   const roleFonts = useLyricRoleFonts(lyrics ?? noLyrics, profile, preferences.preferReadingFont);
   const visual = useMemo(() => ({ selected, family, track, trackFamily, roleFonts }), [selected, family, track, trackFamily, roleFonts]);
@@ -185,9 +200,9 @@ export function YouTubePlayer({ playback, profile, artwork, getToken, preference
   useLayoutEffect(() => {
     const previous = previousClock.current;
     previousClock.current = position;
-    if (!timedStage || previous === undefined || position === undefined ||
+    if (!playing || !timedStage || previous === undefined || position === undefined ||
         atLyricBoundary(timedStage, previous + offsetMs, position + offsetMs)) setShown(visual);
-  }, [offsetMs, position, timedStage, visual]);
+  }, [offsetMs, playing, position, timedStage, visual]);
   const readingFont = useMemo(() => preferences.preferReadingFont || needsReadingFont(lyrics ?? noLyrics, title),
     [lyrics, preferences.preferReadingFont, title]);
 
@@ -401,25 +416,33 @@ export function YouTubePlayer({ playback, profile, artwork, getToken, preference
         setFeedback("Sign in to look up synced lyrics.");
         return;
       }
-      const response = await fetch("/api/lyrics/lookup?source=youtube", {
-        method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify(recording), credentials: "same-origin", redirect: "error", signal,
-      });
-      if (response.status === 401 || response.status === 403 || response.status === 503) {
-        setFeedback("Synced lyric lookup is unavailable for this session.");
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const response = await fetch("/api/lyrics/lookup?source=youtube", {
+          method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify(recording), credentials: "same-origin", redirect: "error", signal,
+        });
+        if (response.status === 401 || response.status === 403 || response.status === 503) {
+          setFeedback("Synced lyric lookup is unavailable for this session.");
+          return;
+        }
+        const result = lrclibLookupResponse.parse(await response.json());
+        signal.throwIfAborted();
+        if (result.kind === "rate_limited" && result.retryAfterSeconds === 1 && attempt === 0) {
+          await new Promise<void>((resume) => window.setTimeout(resume, 1000));
+          signal.throwIfAborted();
+          continue;
+        }
+        if (result.kind === "match") {
+          setLyrics(result.lyrics);
+          setFeedback("");
+        } else if (result.kind === "rate_limited") {
+          setFeedback(`LRCLIB is limiting requests. Try again in ${result.retryAfterSeconds} seconds.`);
+        } else if (result.kind === "unavailable" || result.kind === "timeout") {
+          setFeedback("LRCLIB lookup is temporarily unavailable.");
+        } else {
+          setFeedback("No lyrics were found for this recording.");
+        }
         return;
-      }
-      const result = lrclibLookupResponse.parse(await response.json());
-      signal.throwIfAborted();
-      if (result.kind === "match" && result.lyrics.kind === "timed") {
-        setLyrics(result.lyrics);
-        setFeedback("");
-      } else if (result.kind === "rate_limited") {
-        setFeedback(`LRCLIB is limiting requests. Try again in ${result.retryAfterSeconds} seconds.`);
-      } else if (result.kind === "unavailable" || result.kind === "timeout") {
-        setFeedback("LRCLIB lookup is temporarily unavailable.");
-      } else {
-        setFeedback("No timed lyrics were found for this recording.");
       }
     } catch {
       if (!controller.signal.aborted) setFeedback("LRCLIB lookup is temporarily unavailable.");
@@ -433,16 +456,30 @@ export function YouTubePlayer({ playback, profile, artwork, getToken, preference
   }, [lyricsEnabled, findLyrics]);
 
   const synced = timedStage && position !== undefined;
-  const heading = profile ? <TypographyTitle text={title} direction={shown.track.direction}
-    face={shown.track.font} family={shown.trackFamily} axes={shown.track.axes} /> : title;
+  const stageLyrics = synced ? timedStage : lyrics?.kind === "plain" ? lyrics : noLyrics;
+  const heading = profile || openCover?.direction ? <TypographyTitle text={title} direction={shown.track.direction}
+    face={shown.track.font} family={shown.trackFamily} axes={shown.track.axes} accessible={contrast} /> : title;
+  const artistHeading = artistStyle.font && artistFamily ? <TypographyTitle text={artist} direction={artistStyle.direction}
+    face={artistStyle.font} family={artistFamily} axes={artistStyle.axes} accessible={contrast} /> : artist;
   return <ListeningPage>
     <section ref={player} className="demo-player studio-youtube-layout" aria-labelledby="track-title"
-      data-high-contrast={contrast || undefined}
+      data-high-contrast={contrast || undefined} data-album-theme={appearance ? "artwork" : "default"}
+      data-album-recognition={recognitionStatus}
       style={{ ...readingStyle, ...shown.roleFonts }}>
-      <div className="demo-sleeve" data-theme={recipe} data-artwork-palette={Boolean(artwork) || undefined}
+      <div className="demo-sleeve" data-theme={recipe} data-artwork-palette={Boolean(appearance) || undefined}
         style={{ ...sleeveColors(appearance?.palette), "--display": titleFont.family, "--display-style": titleFont.style } as CSSProperties}>
-        <NowPlayingHeader title={heading} artist={playback.artist ?? profile?.edition.artist ?? "YouTube Music"}
-          cover={artwork && <Cover theme={recipe} preview={artwork.preview} aspectRatio={artwork.aspectRatio} />} />
+        <NowPlayingHeader title={heading} artist={artistHeading}
+          detail={openCover ? <small className="studio-artwork-credit">
+            {openCover.album.license === "CC-BY-4.0" ? <>
+              <a href={openCover.album.source}>Cover by {openCover.album.attribution}</a> ·{" "}
+              <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
+            </> : <a href={openCover.album.source}>Cover from {
+              openCover.album.source.startsWith("https://commons.wikimedia.org/") ? "Wikimedia Commons" : "Internet Archive"
+            } (CC0)</a>}. {appearance ? "Theme by Chromo." : "Default theme."}
+          </small> : !appearance && album ? <small className="studio-artwork-credit">Default theme</small> : undefined}
+          cover={cover && <Cover theme={recipe} preview={cover} aspectRatio={artwork?.aspectRatio ?? openCover?.aspectRatio}
+            onError={openCover ? onOpenCoverError : undefined} />}
+          mascot={appearance && <PlaybackMascot theme={recipe} palette={appearance?.palette.mascot} bands={restingBands} />} />
         <div className="studio-youtube-video" ref={host} />
         <section className="demo-lyric-column" aria-label={synced ? "Synced lyrics" : "Lyrics"}>
           <header className="demo-stage-heading">
@@ -450,11 +487,11 @@ export function YouTubePlayer({ playback, profile, artwork, getToken, preference
               <TypographyTitle text={album} direction={shown.selected.direction} face={shown.selected.font} family={shown.family}
                 accessible={contrast}
                 axes={shown.selected.axes} lettering={shown.selected.lettering} /> : album}</span>
-            <span className="demo-badge">{synced ? tierLabels[lyricsTier(timedStage)] : "Lyrics"}</span>
+            <span className="demo-badge">{stageLyrics.kind === "none" ? "Lyrics" : tierLabels[lyricsTier(stageLyrics)]}</span>
           </header>
-          <LyricStage lyrics={synced ? timedStage : noLyrics} positionMs={(position ?? 0) + offsetMs}
+          <LyricStage lyrics={stageLyrics} positionMs={(position ?? 0) + offsetMs}
             title={title} recordingId={id} fullscreen={false} playing={playing} seekCount={seekCount}
-            titlePresentation={profile ? heading : undefined} typographyMotion={profile ? shown.track.direction.motion : undefined}
+            titlePresentation={profile || openCover?.direction ? heading : undefined} typographyMotion={shown.track.direction.motion}
             reducedMotion={reducedMotion} readingFont={readingFont}
             empty={{ artist: recording?.artist }} />
           <footer>
@@ -468,7 +505,7 @@ export function YouTubePlayer({ playback, profile, artwork, getToken, preference
         </section>
       </div>
       <div className="demo-controls">
-        <div className="demo-transport-track"><div><strong>{title}</strong><small>YouTube Music</small></div></div>
+        <div className="demo-transport-track"><div><strong>{heading}</strong><small>YouTube Music</small></div></div>
         <div className="demo-transport-buttons">
           {previous && <button type="button" aria-label="Previous playlist track" onClick={previous}>‹</button>}
           <button type="button" className="demo-primary" data-playing={playing || undefined}
@@ -478,6 +515,7 @@ export function YouTubePlayer({ playback, profile, artwork, getToken, preference
               else transport.current?.playVideo();
             }}>{playing || buffering ? "Ⅱ" : "▶"}</button>
           {next && <button type="button" aria-label="Next playlist track" onClick={next}>›</button>}
+          {shuffle && <button type="button" aria-pressed={shuffle.enabled} onClick={shuffle.toggle}>Shuffle</button>}
         </div>
         {live ? <p role="status">{playbackFeedback || "Live on YouTube"}</p> : <PlaybackTimeline
           position={(position ?? 0) / 1000} duration={duration}
@@ -488,7 +526,7 @@ export function YouTubePlayer({ playback, profile, artwork, getToken, preference
           } : undefined} />}
         {canRetryTiming && <button type="button" onClick={() => retryTiming.current?.()}>Retry player connection</button>}
       </div>
-      {lyrics && <>
+      {lyrics?.kind === "timed" && <>
         <div className="studio-youtube-offset">
           <label htmlFor="youtube-lyric-offset">Track timing offset</label>
           <output htmlFor="youtube-lyric-offset">{offsetMs > 0 ? "+" : ""}{offsetMs} ms</output>
@@ -500,9 +538,13 @@ export function YouTubePlayer({ playback, profile, artwork, getToken, preference
         </div>
         <LyricTranscript lyrics={lyrics} readingFont={preferences.preferReadingFont} />
       </>}
-      {profile && album && <section aria-label="Album typography">
+      {((profile && album) || recognitionStatus) && <section aria-label="Album typography">
         <button type="button" aria-expanded={showTypography} onClick={() => setShowTypography((visible) => !visible)}>Album typography</button>
-        {showTypography && <TypographyInspector text={album} profile={profile} preference={preference} getToken={getToken} />}
+        {showTypography && <>
+          {recognitionStatus && <p role="status">{recognitionStatus === "pending"
+            ? "Cover lettering analysis in progress" : "Cover lettering analyzed"}</p>}
+          {profile && album && <TypographyInspector text={album} profile={profile} preference={preference} getToken={getToken} />}
+        </>}
       </section>}
       <div className="studio-actions">
         {artwork && profile?.cover && <a href={profile.cover.source}>Cover art by {profile.cover.rightsHolder}</a>}

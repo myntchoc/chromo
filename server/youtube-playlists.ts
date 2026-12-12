@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { publisherAlbumUrl } from "../shared/open-album-artwork";
 import type { ExportedPlaylist, PlaylistEntry } from "../shared/playlists";
 import { maxPlaylistPagesPerRequest, playlistBatchBudgetMs, type PlaylistImport, type PlaylistImportError } from "./playlist-import";
 
@@ -25,7 +26,7 @@ const videoDetails = z.object({
   id: videoId,
   contentDetails: z.object({ duration: z.string().max(64).optional() }).optional(),
   status: z.object({ embeddable: z.boolean().optional(), privacyStatus: z.string().optional() }).optional(),
-  snippet: z.object({ liveBroadcastContent: z.string().optional() }).optional(),
+  snippet: z.object({ liveBroadcastContent: z.string().optional(), description: z.string().optional() }).optional(),
 });
 const videosPage = z.object({ items: z.array(videoDetails).max(50) });
 const youtubeError = z.object({ error: z.object({ errors: z.array(z.object({ reason: z.string() })) }) });
@@ -78,14 +79,38 @@ function durationMs(value: string | undefined) {
   return ms > 0 && Number.isSafeInteger(ms) ? ms : undefined;
 }
 
+function albumLinkWords(text: string) {
+  return text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+function recordingEdition(description: string | undefined, title: string) {
+  if (!description) return;
+  const links = new Set<string>();
+  for (const [, album, link] of description.matchAll(/^\s*(?:download|buy|stream|listen to) (?:(?:this|the) (?:recording|album|audio files)(?: +\([^()\r\n]{1,60}\))?\s*:?|the entire [^:\r\n]{1,150}:|the ([^():<>\r\n]{2,120}?)(?: +\([^()\r\n]{1,60}\))? *:)\s*(https?:\/\/[^\s<>]+)/gim)) {
+    const url = publisherAlbumUrl.safeParse(link?.replace(/^http:/i, "https:")).data;
+    if (!url) continue;
+    if (album) {
+      // Descriptions may also promote other releases. Corroborate a named link before keeping it.
+      const label = albumLinkWords(album);
+      const slug = albumLinkWords(url.slice(url.lastIndexOf("/") + 1));
+      if (!label || !` ${albumLinkWords(title)} `.includes(` ${label} `)
+        || !` ${slug} `.includes(` ${label} `)) continue;
+    }
+    links.add(url);
+  }
+  if (links.size === 1) return [...links][0];
+}
+
 function withVideoDetails(entry: PlaylistEntry, video: VideoDetails | null | undefined): PlaylistEntry {
   if (entry.availability !== "listed") return entry;
   if (video === null || video?.status?.privacyStatus === "private") return { ...entry, availability: "unavailable" };
   const live = video?.snippet?.liveBroadcastContent;
   const broadcast = live === "live" || live === "upcoming" ? live : undefined;
+  const edition = video?.status?.privacyStatus === "public" && !broadcast
+    ? recordingEdition(video.snippet?.description, entry.title) : undefined;
   return {
     ...entry,
-    youtubeVideo: { embedAllowed: video?.status?.embeddable, broadcast },
+    youtubeVideo: { embedAllowed: video?.status?.embeddable, broadcast, ...(edition ? { publisherAlbumUrl: edition } : {}) },
     durationMs: broadcast ? undefined : durationMs(video?.contentDetails?.duration),
   };
 }
@@ -148,7 +173,7 @@ export async function importYoutubePlaylist(
       const videoResult = await youtubeRequest("videos", {
         part: "contentDetails,status,snippet",
         id: [...unchecked].join(","),
-        fields: "items(id,contentDetails/duration,status(embeddable,privacyStatus),snippet/liveBroadcastContent)",
+        fields: "items(id,contentDetails/duration,status(embeddable,privacyStatus),snippet(liveBroadcastContent,description))",
       }, credential, fetcher, signal);
       const checked = videoResult.kind === "ok" ? videosPage.safeParse(videoResult.payload).data : undefined;
       if (checked?.items.every((video) => unchecked.has(video.id))) {

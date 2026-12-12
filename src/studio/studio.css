@@ -193,7 +193,14 @@
 .studio-playlist-local a { color: var(--green); font-size: .875rem; }
 .studio-playlist-local a:where(:hover) { text-decoration: underline; }
 .studio-youtube-layout { display: grid; gap: .75rem; }
+.studio-youtube-layout .demo-transport-buttons [aria-pressed="true"] {
+  color: var(--control-ink);
+  background-color: var(--green);
+}
+.studio-artwork-credit { display: block; margin-block-start: .35rem; }
+.studio-artwork-credit a { color: inherit; }
 .studio-youtube-layout .demo-now-playing .demo-cover { max-block-size: 14.25rem; }
+.studio-youtube-layout .demo-now-playing .demo-audio-levels { display: flex; flex: none; }
 @media (max-width: 60rem), (max-height: 45rem) {
   .studio-youtube-layout .demo-now-playing:has(.demo-cover) { display: flex; gap: .85rem; align-items: center; }
   .studio-youtube-layout .demo-now-playing .demo-cover { width: min(28%, 6rem); }

@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import { defaultPreferences } from "../../shared/contracts";
 import { youtubeReadScope } from "../../shared/playlists";
 import { neutralDirection } from "../../shared/typography";
+import { ratio, type Rgb } from "../../src/visualizer/palette";
 
 for (const renewedSessionWorks of [true, false]) {
   test(`playlist import refreshes a rejected session once when renewal ${renewedSessionWorks ? "works" : "fails"}`, async ({ page }) => {
@@ -46,6 +47,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
   const cover = await readFile(new URL("./fixtures/typography-wordmark.png", import.meta.url));
   const coverHash = createHash("sha256").update(cover).digest("hex");
   let coverRequests = 0;
+  let sharedCover = false;
   await context.route(/^https?:/, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -104,7 +106,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
     if (url.pathname === "/api/typography/profile") {
       const lookup = url.searchParams.get("id") ?? "";
       typographyLookups.push(lookup);
-      return route.fulfill({ json: { profile: lookup === albumPlaylistId || lookup === secondVideo ? {
+      return route.fulfill({ json: { profile: lookup === albumPlaylistId || lookup === secondVideo || (sharedCover && lookup === eligible.id) ? {
         id: "fixture-profile", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
         resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: null, modelVersion: null,
         edition: { key: "fixture.youtube-release", title: lookup === secondVideo ? "Reviewed next album" : "Reviewed edition",
@@ -216,6 +218,24 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(page.getByRole("heading", { name: "Recording unavailable" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open library" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Import playlist again" })).toHaveAttribute("href", "/import");
+
+  sharedCover = true;
+  coverRequests = 0;
+  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.getByLabel("Playlist URL").fill(`https://music.youtube.com/playlist?list=${playlistId}`);
+  await page.getByRole("button", { name: "Import playlist", exact: true }).click();
+  await page.getByRole("link", { name: "Open library" }).click();
+  await open.click();
+  const artworkSleeve = page.locator(".demo-sleeve[data-artwork-palette]");
+  const activeCover = artworkSleeve.locator(".demo-cover img");
+  await expect(activeCover).toBeVisible();
+  const surface = await artworkSleeve.evaluate((sleeve) =>
+    getComputedStyle(sleeve).backgroundColor);
+  await page.getByRole("button", { name: "Next playlist track" }).click();
+  await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
+  await expect(activeCover).toBeVisible();
+  await expect(artworkSleeve).toHaveCSS("background-color", surface);
+  expect(coverRequests).toBe(1);
 });
 
 
@@ -224,17 +244,23 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   const playlistId = "OLAK5uy_kR0kJaYefJVo2FW9_EEqdAexfYuwiWw4A";
   const album = "you seem pretty sad for a girl so in love";
   const videoId = "y_KdWNd7O88";
+  const plainVideo = "A1b2C3d4E5m";
+  const plainTitle = "Untimed recording";
   let lookups = 0;
+  let plainLookups = 0;
   let allowed = false;
   let sdkRequests = 0;
   let embeds = 0;
+  let releaseOldLookup = () => {};
+  const delayedLookup = new Promise<void>((resolve) => { releaseOldLookup = resolve; });
   const requestedReadingFonts: string[] = [];
   const requestedProfiles: string[] = [];
   await page.clock.install();
 
   await context.route(/^https?:/, async (route) => {
     const url = new URL(route.request().url());
-    if (url.origin === "https://www.youtube-nocookie.com" && url.pathname === `/embed/${videoId}`) {
+    if (url.origin === "https://www.youtube-nocookie.com" &&
+        [videoId, plainVideo].some((id) => url.pathname === `/embed/${id}`)) {
       embeds += 1;
       expect(url.searchParams.get("enablejsapi")).toBe("1");
       expect(url.searchParams.get("origin")).toBe(origin);
@@ -252,7 +278,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
             playVideo() {}
             pauseVideo() {}
             constructor(frame, { events }) {
-              if (frame.title !== "drop dead") throw new Error("Wrong recording");
+              if (!["drop dead", ${JSON.stringify(plainTitle)}].includes(frame.title)) throw new Error("Wrong recording");
               window.addEventListener("fixture-video-time", updateTime);
               this.frame = frame;
               this.fail = (event) => { state = -1; events.onError({ data: event.detail ?? 5 }); };
@@ -284,6 +310,9 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
       title: album, origin: { provider: "youtube", id: playlistId }, entries: [{
         source: "youtube", id: videoId, title: "drop dead", channel: "Olivia Rodrigo - Topic", durationMs: 225_000,
         availability: "listed", youtubeVideo: { embedAllowed: true },
+      }, {
+        source: "youtube", id: plainVideo, title: plainTitle, channel: "Olivia Rodrigo - Topic", durationMs: 225_000,
+        availability: "listed", youtubeVideo: { embedAllowed: true },
       }],
     } } });
     if (url.pathname === "/api/lyrics/capabilities") {
@@ -293,8 +322,18 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
     if (url.pathname === "/api/lyrics/lookup") {
       expect(url.searchParams.get("source")).toBe("youtube");
       expect(await route.request().headerValue("authorization")).toBe("Bearer fixture-clerk-session");
-      expect(route.request().postDataJSON()).toEqual({ title: "drop dead", artist: "Olivia Rodrigo", album, durationMs: 225_000 });
+      const { title } = route.request().postDataJSON();
+      expect(route.request().postDataJSON()).toEqual({ title, artist: "Olivia Rodrigo", album, durationMs: 225_000 });
+      if (title === plainTitle) {
+        if (++plainLookups === 1) return route.fulfill({ status: 429, headers: { "Retry-After": "1" },
+          json: { kind: "rate_limited", retryAfterSeconds: 1 } });
+        return route.fulfill({ json: { kind: "match", id: 2, lyrics: {
+          kind: "plain", lines: [{ id: "plain-verse", text: "Untimed test verse" }],
+        } } });
+      }
+      expect(title).toBe("drop dead");
       lookups += 1;
+      if (lookups > 1) await delayedLookup;
       return route.fulfill({ json: { kind: "match", id: 1, lyrics: { kind: "timed", lines: [
         { kind: "line", id: "earlier", startMs: 1500, text: "Earlier test cue" },
         { kind: "words", id: "later", startMs: 7000, words: [
@@ -400,6 +439,28 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await expect(page.getByText(/YouTube does not allow this recording to play here/)).toBeVisible();
   await expect(retry).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Open on YouTube (new tab)" })).toBeVisible();
+  await page.getByRole("button", { name: "Next playlist track" }).click();
+  await expect(page.getByRole("heading", { name: plainTitle })).toBeVisible();
+  await expect(page.getByText("Plain text", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Untimed lyrics" })).toHaveText("Untimed test verse");
+  expect(plainLookups).toBe(2);
+  await expect(offset).toHaveCount(0);
+  await expect(transcript).toHaveCount(0);
+  await expect(page.getByText("Later test cue", { exact: true })).toHaveCount(0);
+  const oldLookup = (request: import("@playwright/test").Request) =>
+    new URL(request.url()).pathname === "/api/lyrics/lookup" && request.postDataJSON()?.title === "drop dead";
+  const started = page.waitForEvent("request", oldLookup);
+  const aborted = page.waitForEvent("requestfailed", oldLookup);
+  try {
+    await page.getByRole("button", { name: "Previous playlist track" }).click();
+    await started;
+    await page.getByRole("button", { name: "Next playlist track" }).click();
+    await aborted;
+  } finally {
+    releaseOldLookup();
+  }
+  await expect(page.getByRole("region", { name: "Untimed lyrics" })).toHaveText("Untimed test verse");
+  await expect(page.getByText("Later test cue", { exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(lyrics).toHaveCount(0);
 });
@@ -545,4 +606,339 @@ test("private YouTube playlists use a fresh consent code and preserve metadata w
   expect(calls).toBe(3);
   expect(scriptLoads).toBe(1);
   expect(await page.evaluate(() => Object.values({ ...localStorage, ...sessionStorage }))).not.toContain(code);
+});
+
+test("applies eligible remote art across a release and clears it on the next release", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const origin = "http://127.0.0.1:4188";
+  const playlistId = "PL0123456789_abcdef";
+  const publisher = "https://example.bandcamp.com/album/remote-art";
+  const coverUrl = "https://archive.org/download/remote-art/cover.png";
+  const attributedCoverUrl = "https://upload.wikimedia.org/wikipedia/commons/f/f0/Remote-art.png";
+  const cover = await readFile(new URL("./fixtures/typography-wordmark.png", import.meta.url));
+  const sha1 = createHash("sha1").update(cover).digest("hex");
+  const sha256 = createHash("sha256").update(cover).digest("hex");
+  const unreadable = cover.subarray(0, 8);
+  const unreadableSha1 = createHash("sha1").update(unreadable).digest("hex");
+  const unreadableSha256 = createHash("sha256").update(unreadable).digest("hex");
+  const fontBytes = await readFile("node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2");
+  const fontHash = createHash("sha256").update(fontBytes).digest("hex");
+  const inferredTitleFont = {
+    id: "fixture.regular", family: "DM Sans", variant: "Regular", hash: fontHash, notice: "a".repeat(64),
+    classification: "sans", weight: 400, italic: false, axes: [], coverage: [[32, 126]], scripts: ["Latn"], languages: ["en"],
+  };
+  const exactRelease = { provider: "musicbrainz-release", id: "d4743d77-47b2-4c85-b294-f44977d6aa6d" };
+  const exactCover = { provider: "open-album-artwork", id: "1".repeat(64) };
+  let lookups = 0;
+  let exactProfileRequests = 0;
+  let pixelsReadable = true;
+  let withAttribution = false;
+  let includeRelated = false;
+  let sameCuratedEdition = false;
+  let remoteFailure: "unreachable" | "corrupt" | "image" | undefined;
+  let recognitionPending = false;
+  let allowRuntimeCover: Promise<void> | undefined;
+  let delayedUnavailable: Promise<void> | undefined;
+  await page.route((url) => [coverUrl, attributedCoverUrl].includes(url.href), (route) => {
+    if (remoteFailure === "unreachable" || (remoteFailure === "image" && route.request().resourceType() === "image")) {
+      return route.abort();
+    }
+    return route.fulfill({
+      contentType: "image/png", body: remoteFailure === "corrupt" ? unreadable : cover, headers: {
+        "cache-control": "no-store", "access-control-allow-origin": pixelsReadable ? "*" : "https://unrelated.example",
+      },
+    });
+  });
+  await page.route(`**/api/typography/asset?hash=${fontHash}`, (route) =>
+    route.fulfill({ body: fontBytes, contentType: "font/woff2" }));
+  await page.route(`**/api/typography/asset?hash=${sha256}`, (route) =>
+    route.fulfill({ body: cover, contentType: "image/png" }));
+  await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ body: "" }));
+  await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ body: "" }));
+  await page.route("**/api/typography/override?*", (route) => {
+    const release = new URL(route.request().url()).searchParams.get("release");
+    return route.fulfill({ json: { version: 1,
+      value: sameCuratedEdition && release === "fixture.reviewed-cover" ? { material: "chrome" } : null,
+    } });
+  });
+  await page.route("**/api/typography/profile?*", (route) => {
+    const id = new URL(route.request().url()).searchParams.get("id");
+    const exact = id === exactCover.id;
+    if (includeRelated && id === "A1b2C3d4E50") return route.fulfill({ json: { profile: {
+      id: "reviewed-cover-profile", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
+      resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: null, modelVersion: null,
+      edition: { key: "fixture.reviewed-cover", title: "Reviewed cover", artist: "Fixture artist",
+        edition: "Original", artworkHash: sameCuratedEdition ? sha256 : null,
+        references: [{ provider: "youtube", id }, exactRelease], evidence: "Browser fixture." },
+      cover: { hash: sha256, source: "https://example.com/approved", rightsHolder: "Fixture creator", license: "Fixture license" },
+      direction: neutralDirection, recognition: null, roles: sameCuratedEdition ? {
+        "track-title": { method: "verified-original", alternatives: [], font: inferredTitleFont },
+      } : {},
+    } } });
+    if (exact && ++exactProfileRequests === 1) return route.fulfill({ status: 503 });
+    return route.fulfill({ json: { profile: exact ? {
+      id: "verified-cover-profile", schemaVersion: 1, status: recognitionPending ? "provisional" : "resolved", resolverVersion: "fixture",
+      resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: null, modelVersion: recognitionPending ? null : "worker",
+      ...(recognitionPending && { recognitionPending: true }),
+      edition: { key: "fixture.exact-cover", title: "Exact remote edition", artist: "Fixture artist",
+        edition: "Original", artworkHash: remoteFailure === "corrupt" ? unreadableSha256 : sha256,
+        references: [exactCover, exactRelease], evidence: "Browser fixture." },
+      direction: neutralDirection, recognition: null, roles: {
+        "album-title": sameCuratedEdition ? { method: "neutral-fallback", alternatives: [] }
+          : { method: "visual-match", alternatives: [], font: inferredTitleFont },
+        "track-title": { method: "neutral-fallback", alternatives: [] },
+      },
+    } : null } });
+  });
+  await page.route("**/api/playlists/capabilities", (route) => route.fulfill({ json: {
+    spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false,
+  } }));
+  const entries = ["First movement", "Second movement", "Unavailable", "Next album"].map((title, index) => ({
+    source: "youtube", id: `A1b2C3d4E5${index}`, title, availability: "listed", durationMs: 180000 + index * 30000,
+    ...(index === 3 && { album: "Different fixture album" }),
+    youtubeVideo: { embedAllowed: index !== 2, ...(index < 2 ? { publisherAlbumUrl: publisher } : {}) },
+  }));
+  const related = [
+    { id: "rFR8YOEE0C8", title: "Arizona Bach Festival performance", durationMs: 1249000 },
+    { id: "FHipuHxYfjU", title: "Player-piano demonstration", durationMs: 180000 },
+  ].map((video) => ({ ...video, source: "youtube", availability: "listed",
+    youtubeVideo: { embedAllowed: true, publisherAlbumUrl: publisher },
+  }));
+  await page.route("**/api/playlists/import", (route) => route.fulfill({ json: {
+    completion: "complete", playlist: {
+      title: "Remote artwork", origin: { provider: "youtube", id: playlistId },
+      entries: includeRelated ? [entries[0], ...related, ...entries.slice(1)] : entries,
+    },
+  } }));
+  await page.route("**/api/playlists/open-artwork", async (route) => {
+    lookups += 1;
+    expect(route.request().postDataJSON()).toBe(publisher);
+    await allowRuntimeCover;
+    if (delayedUnavailable) {
+      const release = delayedUnavailable;
+      delayedUnavailable = undefined;
+      await release;
+      return route.fulfill({ status: 503 });
+    }
+    return route.fulfill({ json: {
+      artwork: {
+        title: "Exact remote edition", artist: "Fixture artist", url: coverUrl,
+        sha1: remoteFailure === "corrupt" ? unreadableSha1 : sha1,
+        ...(withAttribution ? { source: "https://commons.wikimedia.org/wiki/File:Remote-art.png",
+          license: "CC-BY-4.0", attribution: "Fixture cover artist", url: attributedCoverUrl }
+          : { source: "https://archive.org/details/remote-art", license: "CC0-1.0" }),
+        reference: exactRelease,
+      },
+      program: [{ title: "First movement", durationMs: 180000 }, { title: "Second movement", durationMs: 210000 }],
+      typography: { reference: exactCover, sha256: remoteFailure === "corrupt" ? unreadableSha256 : sha256 },
+    } });
+  });
+
+  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.getByLabel("Playlist URL").fill(`https://www.youtube.com/playlist?list=${playlistId}`);
+  await page.getByRole("button", { name: "Import playlist", exact: true }).click();
+  await page.getByRole("link", { name: "Open library" }).click();
+  await page.getByRole("link", { name: "Play Next album, entry 4" }).click();
+  await page.evaluate(() => { Math.random = () => 0.999999; });
+  const shuffle = page.getByRole("button", { name: "Shuffle" });
+  const preloadedCover = page.waitForResponse((response) => response.url() === coverUrl &&
+    response.request().resourceType() === "fetch" && response.ok(), { timeout: 5000 });
+  await shuffle.click();
+  await preloadedCover;
+  await expect(page.locator(".studio-youtube-layout .demo-cover img")).toHaveCount(0);
+  await page.getByRole("button", { name: "Next playlist track" }).click();
+  await shuffle.click();
+  await expect(page.getByRole("heading", { name: "First movement", exact: true })).toBeVisible();
+  const sleeve = page.locator(".demo-sleeve[data-artwork-palette]");
+  await expect(sleeve.locator(".demo-cover img")).toHaveAttribute("src", coverUrl);
+  await expect(sleeve).toHaveAttribute("data-theme", /paper-sun|blue-hour|afterimage/);
+  await expect(page.getByText("Exact remote edition")).toBeVisible();
+  const player = page.locator(".studio-youtube-layout");
+  await expect(player).toHaveAttribute("data-album-recognition", "processed");
+  await expect(page.getByRole("link", { name: "Cover from Internet Archive (CC0)" })).toBeVisible();
+  const inferredFamily = new RegExp(`Chromo-${fontHash}`);
+  await expect(player.locator(".demo-stage-heading .album-typography-title")).toHaveCSS("font-family", inferredFamily);
+  await expect(player.locator("#track-title .album-typography-title")).toHaveCSS("font-family", inferredFamily);
+  await expect(player.locator(".demo-transport-track .album-typography-title")).toHaveCSS("font-family", inferredFamily);
+  const surfaceStyles = () => player.evaluate((node) => {
+    const shell = node.closest(".chromo-demo");
+    const nav = shell?.querySelector(".studio-header");
+    const stage = node.querySelector(".demo-sleeve");
+    const title = node.querySelector(".demo-now-playing h1");
+    const lyric = node.querySelector(".lyric-active");
+    const controls = node.querySelector(".demo-controls");
+    if (!shell || !nav || !stage || !title || !lyric || !controls) throw new Error("Incomplete listening view");
+    return {
+      background: getComputedStyle(shell).backgroundColor, header: getComputedStyle(nav).backgroundColor,
+      sleeve: getComputedStyle(stage).backgroundColor, title: getComputedStyle(title).color,
+      titleFamily: getComputedStyle(title).fontFamily, lyric: getComputedStyle(lyric).color,
+      transport: getComputedStyle(controls).backgroundColor, transportInk: getComputedStyle(controls).color,
+      motif: getComputedStyle(stage, "::before").borderColor,
+    };
+  });
+  const rgb = (color: string): Rgb => {
+    const [red = NaN, green = NaN, blue = NaN] = color.match(/\d+/g)?.map(Number) ?? [];
+    return [red, green, blue];
+  };
+  const adapted = await surfaceStyles();
+  expect(ratio(rgb(adapted.title), rgb(adapted.sleeve))).toBeGreaterThanOrEqual(4.5);
+  expect(ratio(rgb(adapted.lyric), rgb(adapted.sleeve))).toBeGreaterThanOrEqual(4.5);
+  expect(ratio(rgb(adapted.transportInk), rgb(adapted.transport))).toBeGreaterThanOrEqual(4.5);
+  const levels = player.locator(".demo-audio-levels");
+  await expect(levels).toBeVisible();
+  await expect(levels.locator("[data-band]")).toHaveCount(3);
+  const levelColor = await levels.locator("[data-band]").first().evaluate((band) => getComputedStyle(band).backgroundColor);
+  expect(ratio(rgb(levelColor), rgb(adapted.sleeve))).toBeGreaterThanOrEqual(3);
+  await page.getByRole("button", { name: "Next playlist track" }).click();
+  await expect(page.getByRole("heading", { name: "Second movement" })).toBeVisible();
+  await expect(player.locator("#track-title .album-typography-title")).toHaveCSS("font-family", inferredFamily);
+  await expect(sleeve.locator(".demo-cover img")).toHaveAttribute("src", coverUrl);
+  expect(await surfaceStyles()).toEqual(adapted);
+  await expect(levels.locator("[data-band]").first()).toHaveCSS("background-color", levelColor);
+  await expect(player).toHaveAttribute("data-album-recognition", "processed");
+  expect(lookups).toBe(1);
+  await page.getByRole("button", { name: "Next playlist track" }).click();
+  await expect(page.getByRole("heading", { name: "Next album" })).toBeVisible();
+  await expect(player.locator("#track-title .album-typography-title")).toHaveCount(0);
+  await expect(sleeve).toHaveCount(0);
+  await expect(page.getByText("Default theme", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-album-recognition]")).toHaveCount(0);
+  await expect(page.getByText("Exact remote edition")).toHaveCount(0);
+  await expect(levels).toHaveCount(0);
+  const fallback = await surfaceStyles();
+  for (const surface of ["background", "header", "sleeve", "titleFamily", "lyric", "transport", "motif"] as const) {
+    expect(fallback[surface], surface).not.toBe(adapted[surface]);
+  }
+
+  await expect(shuffle).toHaveAttribute("aria-pressed", "false");
+  await shuffle.click();
+  await expect(shuffle).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Next playlist track" }).click();
+  const movement = await page.getByRole("heading", { name: /^(First|Second) movement$/ }).textContent();
+  await expect(player).toHaveAttribute("data-album-recognition", "processed");
+  await page.getByRole("button", { name: "Next playlist track" }).click();
+  await expect(page.getByRole("heading", { name: movement === "First movement" ? "Second movement" : "First movement" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next playlist track" })).toHaveCount(0);
+  await expect(sleeve.locator(".demo-cover img")).toHaveAttribute("src", coverUrl);
+  await shuffle.click();
+  await expect(shuffle).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: "Next playlist track" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  pixelsReadable = false;
+  const blockedPixels = page.waitForEvent("requestfailed", (request) =>
+    request.url() === coverUrl && request.resourceType() === "fetch");
+  await page.getByRole("link", { name: "Play First movement, entry 1" }).click();
+  await blockedPixels;
+  const displayCover = player.locator(".demo-cover img");
+  await expect(displayCover).toHaveAttribute("src", coverUrl);
+  await displayCover.evaluate((image) => (image as HTMLImageElement).decode());
+  await expect(player).toHaveAttribute("data-album-theme", "default");
+  await expect(player).toHaveAttribute("data-album-recognition", "processed");
+  await expect(page.getByRole("link", { name: "Cover from Internet Archive (CC0)" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  pixelsReadable = true;
+  withAttribution = true;
+  let releaseLookup = () => {};
+  delayedUnavailable = new Promise<void>((resolve) => { releaseLookup = resolve; });
+  const previousLookups = lookups;
+  await page.getByRole("link", { name: "Play Next album, entry 4" }).click();
+  const startedLookup = page.waitForRequest((request) => request.url().endsWith("/api/playlists/open-artwork"));
+  try {
+    await shuffle.click();
+    await startedLookup;
+    await page.getByRole("button", { name: "Next playlist track" }).click();
+    await expect(page.getByRole("heading", { name: "First movement", exact: true })).toBeVisible();
+  } finally {
+    releaseLookup();
+  }
+  await expect(player).toHaveAttribute("data-album-theme", "artwork");
+  expect(lookups - previousLookups).toBe(2);
+  await expect(player.locator(".demo-cover img")).toHaveAttribute("src", attributedCoverUrl);
+  await expect(page.getByRole("link", { name: "Cover by Fixture cover artist" }))
+    .toHaveAttribute("href", "https://commons.wikimedia.org/wiki/File:Remote-art.png");
+  await expect(page.getByRole("link", { name: "CC BY 4.0", exact: true }))
+    .toHaveAttribute("href", "https://creativecommons.org/licenses/by/4.0/");
+
+  includeRelated = true;
+  let releaseRuntime = () => {};
+  allowRuntimeCover = new Promise<void>((resolve) => { releaseRuntime = resolve; });
+  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.getByLabel("Playlist URL").fill(`https://www.youtube.com/playlist?list=${playlistId}`);
+  await page.getByRole("button", { name: "Import playlist", exact: true }).click();
+  await page.getByRole("link", { name: "Open library" }).click();
+  const lastLookup = lookups;
+  const beforeFallback = exactProfileRequests;
+  try {
+    await page.getByRole("link", { name: "Play First movement, entry 1" }).click();
+    await expect(player.locator(".demo-cover img")).toHaveAttribute("src", /^data:image\/png/);
+    expect(exactProfileRequests).toBe(beforeFallback);
+  } finally {
+    releaseRuntime();
+  }
+  await expect(player.locator(".demo-cover img")).toHaveAttribute("src", attributedCoverUrl);
+  await expect(player).toHaveAttribute("data-album-recognition", "processed");
+  expect(exactProfileRequests).toBeGreaterThan(beforeFallback);
+
+  const beforeRejected = exactProfileRequests;
+  for (const id of ["rFR8YOEE0C8", "FHipuHxYfjU"]) {
+    await page.getByRole("button", { name: "Next playlist track" }).click();
+    await expect(player.locator("iframe")).toHaveAttribute("src", new RegExp(id));
+    await expect(player.locator(".demo-cover img")).toHaveCount(0);
+    await expect(player).toHaveAttribute("data-album-theme", "default");
+    await expect(player).not.toHaveAttribute("data-album-recognition", /.+/);
+  }
+  expect(exactProfileRequests).toBe(beforeRejected);
+
+  await page.getByRole("button", { name: "Next playlist track" }).click();
+  await expect(page.getByRole("heading", { name: "Second movement" })).toBeVisible();
+  await expect(player.locator(".demo-cover img")).toHaveAttribute("src", attributedCoverUrl);
+  await expect(player).toHaveAttribute("data-album-recognition", "processed");
+  expect(lookups - lastLookup).toBe(1);
+
+  sameCuratedEdition = true;
+  remoteFailure = "unreachable";
+  recognitionPending = true;
+  await page.clock.install();
+  const failedDisplay = page.waitForEvent("requestfailed", (request) =>
+    request.url() === attributedCoverUrl && request.resourceType() === "image");
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.getByRole("link", { name: "Play First movement, entry 1" }).click();
+  await failedDisplay;
+  await expect(player.locator(".demo-cover img")).toHaveAttribute("src", /^data:image\/png/);
+  await expect(player).toHaveAttribute("data-album-theme", "artwork");
+  await expect(player).toHaveAttribute("data-album-recognition", "pending");
+  await page.getByRole("button", { name: "Album typography", exact: true }).click();
+  await expect(page.getByText("Cover lettering analysis in progress")).toBeVisible();
+  const title = player.locator("#track-title .album-typography-title");
+  await expect(title).toHaveCSS("font-family", inferredFamily);
+  await expect(page.locator(".album-typography-preview [data-material=chrome]")).toBeVisible();
+
+  recognitionPending = false;
+  await page.clock.fastForward(12_000);
+  await expect(player).toHaveAttribute("data-album-recognition", "processed");
+  await expect(page.getByText("Cover lettering analyzed", { exact: true })).toBeVisible();
+  await expect(player.locator(".demo-cover img")).toHaveAttribute("src", /^data:image\/png/);
+  await expect(title).toHaveCSS("font-family", inferredFamily);
+  await expect(page.locator(".album-typography-preview [data-material=chrome]")).toBeVisible();
+
+  remoteFailure = "corrupt";
+  recognitionPending = true;
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.getByRole("link", { name: "Play First movement, entry 1" }).click();
+  await expect(player).toHaveAttribute("data-album-recognition", "pending");
+  await expect(player.locator(".demo-cover img")).toHaveAttribute("src", /^data:image\/png/);
+  await expect(player).toHaveAttribute("data-album-theme", "artwork");
+
+  remoteFailure = "image";
+  recognitionPending = false;
+  const failedDirectImage = page.waitForEvent("requestfailed", (request) =>
+    request.url() === attributedCoverUrl && request.resourceType() === "image");
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.getByRole("link", { name: "Play First movement, entry 1" }).click();
+  await failedDirectImage;
+  await expect(player.locator(".demo-cover img")).toHaveAttribute("src", /^data:image\/png/);
+  await expect(player).toHaveAttribute("data-album-theme", "artwork");
+  await expect(player).toHaveAttribute("data-album-recognition", "processed");
 });

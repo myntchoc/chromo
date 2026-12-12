@@ -100,12 +100,12 @@ export function useListeningTheme(player: RefObject<HTMLElement | null>,
   }, [accent, angular, colors, contrast, family, lighting, player, reducedMotion, style]);
 }
 
-export function NowPlayingHeader({ title, artist, cover, mascot }: {
-  title: ReactNode; artist: ReactNode; cover?: ReactNode; mascot?: ReactNode;
+export function NowPlayingHeader({ title, artist, cover, mascot, detail }: {
+  title: ReactNode; artist: ReactNode; cover?: ReactNode; mascot?: ReactNode; detail?: ReactNode;
 }) {
   return <header className="demo-now-playing">
     {cover}
-    <div><h1 id="track-title" dir="auto">{title}</h1><p dir="auto">{artist}</p></div>
+    <div><h1 id="track-title" dir="auto">{title}</h1><p dir="auto">{artist}</p>{detail}</div>
     {mascot}
   </header>;
 }

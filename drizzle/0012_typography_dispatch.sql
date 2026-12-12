@@ -1,0 +1,1 @@
+ALTER TABLE "typography_jobs" ADD COLUMN "dispatch_after" timestamp with time zone DEFAULT now() NOT NULL;

@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { defaultPreferences, type Preferences } from "../../shared/contracts";
-import { maxLivePlaylistEntries, maxPlaylistExportBytes, type PlaylistCapabilities, type PlaylistContinuation, type PlaylistImportResult, type PlaylistLink, parsePlaylistExport, parsePlaylistLink, playlistCapabilities, playlistEntryUrl, playlistImportResult, playlistLimitHeader, playlistOriginUrl, playlistStatusHeader, type SpotifyGrant } from "../../shared/playlists";
+import { maxLivePlaylistEntries, maxPlaylistExportBytes, type PlaylistCapabilities, type PlaylistContinuation, type PlaylistImportResult, type PlaylistLink, parsePlaylistExport, parsePlaylistLink, playlistCapabilities, playlistEntryUrl, playlistImportResult, playlistLimitHeader, playlistOriginUrl, playlistPublisherAlbumHeader, playlistStatusHeader, type SpotifyGrant } from "../../shared/playlists";
 import { youtubePlaybackFor } from "./YouTubePlayer";
 import { readSessionToken } from "../session-token";
 import { Cover, localAsset, MascotStatus } from "../visualizer/Artwork";
@@ -144,7 +144,10 @@ async function playlistPost(
       headers: {
         authorization: `Bearer ${token}`,
         "content-type": "application/json",
-        ...(path.startsWith("/api/playlists/import") && { [playlistStatusHeader]: "extended" }),
+        ...(path.startsWith("/api/playlists/import") && {
+          [playlistStatusHeader]: "extended",
+          ...(link.provider === "youtube" && { [playlistPublisherAlbumHeader]: "1" }),
+        }),
         ...(access?.musicUserToken ? { "music-user-token": access.musicUserToken } : {}),
         ...(access?.youtubeCode ? { "x-requested-with": "XmlHttpRequest" } : {}),
       },

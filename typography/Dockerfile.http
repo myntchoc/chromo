@@ -1,0 +1,13 @@
+ARG WORKER_IMAGE=chromo-typography-worker:build
+FROM ${WORKER_IMAGE}
+
+COPY --from=catalog --chown=node:node /registry.json /catalog/registry.json
+COPY --from=catalog --chown=node:node /delivery/ /catalog/delivery/
+# Split the hash-named assets to stay below the container registry's per-layer limit.
+COPY --from=catalog --chown=node:node /private/[0-3]* /catalog/private/
+COPY --from=catalog --chown=node:node /private/[4-7]* /catalog/private/
+COPY --from=catalog --chown=node:node /private/[89ab]* /catalog/private/
+COPY --from=catalog --chown=node:node /private/[c-f]* /catalog/private/
+
+RUN --network=none /opt/typography/bin/python typography/recognize.py --compile-index /catalog
+ENTRYPOINT ["node", "node_modules/tsx/dist/cli.mjs", "scripts/typography-worker-http.ts"]

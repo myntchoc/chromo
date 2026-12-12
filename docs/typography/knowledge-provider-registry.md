@@ -63,9 +63,7 @@ reviewed manifest import; it is not evidence of live provider integration.
 
 MusicBrainz describes its web API as free for non-commercial use and directs
 commercial users to its commercial plans. It requires a meaningful User-Agent
-and limits each client application to one request per second. Chromo's
-applicable service terms are not yet established, so the adapter remains
-disabled. The [MusicBrainz API documentation](https://musicbrainz.org/doc/MusicBrainz_API)
+and limits each client application to one request per second. Automated attribution discovery stays disabled by default. The independent album artwork resolver can use exact-release lookup when an applicable access mode and public contact are configured. It uses the shared request gate. The [MusicBrainz API documentation](https://musicbrainz.org/doc/MusicBrainz_API)
 and [API rate-limiting rules](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting)
 are the source of these requirements.
 
@@ -86,8 +84,7 @@ images by MusicBrainz release MBID. Record the exact release MBID and source
 URL when reviewing an artwork candidate. The archive identifies the copyright
 owners as the rights holders. An exact index match by itself grants no rights
 to analyze the image or retain derived data. The MusicBrainz CC0 core data
-license excludes the artwork. A separately authorized copy can be staged
-with the existing hash-pinned artwork grant.
+license excludes the artwork. A separately authorized copy can use the existing curated artwork grant or the runtime path described in [Asset release scope](../ASSETS.md). Runtime results never create reviewed attribution claims.
 
 An exact-edition check for Ben Wendel’s *All One* found a front image on
 [the digital release](https://musicbrainz.org/release/5d8256c5-24ef-46cb-8914-b63a820bfd55/cover-art).

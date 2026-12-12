@@ -15,6 +15,8 @@ import { z } from "zod";
 import { publishedCover, maxPublishedCoverBytes, assetHash, claimAcceptanceDecision, claimRevisionDecision, compareFontVariants, correctionRejection, edition, fontCovers, fontId, fontSubset, fontVariantOrigin, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, matchingCoverLettering, observedTitleStyle, recognition, recognitionFontIds, releaseBarcode, releaseReference, renderingFont, reviewedTypefaceClaims, sourceBackedKnowledgeClaim, typographyRecognitionRoles, visualSubstituteCandidate, type KnowledgeClaim, type LetteringAsset, type ReleaseEdition } from "../shared/typography";
 import { typographyAssets, typographyCatalog, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge, typographyLettering, typographyReferences } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
+import { openAlbumArtwork } from "../shared/open-album-artwork";
+import { OpenArtworkSourceUnavailable, readOpenAlbumImage } from "../server/open-album-image";
 import { purgeUnauthorizedTypography, retainsArtworkRecognition, typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
 import { readLatestMusicBrainzEvidence, typographyDiscoveryMissStore, typographyMusicBrainzEvidenceStore, typographyProviderRateGate } from "../server/db/typography-provider-state";
 import { lookupMusicBrainzRelease } from "../server/typography-musicbrainz";
@@ -34,6 +36,9 @@ const grant = z.object({
   file: z.string().min(1).max(300), evidence: z.string().min(1).max(1000),
   languages: z.string().regex(/^[a-z0-9_]+(?:\+[a-z0-9_]+){0,3}$/).default("eng"),
 });
+const workerGrant = z.union([grant.omit({ file: true }).extend({
+  remote: openAlbumArtwork,
+}), grant]);
 const operatorRelease = z.object({
   release: edition, artwork: grant.optional(),
   cover: publishedCover.extend({
@@ -762,7 +767,9 @@ async function hasResolvedRecognitionRole(db: Db, job: typeof typographyJobs.$in
   return job.roleScope.some((role) => matchingCoverLettering(assets, release, role));
 }
 
-export async function consumeTypography(db: Db, catalog: string, catalogVersion: string, artworkRoot: string, limit: number) {
+export async function consumeTypography(
+  db: Db, catalog: string, catalogVersion: string, artworkRoot: string, limit: number, fetcher = fetch,
+) {
   for (let count = 0; count < limit; count += 1) {
     const start = performance.now();
     const job = await claimTypography(db, catalogVersion);
@@ -779,7 +786,7 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
       `);
       const resultRows = z.union([z.object({ rows: z.array(z.unknown()) }).transform((result) => result.rows),
         z.array(z.unknown())]).parse(rows);
-      const input = z.object({ release: edition, artwork_grant: grant, current_job: z.boolean() }).safeParse(resultRows[0]);
+      const input = z.object({ release: edition, artwork_grant: workerGrant, current_job: z.boolean() }).safeParse(resultRows[0]);
       if (!input.success) {
         await db.update(typographyJobs).set({ status: "restricted", lease: null, updatedAt: new Date() }).where(lease);
         continue;
@@ -789,8 +796,11 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
         continue;
       }
       const { release, artwork_grant: artwork } = input.data;
-      const bytes = await readLocal(artworkRoot, artwork.file, 16 * 1024 * 1024);
-      if (digest(bytes) !== job.artworkHash) {
+      const bytes = "remote" in artwork
+        ? await readOpenAlbumImage(artwork.remote, AbortSignal.timeout(8_000), fetcher)
+          .then((image) => image && new Uint8Array(image.bytes))
+        : await readLocal(artworkRoot, artwork.file, 16 * 1024 * 1024);
+      if (!bytes || digest(bytes) !== job.artworkHash) {
         await db.update(typographyJobs).set({ status: "restricted", lease: null, updatedAt: new Date() }).where(lease);
         continue;
       }
@@ -801,8 +811,9 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
       stage = "recognition";
       const recognitionTimeout = Math.floor(recognitionLeaseSeconds * 1000 - recognitionSaveReserveMs - (performance.now() - start));
       if (recognitionTimeout <= 0) throw new Error("Recognition lease has insufficient time remaining");
-      const { stdout } = await runPython("recognize.py", [manifest, catalog, "--title", release.title,
-        "--artist", release.artist, "--languages", [...new Set(artwork.languages.split("+"))].join("+"),
+      const lettering = "remote" in artwork ? artwork.remote.lettering : undefined;
+      const { stdout } = await runPython("recognize.py", [manifest, catalog, "--title", lettering?.title ?? release.title,
+        "--artist", lettering?.artist ?? release.artist, "--languages", [...new Set(artwork.languages.split("+"))].join("+"),
         "--roles", ...job.roleScope], recognitionTimeout);
       const result = recognition.parse(JSON.parse(stdout));
       if (result.artworkHash !== job.artworkHash || result.catalogVersion !== job.catalogVersion || result.model !== modelVersion) {
@@ -830,12 +841,15 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
         regions: result.regions.length, rejected: result.regions.filter((region) => !region.match).length,
         durationMs: Math.round(performance.now() - start) });
     } catch (error) {
-      const status = job.attempts < 3 ? "retryable" : "failed";
+      const sourceUnavailable = stage === "artwork" && error instanceof OpenArtworkSourceUnavailable;
+      const cooledDown = sourceUnavailable && job.attempts >= 3;
+      const status = job.attempts < 3 || sourceUnavailable ? "retryable" : "failed";
       const timedOut = stage === "recognition" && error instanceof Error &&
         "killed" in error && error.killed === true && "signal" in error && error.signal === "SIGTERM" &&
         "code" in error && error.code === null;
+      const retryDelay = cooledDown ? 15 * 60_000 : 60_000 * 2 ** (job.attempts - 1);
       await db.update(typographyJobs).set({ status, lease: null, updatedAt: new Date(),
-        availableAt: new Date(Date.now() + 60_000 * 2 ** (job.attempts - 1)) }).where(lease);
+        ...(cooledDown && { attempts: 0 }), availableAt: new Date(Date.now() + retryDelay) }).where(lease);
       log({ event: "typography_analysis_error", job: job.id, status, attempt: job.attempts, stage,
         reason: timedOut ? "recognition-timeout" : undefined, durationMs: Math.round(performance.now() - start) });
     } finally {

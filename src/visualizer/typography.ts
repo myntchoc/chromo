@@ -61,8 +61,9 @@ export function useTypographyProfile(reference: ReleaseReference | undefined) {
     let attempts = 0;
 
     function scheduleRefresh(lookupKey: string) {
-      if (latest && shouldRefreshProfile(latest) && attempts < maxProfileAttempts) {
-        timer = setTimeout(() => { void update(lookupKey); }, 12_000);
+      if (attempts >= maxProfileAttempts || latest === null) return;
+      if (latest === undefined || shouldRefreshProfile(latest)) {
+        timer = setTimeout(() => { void update(lookupKey); }, latest === undefined ? 1_000 : 12_000);
       }
     }
 

@@ -15,7 +15,7 @@ import { resendTestMailer } from "../server/email";
 import { type Env, parseAuthEnv, parseDatabaseEnv } from "../server/env";
 import { savePlaylistCursor } from "../server/playlist-import-cursor";
 import { originalPreferencesResponse, readabilityPreferencesResponse, userId } from "../shared/contracts";
-import { maxLivePlaylistEntries, type PlaylistContinuation, playlistImportResult, playlistLimitHeader, youtubeReadScope } from "../shared/playlists";
+import { maxLivePlaylistEntries, type PlaylistContinuation, playlistImportResult, playlistLimitHeader, playlistPublisherAlbumHeader, youtubeReadScope } from "../shared/playlists";
 import { accountPreferences, preferenceChanges } from "../src/studio/preferences";
 import { accountSongOverrides } from "../src/studio/account-song-overrides";
 
@@ -394,6 +394,11 @@ describe("playlist import availability", () => {
       CLERK_SECRET_KEY: "sk_live_fixture",
     };
     expect(await (await call("user_alice", canonical, production)).json()).toEqual(disabled);
+    const optedInSpotify: Env = { ...production, ENABLE_SPOTIFY_PLAYLIST_IMPORT: "true" };
+    expect(await (await call("user_alice", canonical, optedInSpotify)).json()).toEqual({ ...disabled, spotify: true });
+    expect(await (await call("user_bob", canonical, optedInSpotify)).json()).toEqual(disabled);
+    expect(await (await call("user_alice", alternate, optedInSpotify)).json()).toEqual(disabled);
+    expect(await (await call("user_alice", canonical, { ...optedInSpotify, SPOTIFY_CLIENT_ID: undefined })).json()).toEqual(disabled);
     const publicYouTube: Env = { ...production, ENABLE_PUBLIC_YOUTUBE_IMPORT: "true" };
     expect(await (await call("user_alice", canonical, publicYouTube)).json()).toEqual({ ...disabled, youtubePublic: true });
     expect(await (await call("user_bob", canonical, publicYouTube)).json()).toEqual(disabled);
@@ -423,6 +428,30 @@ describe("opt-in YouTube playlist import endpoint", () => {
     expect(playlistFetch).not.toHaveBeenCalled();
   });
 
+  it("keeps open artwork lookup private and avoids provider requests for missing access or invalid links", async () => {
+    const link = "https://example.bandcamp.com/album/open";
+    const path = "/api/playlists/open-artwork";
+    const enabled = {
+      ...configured, TYPOGRAPHY_MUSICBRAINZ_ACCESS: "noncommercial", TYPOGRAPHY_MUSICBRAINZ_CONTACT: "https://chromo.live/",
+    };
+    const playlistFetch = vi.fn<typeof fetch>();
+    const gate = vi.fn(async () => false);
+    const deps = { ...services, playlistFetch, openArtworkRateGate: () => gate };
+    const call = (subject: string | undefined, config: Env = enabled, input = link) => handleApi(
+      request(path, subject && token(subject), { ...options, body: JSON.stringify(input) }), config, deps,
+    );
+    expect((await call(undefined)).status).toBe(401);
+    expect((await call("user_bob")).status).toBe(403);
+    expect((await call("user_alice", { ...enabled, TYPOGRAPHY_MUSICBRAINZ_ACCESS: undefined })).status).toBe(503);
+    expect((await call("user_alice", enabled, "https://example.bandcamp.com@evil.test/album/open")).status).toBe(400);
+    expect(gate).not.toHaveBeenCalled();
+    const limited = await call("user_alice");
+    expect(await limited.json()).toEqual({ artwork: null });
+    expect(limited.headers.get("cache-control")).toBe("no-store");
+    expect(gate).toHaveBeenCalledTimes(2);
+    expect(playlistFetch).not.toHaveBeenCalled();
+  });
+
   it("imports metadata through the authenticated route without writing to the database", async () => {
     const playlistFetch = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json({ items: [{ snippet: { title: "Fixture playlist" } }] }))
@@ -435,6 +464,29 @@ describe("opt-in YouTube playlist import endpoint", () => {
     expect(await response.json()).toEqual({ completion: "complete", playlist: { title: "Fixture playlist", origin: { provider: "youtube", id: "PL0123456789_abcdef" }, entries: [
       { source: "youtube", id: "entry-1", title: "Unavailable video", availability: "unavailable" },
     ] } });
+  });
+
+  it("includes publisher links only for import clients that accept the extended video metadata", async () => {
+    const videoId = "A1b2C3d4E5f";
+    const album = "https://example.bandcamp.com/album/open";
+    const playlistFetch = vi.fn<typeof fetch>(async (target) => {
+      const providerPath = new URL(String(target)).pathname;
+      if (providerPath.endsWith("/playlists")) return Response.json({ items: [{ snippet: { title: "Fixture" } }] });
+      if (providerPath.endsWith("/playlistItems")) return Response.json({ items: [{
+        id: "entry-1", snippet: { title: "Recording", resourceId: { videoId } },
+      }] });
+      return Response.json({ items: [
+        { id: videoId, snippet: { description: `Download this recording: ${album}` }, status: { embeddable: true, privacyStatus: "public" } },
+      ] });
+    });
+    const load = async (extended: boolean) => {
+      const response = await handleApi(request("/api/playlists/import", token("user_alice"), {
+        ...options, headers: { ...options.headers, ...(extended && { [playlistPublisherAlbumHeader]: "1" }) },
+      }), configured, { ...services, playlistFetch });
+      return playlistImportResult.parse(await response.json()).playlist.entries[0]?.youtubeVideo;
+    };
+    await expect(load(false)).resolves.toEqual({ embedAllowed: true });
+    await expect(load(true)).resolves.toEqual({ embedAllowed: true, publisherAlbumUrl: album });
   });
 
   it("continues a playlist beyond 20 pages using only a cursor for the same provider and playlist", async () => {

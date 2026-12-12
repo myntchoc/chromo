@@ -3,11 +3,13 @@ import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-http";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import { type openAlbumArtwork, openAlbumTypography } from "../../shared/open-album-artwork";
+import { imageDigest, readOpenAlbumImage } from "../open-album-image";
 import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
   type ReleaseEdition, type ReleaseReference, type RenderingFont, type TypographyFeedback, type TypographyOverride,
-  type TypographyRole, assetHash, catalogFont, compareFontVariants, coverTextKey, fontCovers, fontVariantOrigin, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, observedTitleStyle, publishedCover, recognitionFontIds, renderingFont, reviewedTypefaceClaims, typographyOverride, typographyRecognitionRoles, typographyRoles, visualSubstituteCandidate,
+  type TypographyRole, assetHash, edition, catalogFont, compareFontVariants, coverTextKey, fontCovers, fontVariantOrigin, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, observedTitleStyle, publishedCover, recognitionFontIds, renderingFont, reviewedTypefaceClaims, typographyOverride, typographyRecognitionRoles, typographyRoles, visualSubstituteCandidate,
 } from "../../shared/typography";
 import {
   profiles, typographyAssets, typographyCatalog, typographyEditions,
@@ -190,6 +192,52 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
   }
 
   return {
+    async registerOpenArtwork(artwork: z.infer<typeof openAlbumArtwork>, signal: AbortSignal, fetcher = fetch) {
+      const identity = await imageDigest("SHA-256", new TextEncoder().encode(
+        JSON.stringify([artwork.reference.id, artwork.sha1, artwork.lettering?.title ?? null, artwork.lettering?.artist ?? null]),
+      ).buffer);
+      const reference = { provider: "open-album-artwork", id: identity } as const;
+      const key = `open-album-${identity}`;
+      const alias = `${reference.provider}:${reference.id}`;
+      const readReceipt = async () => {
+        const [record] = await db.select({ hash: typographyEditions.release })
+          .from(typographyReferences)
+          .innerJoin(typographyEditions, eq(typographyReferences.editionKey, typographyEditions.key))
+          .where(and(eq(typographyReferences.key, alias), eq(typographyEditions.key, key), eq(typographyEditions.active, true),
+            sql`${typographyEditions.artworkGrant}->'remote'->>'sha1' = ${artwork.sha1}`,
+            sql`${typographyEditions.artworkGrant}->'analyze' = 'true'::jsonb and ${typographyEditions.artworkGrant}->'retainDerived' = 'true'::jsonb`,
+            sql`${typographyEditions.artworkGrant}->>'sha256' = ${typographyEditions.release}->>'artworkHash'`));
+        return openAlbumTypography.safeParse({ reference, sha256: record?.hash.artworkHash }).data;
+      };
+      const existing = await readReceipt();
+      if (existing) return existing;
+
+      const image = await readOpenAlbumImage(artwork, signal, fetcher);
+      if (!image) return;
+      const release = edition.safeParse({
+        key, title: artwork.title, artist: artwork.artist, edition: "Canonical edition", artworkHash: image.sha256,
+        references: [reference, artwork.reference], evidence: artwork.source,
+        referenceEvidence: [{ reference: artwork.reference, source: artwork.source }],
+      }).data;
+      if (!release) return;
+      const grant = {
+        source: "licensed", analyze: true, retainDerived: true, publishEvidence: true,
+        sha256: image.sha256, evidence: artwork.source, languages: "eng", remote: artwork,
+      };
+
+      signal.throwIfAborted();
+      await db.execute(sql`
+        with saved as (
+          insert into typography_editions (key, release, artwork_grant, active)
+          values (${key}, ${JSON.stringify(release)}::jsonb, ${JSON.stringify(grant)}::jsonb, true)
+          on conflict (key) do nothing
+          returning key
+        )
+        insert into typography_references (key, edition_key)
+        select ${alias}, key from saved on conflict (key) do nothing
+      `);
+      return readReceipt();
+    },
     async profile(reference: ReleaseReference, corroborating: readonly ReleaseReference[] = []) {
       const referenceKeys = [...new Set([reference, ...corroborating].map(({ provider, id }) => `${provider}:${id}`))];
       const matchingEdition = db.select({ key: typographyReferences.editionKey }).from(typographyReferences)

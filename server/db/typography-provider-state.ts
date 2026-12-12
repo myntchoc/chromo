@@ -1,3 +1,5 @@
+import { neon } from "@neondatabase/serverless";
+import { drizzle } from "drizzle-orm/neon-http";
 import { and, eq, gt, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import type { DiscoveryMissStore, ProviderRateLimitGate } from "../typography-knowledge-providers";
@@ -5,6 +7,10 @@ import { musicBrainzLookupEvidence, type MusicBrainzEvidenceStore } from "../typ
 import { typographyDiscoveryMisses, typographyMusicBrainzEvidence, typographyProviderWindows } from "./schema";
 
 type Database = PgDatabase<PgQueryResultHKT>;
+
+export function neonTypographyProviderRateGate(url: string) {
+  return typographyProviderRateGate(drizzle(neon(url, { fetchOptions: { redirect: "error" } })), 3_600);
+}
 
 export function typographyProviderRateGate(db: Database, hourlyLimit: number): ProviderRateLimitGate {
   if (!Number.isSafeInteger(hourlyLimit) || hourlyLimit < 1 || hourlyLimit > 2_147_483_647) {

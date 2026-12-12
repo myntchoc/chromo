@@ -120,17 +120,18 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
       const link = publisherAlbumUrl.safeParse(await readBoundedJson(request, 512));
       if (!link.success) return error(400, "invalid_album_link");
       const lookupSignal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
-      const artwork = await resolveOpenAlbumArtwork(link.data, {
+      const release = await resolveOpenAlbumArtwork(link.data, {
         contact: access.data.contact,
         rateLimitGate: (api.openArtworkRateGate ?? neonTypographyProviderRateGate)(database.data.DATABASE_URL),
         signal: lookupSignal,
         fetcher: api.playlistFetch,
       });
+      const artwork = release?.artwork;
       if (!artwork && lookupSignal.aborted) return error(503, "artwork_lookup_timeout");
       const typography = artwork && await (api.typography ?? neonTypographyRepository)(database.data.DATABASE_URL)
         .registerOpenArtwork(artwork, AbortSignal.any([request.signal, AbortSignal.timeout(4_000)]), api.playlistFetch)
         .catch(() => undefined);
-      return json({ artwork: artwork ?? null, typography });
+      return json({ artwork: artwork ?? null, program: release?.program, typography });
     }
 
     if (path === "/api/playlists/capabilities" || path === "/api/playlists/import" || path === "/api/playlists/spotify/authorize" ||

@@ -632,23 +632,13 @@ describe("public YouTube imports on protected dev preview", () => {
     }
   });
 
-  it("admits only official YouTube album IDs to the existing protected preview artwork resolver", async () => {
+  it("keeps the preview artwork resolver owner-only when public import is on", async () => {
     const provider = vi.fn<typeof fetch>(async () => new Response(null, { status: 404 }));
     expect((await call(provider, artworkPath, playlistId, { subject: null })).status).toBe(401);
-    expect((await call(provider, artworkPath, playlistId, { requestOrigin: alternate })).status).toBe(403);
-    expect((await call(provider, artworkPath, playlistId, { at: alternate })).status).toBe(403);
-    expect((await call(provider, artworkPath, playlistId, {
-      bindings: { ...preview, ENABLE_PUBLIC_YOUTUBE_IMPORT: undefined },
-    })).status).toBe(403);
-    for (const input of ["PL0123456789_abcdef", "https://example.bandcamp.com/album/open", url]) {
+    for (const input of [playlistId, "PL0123456789_abcdef", "https://example.bandcamp.com/album/open", url]) {
       expect((await call(provider, artworkPath, input)).status).toBe(403);
     }
     expect(provider).not.toHaveBeenCalled();
-    const response = await call(provider, artworkPath, playlistId);
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ artwork: null });
-    expect(provider).toHaveBeenCalledExactlyOnceWith("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false",
-      expect.objectContaining({ credentials: "omit", body: expect.stringContaining(`"browseId":"VL${playlistId}"`) }));
   });
 });
 

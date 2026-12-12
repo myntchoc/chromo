@@ -114,16 +114,13 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
     if (mail?.success && owner !== mail.data.EMAIL_TEST_USER_ID) return error(403, "forbidden");
 
     if (path === "/api/playlists/open-artwork") {
-      const config = parsePlaylistImportEnv(env);
-      const allowed = config?.owner === owner;
-      if (!allowed && !(artworkPreview && config?.publicYouTubePreview)) return error(403, "forbidden");
+      if (owner !== parsePlaylistImportEnv(env)?.owner) return error(403, "forbidden");
       const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
       if (contentType !== "application/json") return error(415, "unsupported_media_type");
       const input = await readBoundedJson(request, 512);
-      const previewPlaylist = previewYoutubePlaylist.safeParse(input);
-      if (!allowed && !previewPlaylist.success) return error(403, "forbidden");
       const database = parseDatabaseEnv(env);
       const lookupSignal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
+      const previewPlaylist = previewYoutubePlaylist.safeParse(input);
       if (previewPlaylist.success) {
         if (!artworkPreview) return error(404, "not_found");
         if (!database.success) return error(503, "provider_not_configured");

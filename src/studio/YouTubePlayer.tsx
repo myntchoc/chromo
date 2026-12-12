@@ -13,7 +13,7 @@ import { Cover, PlaybackMascot } from "../visualizer/Artwork";
 import { albumFonts, recipeFonts } from "../visualizer/album-fonts";
 import type { useOpenAlbumArtwork, usePublishedArtwork } from "../visualizer/local-artwork";
 import { restingBands } from "../visualizer/audio-bands";
-import { generatedPalette, listeningColors, sleeveColors } from "../visualizer/palette";
+import { artworkLighting, generatedPalette, listeningColors, sleeveColors } from "../visualizer/palette";
 import { LyricStage } from "../visualizer/LyricStage";
 import { LyricTranscript } from "../visualizer/LyricTranscript";
 import { needsReadingFont } from "../visualizer/lyric-layout";
@@ -168,6 +168,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
     } as const;
   }, [albumArtist, albumId, albumName, artworkPalette, id]);
   const { recipe, dominant, accentLight, palette } = appearance;
+  const coverLighting = useMemo(() => artworkPalette && artworkLighting(artworkPalette), [artworkPalette]);
   const lighting = accentLight ?? dominant;
   const colors = useMemo(() => listeningColors(recipe, palette, lighting, dominant), [recipe, palette, lighting, dominant]);
   const generatedLabel = themeSource === "generated-album" ? "Generated album theme" : "Generated recording theme";
@@ -480,10 +481,11 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   return <ListeningPage>
     <section ref={player} className="demo-player studio-youtube-layout" aria-labelledby="track-title"
       data-high-contrast={contrast || undefined} data-album-theme={themeSource}
+      data-cover-motion={playing && !reducedMotion && !contrast && Boolean(artworkPalette) || undefined}
       data-album-recognition={recognitionStatus}
       style={{ ...readingStyle, ...shown.roleFonts }}>
       <div className="demo-sleeve" data-theme={recipe} data-artwork-palette={Boolean(artworkPalette) || undefined}
-        style={{ ...sleeveColors(palette), "--display": titleFont.family, "--display-style": titleFont.style } as CSSProperties}>
+        style={{ ...sleeveColors(palette), ...coverLighting, "--display": titleFont.family, "--display-style": titleFont.style } as CSSProperties}>
         <NowPlayingHeader title={heading} artist={artistHeading}
           detail={openCover ? <small className="studio-artwork-credit">
             {openCover.album.license === "preview-experiment" ? <a href={openCover.album.source}>Cover from YouTube Music</a>

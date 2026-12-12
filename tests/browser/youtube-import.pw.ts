@@ -236,6 +236,8 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(activeCover).toBeVisible();
   await expect(artworkSleeve).toHaveCSS("background-color", surface);
   expect(coverRequests).toBe(1);
+  await page.getByRole("button", { name: "Theme inspector" }).click();
+  await expect(page.getByText(/Display type chosen by Chromo for the track title/)).toBeVisible();
 });
 
 
@@ -927,8 +929,6 @@ test("applies eligible remote art across a release and clears it on the next rel
   await expect(player).toHaveAttribute("data-album-theme", "generated-album");
   await expect(player).toHaveAttribute("data-album-recognition", "processed");
   await expect(page.getByRole("link", { name: "Cover from Internet Archive (CC0)" })).toBeVisible();
-  await page.getByRole("button", { name: "Theme inspector" }).click();
-  await expect(page.getByText(/Display type chosen by Chromo for the track title/)).toBeVisible();
 
   await page.getByRole("link", { name: "Library", exact: true }).click();
   pixelsReadable = true;

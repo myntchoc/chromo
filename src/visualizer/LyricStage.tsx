@@ -13,7 +13,6 @@ const typographyCues = {
 } satisfies Record<TypographyDirection["motion"], KeyframeAnimationOptions>;
 
 const noLines: readonly LyricLine[] = [];
-const maxGlideClockGapMs = 500;
 
 function cueText(line: LyricLine, text: string, positionMs: number, activeWord: number, reducedMotion: boolean) {
   if (line.kind === "line" || renderedCueKind(line) === "line") return text;
@@ -139,7 +138,7 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
 
     const previous = incoming.previousElementSibling;
     const advance = continuous && index === before.index + 1 && positionMs > before.positionMs &&
-      positionMs - before.positionMs <= maxGlideClockGapMs && previous instanceof HTMLElement;
+      previous instanceof HTMLElement;
     const start = advance
       ? new DOMMatrixReadOnly(getComputedStyle(list).transform).m42 + before.offset - previous.offsetTop
       : -offset;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { extractBands, restingBands, stripeHeight, stripeLimits } from "../src/visualizer/audio-bands";
-import { artworkProfile, generatedPalette, listeningColors, ratio, type Rgb, type ThemeRecipe } from "../src/visualizer/palette";
+import { artworkLighting, artworkProfile, generatedPalette, listeningColors, ratio, type Rgb, type ThemeRecipe } from "../src/visualizer/palette";
 
 function rgb(color: string): Rgb {
   const byte = (start: number) => Number.parseInt(color.slice(start, start + 2), 16);
@@ -35,6 +35,11 @@ describe("artwork themes", () => {
     expect(ratio(rgb(mascot.body), rgb(surface))).toBeGreaterThanOrEqual(3);
     expect(ratio(rgb(mascot.eye), rgb(mascot.face))).toBeGreaterThanOrEqual(3);
     expect(ratio(rgb(mascot.outline), rgb(mascot.eye))).toBeGreaterThanOrEqual(4.5);
+    for (const tint of Object.values(artworkLighting(result))) {
+      for (const text of [primary, muted, lyricAccent]) {
+        expect(ratio(rgb(text), rgb(tint))).toBeGreaterThanOrEqual(4.5);
+      }
+    }
     assertListeningContrast(listeningColors(result.recipe, result.palette, "rgb(118 145 87)"));
   });
 
@@ -68,6 +73,8 @@ describe("artwork themes", () => {
     expect(result?.dominant).toBe("#0b70be");
     expect(result?.accentLight).toBe("#da412d");
     if (!result?.accentLight) throw new Error("Expected an artwork palette");
+    const wash = artworkLighting(result);
+    expect(wash["--cover-light-base"]).not.toBe(wash["--cover-light-accent"]);
     const [r, , b] = rgb(result.palette.surface);
     expect(b).toBeGreaterThan(r);
     assertListeningContrast(listeningColors(result.recipe, result.palette, result.accentLight, result.dominant));

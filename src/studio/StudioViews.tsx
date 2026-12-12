@@ -27,7 +27,12 @@ const albumSamples = demoTracks.slice(0, 3);
 const playerPath = (trackId: string) => `/player?track=${encodeURIComponent(trackId)}`;
 const entriesRead = (count: number) => count ? ` ${count} ${count === 1 ? "entry" : "entries"} read` : "";
 
-export function StudioHome({ navigate }: { navigate: Navigate }) {
+export function StudioHome({ navigate, resume, collections = [], history = [] }: {
+  navigate: Navigate;
+  resume?: { path: string; title: string };
+  collections?: { key: string; title: string; count: number }[];
+  history?: string[];
+}) {
   const mascot = localAsset("chromo-hero-460.svg");
   return <main className="studio-page studio-home">
     <section className="studio-intro">
@@ -35,12 +40,35 @@ export function StudioHome({ navigate }: { navigate: Navigate }) {
       <p>The album cover sets the colors and type.</p>
       <div className="studio-actions">
         <StudioLink to="/import" navigate={navigate} className="studio-button demo-primary">Import playlist</StudioLink>
-        <StudioLink to="/player" navigate={navigate} className="studio-button">Try demo</StudioLink>
+        <StudioLink to={resume?.path ?? "/player"} navigate={navigate} className="studio-button">{resume ? "Continue listening" : "Try demo"}</StudioLink>
       </div>
     </section>
     {mascot && <div className="studio-record" aria-hidden="true">
       <img src={mascot} width={460} height={265} alt="" />
     </div>}
+    {resume && <section className="studio-home-shelf" aria-label="Continue listening">
+      <h2>Continue listening</h2>
+      <StudioLink to={resume.path} navigate={navigate}>{resume.title}</StudioLink>
+    </section>}
+    {collections.length > 0 && <section className="studio-home-shelf" aria-label="Your playlists">
+      <h2>Your playlists</h2>
+      <div className="studio-collections">
+        {collections.map(({ key, title, count }) => <StudioLink key={key} to={`/library?list=${key}`} navigate={navigate}>
+          <span>{title}</span><small>{count} tracks</small>
+        </StudioLink>)}
+      </div>
+    </section>}
+    {history.length > 0 && <section className="studio-home-shelf" aria-label="Recently played">
+      <h2>Recently played</h2>
+      <div className="studio-collections">
+        {history.flatMap((id) => {
+          const track = demoTracks.find((entry) => entry.id === id);
+          return track ? [<StudioLink key={id} to={playerPath(id)} navigate={navigate}>
+            <span>{track.title}</span><small>{albumLabels[track.theme]}</small>
+          </StudioLink>] : [];
+        })}
+      </div>
+    </section>}
     <section className="studio-albums">
       <h2>Demo albums</h2>
       <ul>
@@ -427,6 +455,7 @@ export function ImportPlaylist({ navigate, onImport, getToken, signInAvailable, 
   }
 
   async function importExport(file: File) {
+    if (signInAvailable === false) return;
     const generation = ++importGeneration.current;
     setPhase("reading");
     setReadingCount(0);
@@ -502,12 +531,12 @@ export function ImportPlaylist({ navigate, onImport, getToken, signInAvailable, 
           </form>
           <div className="studio-export" id="playlist-export-panel" hidden={!showFormat}>
             <label htmlFor="playlist-export">Chromo JSON playlist export</label>
-            <input id="playlist-export" type="file" disabled={reading} accept=".json,application/json" onChange={(event) => {
+            <input id="playlist-export" type="file" disabled={reading || signInAvailable === false} accept=".json,application/json" onChange={(event) => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = "";
               if (file) void importExport(file);
             }} />
-            <p>Import track details, then pair listed entries with your own audio files.</p>
+            <p>{signInAvailable === false ? "Checking your Chromo session…" : "Import track details, then pair listed entries with your own audio files."}</p>
             <a href="/examples/playlist.json" download>Download an example export</a>
           </div>
           {(isSpotify || (maySignIn && !needsSignIn)) && <div className="studio-actions studio-import-links">
@@ -550,10 +579,12 @@ function SpotifyAttribution({ origin, navigate }: { origin: ImportedLibrary["pla
   </aside>;
 }
 
-export function ImportSummary({ navigate, imported }: { navigate: Navigate; imported: ImportedLibrary | null }) {
+export function ImportSummary({ navigate, imported, syncMessage, retrySync }: {
+  navigate: Navigate; imported: ImportedLibrary | null; syncMessage?: string; retrySync?: () => void;
+}) {
   if (!imported) return <main className="studio-page">
     <h1>Import summary unavailable</h1>
-    <p>Playlist imports stay in the tab where they were opened.</p>
+    <p>Playlist exports are saved in your Chromo account when signed in, or in this browser as a guest. Connected service imports stay in this tab.</p>
     <StudioLink to="/import" navigate={navigate} className="studio-button">Import playlist</StudioLink>
   </main>;
 
@@ -604,6 +635,10 @@ export function ImportSummary({ navigate, imported }: { navigate: Navigate; impo
           </div>
         </div>
         {warning && <p>{warning}</p>}
+        {imported.via === "file" && syncMessage && <div className="studio-actions">
+          <p role="status">{syncMessage}</p>
+          {syncMessage.includes("waiting to sync") && <button type="button" onClick={retrySync}>Retry playlist sync</button>}
+        </div>}
         <StudioLink to="/library" navigate={navigate} className="studio-button demo-primary">Open library</StudioLink>
       </article>
       <ImportGuide />
@@ -708,10 +743,16 @@ function LibraryLyricStatus({ track, options = {}, preferences }: {
 export function PlaylistLibrary({
   navigate, imported, clearImport, localPlayback, attachmentPath, getToken, sessionId, onRefresh,
   preferences = defaultPreferences, youtubePath, songOptions = {}, localRecordings, removeLocalRecording,
+  collections, selectedCollection, storageError, syncMessage, retrySync,
 }: {
   navigate: Navigate;
   imported: ImportedLibrary | null;
   clearImport: () => void;
+  collections?: { key: string; title: string; count: number }[];
+  selectedCollection?: string;
+  storageError?: boolean;
+  syncMessage?: string;
+  retrySync?: () => void;
   localPlayback?: Readonly<Record<number, LocalTrack>>;
   localRecordings: readonly LocalTrack[];
   removeLocalRecording: (id: string) => void;
@@ -726,6 +767,8 @@ export function PlaylistLibrary({
   const playlist = imported?.playlist;
   const heading = useRef<HTMLHeadingElement>(null);
   const [trackPage, setTrackPage] = useState(0);
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState("playlist");
   const [refreshMessage, setRefreshMessage] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [readingCount, setReadingCount] = useState(0);
@@ -752,7 +795,12 @@ export function PlaylistLibrary({
   const paginate = imported?.via === "service";
   const pageSize = 20;
   const from = paginate ? trackPage * pageSize : 0;
-  const displayed = playlist && (paginate ? playlist.entries.slice(from, from + pageSize) : playlist.entries);
+  const filter = search.trim().toLocaleLowerCase();
+  const ordered = playlist?.entries.map((item, row) => ({ item, row })).filter(({ item }) =>
+    [item.title, item.artist, item.album].some((name) => name?.toLocaleLowerCase().includes(filter)));
+  if (sort === "title") ordered?.sort((a, b) => a.item.title.localeCompare(b.item.title));
+  if (sort === "artist") ordered?.sort((a, b) => (a.item.artist ?? "").localeCompare(b.item.artist ?? ""));
+  const displayed = paginate ? ordered?.slice(from, from + pageSize) : ordered;
   const unavailable = playlist
     ? playlist.entries.filter((item) => item.availability === "unavailable").length
     : demoPlaylist.filter((item) => item.kind === "unavailable").length;
@@ -824,6 +872,14 @@ export function PlaylistLibrary({
   }
 
   return <main className="studio-page studio-library">
+    {Boolean(collections?.length) && <nav aria-label="Your playlists" className="studio-collections">
+      <StudioLink to="/library?list=demo" navigate={navigate} aria-current={selectedCollection === "demo" ? "page" : undefined}>Demo</StudioLink>
+      {collections?.map(({ key, title, count }) => <StudioLink key={key} to={`/library?list=${key}`} navigate={navigate}
+        aria-current={selectedCollection === key ? "page" : undefined}><span>{title}</span><small>{count} tracks</small></StudioLink>)}
+    </nav>}
+    {syncMessage && <div className="studio-actions"><p role="status">{syncMessage}</p>{(syncMessage.includes("waiting to sync") || syncMessage.includes("could not be loaded")) && <button type="button" onClick={retrySync}>Retry playlist sync</button>}</div>}
+    {storageError && <p role="status">Browser storage is unavailable. Newly saved playlists will stay in this tab.</p>}
+
     <header className="studio-library-heading" data-demo={!playlist || undefined}>
       {!playlist && <Cover theme="blue-hour" />}
       <div><h1 ref={heading} tabIndex={-1}>{playlist?.title ?? "Blue Hour Selects"}</h1><p>{total} entries, {unavailable} unavailable{unsupported > 0 && `, ${unsupported} unsupported`}</p>
@@ -872,20 +928,25 @@ export function PlaylistLibrary({
     {playlist && <p>{attachmentPath ? "Pair listed entries with local audio files you have permission to use."
       : playlist.origin?.provider === "spotify" ? "Spotify imports bring track details into Chromo. Use Open on Spotify to listen."
       : "Imported metadata. Playback depends on separate recording access."}</p>}
+    {playlist && <div className="studio-actions studio-library-filters">
+      <label>Search tracks <input type="search" value={search} onChange={(event) => { setSearch(event.currentTarget.value); setTrackPage(0); }} /></label>
+      <label>Sort <select value={sort} onChange={(event) => { setSort(event.currentTarget.value); setTrackPage(0); }}>
+        <option value="playlist">Playlist order</option><option value="title">Title</option><option value="artist">Artist</option>
+      </select></label>
+    </div>}
+    {filter && !displayed?.length && <p role="status">No matching tracks.</p>}
     {!playlist && <div className="studio-playlist-headings" aria-hidden="true"><span>Track</span><span>Timing</span></div>}
     {/* biome-ignore lint/a11y/noRedundantRoles: Safari can omit the list role when CSS hides its markers. */}
     <ol className="studio-playlist" role="list" data-demo={!playlist || undefined}>
-      {displayed ? displayed.map((item, position) => {
-        const row = from + position;
+      {displayed ? displayed.map(({ item, row }) => {
         const local = localPlayback?.[row];
         const youtube = imported?.via === "service" && item.source === "youtube" ? item.youtubeVideo : undefined;
         const sourceUrl = imported?.via === "service" ? playlistEntryUrl(item, playlist?.origin) : undefined;
         const sourceAction = `Open on ${item.source === "youtube" ? "YouTube" : services[item.source]}`;
         return (
           // The ordered export has no entry IDs and is immutable. Duplicates have independent positions.
-          // biome-ignore lint/suspicious/noArrayIndexKey: Position identifies the imported entry, not its recording.
-          <li key={from + position} className="studio-playlist-row">
-            <span>{String(from + position + 1).padStart(2, "0")}</span>
+          <li key={row} className="studio-playlist-row">
+            <span>{String(row + 1).padStart(2, "0")}</span>
             <span>
               <strong>{item.title}</strong>{item.explicit && <small>Explicit</small>}
               <small>
@@ -928,10 +989,10 @@ export function PlaylistLibrary({
         </li>
       ))}
     </ol>
-    {paginate && total > pageSize && <nav className="studio-actions" aria-label="Playlist pages">
+    {paginate && (ordered?.length ?? 0) > pageSize && <nav className="studio-actions" aria-label="Playlist pages">
       <button type="button" disabled={!trackPage} onClick={() => setTrackPage((page) => page - 1)}>Previous tracks</button>
-      <button type="button" disabled={from + pageSize >= total} onClick={() => setTrackPage((page) => page + 1)}>Next tracks</button>
-      <span role="status">Tracks {from + 1}–{Math.min(total, from + pageSize)} of {total}</span>
+      <button type="button" disabled={from + pageSize >= (ordered?.length ?? total)} onClick={() => setTrackPage((page) => page + 1)}>Next tracks</button>
+      <span role="status">Tracks {from + 1}–{Math.min(ordered?.length ?? 0, from + pageSize)} of {ordered?.length}</span>
     </nav>}
   </main>;
 }

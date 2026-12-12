@@ -161,14 +161,22 @@ export function useOpenAlbumArtwork(
   nextLink: string | undefined,
   getToken?: () => Promise<string | null>,
   playlistId?: string,
+  playbackRevision = 0,
 ) {
   const fallback = recording && location.origin === artworkPreviewOrigin ? previewYoutubePlaylist.safeParse(playlistId).data : undefined;
   const { id, title, durationMs, publisherAlbumUrl } = recording ?? {};
   const link = publisherAlbumUrl ?? fallback;
+  const revision = useRef(playbackRevision);
   const requests = useRef(new Map<string, { controller: AbortController; ready: Promise<OpenAlbumPresentation | undefined>; prefetched: boolean }>());
   const [loaded, setLoaded] = useState(() => new Map<string, OpenAlbumPresentation>());
   useEffect(() => {
     const active = requests.current;
+    if (revision.current !== playbackRevision) {
+      revision.current = playbackRevision;
+      for (const request of active.values()) request.controller.abort();
+      active.clear();
+      setLoaded(new Map());
+    }
     const wanted = new Set(getToken ? [link, fallback, nextLink] : []);
     for (const [url, request] of active) {
       if (wanted.has(url)) continue;
@@ -228,7 +236,7 @@ export function useOpenAlbumArtwork(
       if (current && nextLink && nextLink !== link) void start(nextLink, true);
     });
     return () => { current = false; };
-  }, [link, fallback, nextLink, getToken, id, title, durationMs]);
+  }, [link, fallback, nextLink, getToken, id, title, durationMs, playbackRevision]);
   useEffect(() => {
     const active = requests.current;
     return () => {

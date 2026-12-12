@@ -146,7 +146,8 @@ test("the same album colors reach navigation, transport, slider, and the open so
   await expect(play).not.toHaveCSS("background-color", playColor);
   await expect(slider).toHaveCSS("accent-color", await play.evaluate((button) => getComputedStyle(button).backgroundColor));
   await page.getByRole("link", { name: "Library", exact: true }).click();
-  await expect(page.locator(".chromo-demo")).not.toHaveAttribute("data-listening", /./);
+  await expect(page.locator(".studio-playback")).toHaveAttribute("data-mini", "true");
+  await expect(play).toBeVisible();
 });
 
 test("unavailable display fonts leave playback ready and preserve motion preferences", async ({ page }) => {

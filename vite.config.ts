@@ -1,4 +1,5 @@
 import { existsSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
 
@@ -9,6 +10,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
     "VITE_CLERK_PUBLISHABLE_KEY",
   );
   const hosted = process.env.CF_PAGES === "1";
+  const browserFixtures = !hosted && process.env.CHROMO_BROWSER_FIXTURES === "1";
   const appEnvironment = hosted ? process.env.CHROMO_BUILD_ENV : "local";
   if (hosted && appEnvironment !== "preview" && appEnvironment !== "production") {
     throw new Error("Set CHROMO_BUILD_ENV to preview or production in the Pages build environment.");
@@ -50,6 +52,16 @@ export default defineConfig(({ mode, command, isPreview }) => {
         },
       },
     ],
+    ...(browserFixtures && {
+      build: {
+        rolldownOptions: {
+          input: [
+            resolve("index.html"),
+            resolve("tests/browser/fixtures/playlist-import.html"),
+          ],
+        },
+      },
+    }),
     envPrefix: "VITE_CLERK_PUBLISHABLE_KEY",
     optimizeDeps: { include: ["saxes", "music-metadata"] },
     server: { host: "localhost", strictPort: true },

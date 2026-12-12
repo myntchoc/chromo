@@ -184,10 +184,15 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(page.locator("html")).toHaveAttribute("data-fixture-clock", "Second recording");
   await expect(page.getByRole("button", { name: "Next playlist track" })).toHaveCount(0);
   await page.getByRole("link", { name: "Library", exact: true }).click();
-  await expect(iframe).toHaveCount(0);
+  await expect(page.locator(".studio-playback")).toHaveAttribute("data-mini", "true");
+  const retainedIframe = page.locator(".studio-youtube-video iframe");
+  await expect(retainedIframe).toBeInViewport();
+  await expect(retainedIframe).toHaveAttribute("src", new RegExp(secondVideo));
   await expect(open).toBeVisible();
-  await page.getByRole("link", { name: "Play Second recording, entry 2" }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-fixture-resumed", "1");
+  const requestsBeforeReopen = embedRequests;
+  await page.getByRole("link", { name: "Open now playing" }).click();
+  await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
+  expect(embedRequests).toBe(requestsBeforeReopen);
   await expect(page.locator('.demo-sleeve[data-artwork-palette] .demo-cover img')).toBeVisible();
 
   coverRequests = 0;
@@ -363,7 +368,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   });
 
   await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
-  await page.getByLabel("Playlist URL").fill(`https://music.youtube.com/playlist?list=${playlistId}`);
+  await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
   const open = page.getByRole("link", { name: /^Play .*entry 1$/ });
@@ -702,7 +707,7 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
   expect(await theme()).toEqual(officialGemini);
 });
 
-test("tries the official preview album artwork when a publisher link returns no cover", async ({ page, request }) => {
+test("tries the official preview album artwork when a publisher link returns no cover", async ({ page }) => {
   const fixture = "/tests/browser/fixtures/playlist-import.html";
   const cover = await readFile(new URL("./fixtures/typography-wordmark.png", import.meta.url));
   const sha1 = createHash("sha1").update(cover).digest("hex");
@@ -719,10 +724,11 @@ test("tries the official preview album artwork when a publisher link returns no 
   const lookups: unknown[] = [];
 
   await page.route(`${artworkPreviewOrigin}/**`, async (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 404 });
-    const response = await request.get(`http://127.0.0.1:4188${url.pathname}${url.search}`);
-    await route.fulfill({ response });
+    const { pathname } = new URL(route.request().url());
+    if (pathname !== fixture && !/^\/assets\/[a-z0-9_-]+\.[a-z0-9]+$/i.test(pathname)) {
+      return route.fulfill({ status: 404 });
+    }
+    await route.fulfill({ path: `output/playwright-build${pathname}` });
   });
   await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ body: "" }));
   await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ body: "" }));
@@ -941,6 +947,7 @@ test("applies eligible remote art across a release and clears it on the next rel
   await expect(page.getByRole("heading", { name: "First movement", exact: true })).toBeVisible();
   const sleeve = page.locator(".demo-sleeve[data-artwork-palette]");
   await expect(sleeve.locator(".demo-cover img")).toHaveAttribute("src", coverUrl);
+  await expect(sleeve).toHaveCSS("background-image", /radial-gradient.*radial-gradient/);
   await expect(sleeve).toHaveAttribute("data-theme", /paper-sun|blue-hour|afterimage/);
   await expect(page.getByText("Exact remote edition")).toBeVisible();
   const player = page.locator(".studio-youtube-layout");

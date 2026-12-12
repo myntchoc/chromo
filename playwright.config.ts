@@ -22,7 +22,7 @@ export default defineConfig({
   webServer: [{
     command: "npm run build -- --outDir output/playwright-build && vite preview --outDir output/playwright-build --host 127.0.0.1 --port 4187 --strictPort",
     url: baseURL,
-    env: { CF_PAGES: "0", VITE_CLERK_PUBLISHABLE_KEY: "" },
+    env: { CF_PAGES: "0", VITE_CLERK_PUBLISHABLE_KEY: "", CHROMO_BROWSER_FIXTURES: "1" },
     reuseExistingServer: false,
   }, {
     command: "vite --host 127.0.0.1 --port 4188 --strictPort --bypass-lock",

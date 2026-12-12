@@ -1,3 +1,4 @@
+import { AlbumBackdrop, type QueueItem, StageQueue, type StageSettings, useStageChrome, useStageView } from "../visualizer/ListeningStage";
 import type { CSSProperties } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Preferences } from "../../shared/contracts";
@@ -13,7 +14,7 @@ import { Cover, PlaybackMascot } from "../visualizer/Artwork";
 import { albumFonts, recipeFonts } from "../visualizer/album-fonts";
 import type { useOpenAlbumArtwork, usePublishedArtwork } from "../visualizer/local-artwork";
 import { restingBands } from "../visualizer/audio-bands";
-import { generatedPalette, listeningColors, sleeveColors } from "../visualizer/palette";
+import { artworkLighting, generatedPalette, listeningColors, sleeveColors } from "../visualizer/palette";
 import { LyricStage } from "../visualizer/LyricStage";
 import { LyricTranscript } from "../visualizer/LyricTranscript";
 import { needsReadingFont } from "../visualizer/lyric-layout";
@@ -128,13 +129,16 @@ function systemAccessibility() {
   };
 }
 
-export function YouTubePlayer({ playback, profile: publishedProfile, artwork, openArt, recognitionStatus, onOpenCoverError, getToken, preferences, sourceSettingsReady, previous, next, onEnded, shuffle, lyricsEnabled, enableQueueLyrics, positionKey, positions }: {
+export function YouTubePlayer({ playback, profile: publishedProfile, artwork, openArt, recognitionStatus, onOpenCoverError, getToken, preferences, sourceSettingsReady, previous, next, onEnded, shuffle, lyricsEnabled, enableQueueLyrics, positionKey, positions, queueItems, sourceName, miniature, stageSettings }: {
   playback: YouTubePlayback; profile?: AlbumTypographyProfile | null;
   artwork?: ReturnType<typeof usePublishedArtwork>; openArt?: ReturnType<typeof useOpenAlbumArtwork>; recognitionStatus?: "pending" | "processed"; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
   previous?: () => void; next?: () => void; onEnded?: () => void;
   shuffle?: { enabled: boolean; toggle: () => void };
   lyricsEnabled: boolean; enableQueueLyrics: () => void;
   onOpenCoverError?: () => void;
+  miniature?: boolean;
+  stageSettings?: StageSettings;
+  queueItems: QueueItem[]; sourceName?: string;
   positionKey: string; positions: Map<string, number>;
 }) {
   const { id, title, recording, sourceUrl, live } = playback;
@@ -168,6 +172,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
     } as const;
   }, [albumArtist, albumId, albumName, artworkPalette, id]);
   const { recipe, dominant, accentLight, palette } = appearance;
+  const coverLighting = useMemo(() => artworkPalette && artworkLighting(artworkPalette), [artworkPalette]);
   const lighting = accentLight ?? dominant;
   const colors = useMemo(() => listeningColors(recipe, palette, lighting, dominant), [recipe, palette, lighting, dominant]);
   const generatedLabel = themeSource === "generated-album" ? "Generated album theme" : "Generated recording theme";
@@ -477,13 +482,19 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
     face={shown.track.font} family={shown.trackFamily} axes={shown.track.axes} accessible={contrast} /> : title;
   const artistHeading = artistStyle.font && artistFamily ? <TypographyTitle text={artist} direction={artistStyle.direction}
     face={artistStyle.font} family={artistFamily} axes={artistStyle.axes} accessible={contrast} /> : artist;
+  const stage = useStageView(stageSettings);
+  const [videoExpanded, setVideoExpanded] = useState(false);
+  useStageChrome(player, playing && !miniature && !reducedMotion);
   return <ListeningPage>
-    <section ref={player} className="demo-player studio-youtube-layout" aria-labelledby="track-title"
+    <section ref={player} className="demo-player studio-youtube-layout chromo-stage" data-stage-view={stage.view} data-video-expanded={videoExpanded || undefined} data-lyric-size={stage.size} aria-labelledby="track-title"
       data-high-contrast={contrast || undefined} data-album-theme={themeSource}
+      data-cover-motion={playing && !reducedMotion && !contrast && Boolean(artworkPalette) || undefined}
       data-album-recognition={recognitionStatus}
       style={{ ...readingStyle, ...shown.roleFonts }}>
       <div className="demo-sleeve" data-theme={recipe} data-artwork-palette={Boolean(artworkPalette) || undefined}
-        style={{ ...sleeveColors(palette), "--display": titleFont.family, "--display-style": titleFont.style } as CSSProperties}>
+        style={{ ...sleeveColors(palette), ...coverLighting, "--display": titleFont.family, "--display-style": titleFont.style } as CSSProperties} {...stage.touchHandlers}>
+        {!miniature && !contrast && <AlbumBackdrop base={palette.surface} main={dominant} accent={accentLight ?? palette.accent}
+          moving={playing && !reducedMotion} reducedMotion={reducedMotion} />}
         <NowPlayingHeader title={heading} artist={artistHeading}
           detail={openCover ? <small className="studio-artwork-credit">
             {openCover.album.license === "preview-experiment" ? <a href={openCover.album.source}>Cover from YouTube Music</a>
@@ -494,10 +505,11 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
               openCover.album.source.startsWith("https://commons.wikimedia.org/") ? "Wikimedia Commons" : "Internet Archive"
             } (CC0)</a>}. {artworkPalette ? "Theme by Chromo." : generatedLabel}
           </small> : !artworkPalette ? <small className="studio-artwork-credit">{generatedLabel}</small> : undefined}
-          cover={cover && <Cover theme={recipe} preview={cover} aspectRatio={artwork?.aspectRatio ?? openCover?.aspectRatio}
+          cover={<Cover theme={recipe} preview={cover} aspectRatio={artwork?.aspectRatio ?? openCover?.aspectRatio}
             onError={openCover ? onOpenCoverError : undefined} />}
           mascot={artworkPalette && <PlaybackMascot theme={recipe} palette={palette.mascot} bands={restingBands} />} />
         <div className="studio-youtube-video" ref={host} />
+        {stage.view === "queue" && <StageQueue items={queueItems} current={positionKey} />}
         <section className="demo-lyric-column" aria-label={synced ? "Synced lyrics" : "Lyrics"}>
           <header className="demo-stage-heading">
             <span dir="auto">{profile && album ?
@@ -522,7 +534,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
         </section>
       </div>
       <div className="demo-controls">
-        <div className="demo-transport-track"><div><strong>{heading}</strong><small>YouTube Music</small></div></div>
+        <div className="demo-transport-track"><div><strong>{heading}</strong><small>{sourceName || "YouTube Music"}</small></div></div>
         <div className="demo-transport-buttons">
           {previous && <button type="button" aria-label="Previous playlist track" onClick={previous}>‹</button>}
           <button type="button" className="demo-primary" data-playing={playing || undefined}
@@ -541,6 +553,9 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
             setSeekCount((count) => count + 1);
             transport.current?.seekTo(seconds, true);
           } : undefined} />}
+        {stage.controls}
+        <button className="stage-video-toggle" type="button" aria-pressed={videoExpanded}
+          onClick={() => setVideoExpanded((expanded) => !expanded)}>Video</button>
         {canRetryTiming && <button type="button" onClick={() => retryTiming.current?.()}>Retry player connection</button>}
       </div>
       {lyrics?.kind === "timed" && <>

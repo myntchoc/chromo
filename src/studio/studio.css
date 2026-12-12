@@ -193,6 +193,26 @@
 .studio-playlist-local a { color: var(--green); font-size: .875rem; }
 .studio-playlist-local a:where(:hover) { text-decoration: underline; }
 .studio-youtube-layout { display: grid; gap: .75rem; }
+@media (forced-colors: none) {
+  .studio-youtube-layout:not([data-high-contrast]) .demo-sleeve[data-artwork-palette] {
+    background-image:
+      radial-gradient(ellipse at 82% 22%, color-mix(in srgb, var(--cover-light-accent) min(100%, calc(72% * var(--cover-light-scale, 1))), transparent), transparent 65%),
+      radial-gradient(ellipse at 20% 70%, color-mix(in srgb, var(--cover-light-base) min(100%, calc(72% * var(--cover-light-scale, 1))), transparent), transparent 75%);
+    background-size: 125% 130%;
+    background-position: 50% 50%, 50% 50%;
+  }
+}
+@media (forced-colors: none) and (prefers-reduced-motion: no-preference) {
+  .studio-youtube-layout:not([data-high-contrast]) .demo-sleeve[data-artwork-palette] {
+    animation: studio-cover-flow 24s ease-in-out infinite alternate paused;
+  }
+  .studio-youtube-layout[data-cover-motion] .demo-sleeve[data-artwork-palette] {
+    animation-play-state: running;
+  }
+}
+@keyframes studio-cover-flow {
+  to { background-position: 100% 0%, 0% 100%; }
+}
 .studio-youtube-layout .demo-transport-buttons [aria-pressed="true"] {
   color: var(--control-ink);
   background-color: var(--green);

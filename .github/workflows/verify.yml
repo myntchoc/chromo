@@ -82,12 +82,13 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
+      # Both Chromium jobs and the production smoke use the default headless shell.
       - name: Install the shard browser
-        run: ./node_modules/.bin/playwright install --with-deps "$BROWSER"
+        run: ./node_modules/.bin/playwright install --with-deps --only-shell "$BROWSER"
         env:
           BROWSER: ${{ matrix.browser }}
       - name: Verify browser behavior
-        run: npm run test:browser -- --reporter=dot --project="$FIRST_PROJECT" --project="$SECOND_PROJECT"
+        run: npm run test:browser -- --reporter=dot,github --project="$FIRST_PROJECT" --project="$SECOND_PROJECT"
         env:
           FIRST_PROJECT: ${{ matrix.first_project }}
           SECOND_PROJECT: ${{ matrix.second_project }}
@@ -216,7 +217,7 @@ jobs:
           CHROMO_BUILD_ENV: production
           VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
       - name: Install Chromium for the production smoke test
-        run: ./node_modules/.bin/playwright install --with-deps chromium
+        run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium
       - name: Deploy the verified main commit and smoke-test production
         run: node scripts/deploy-production.mjs
         env:

@@ -23,11 +23,11 @@
   align-items: stretch;
   gap: 0 clamp(2rem, 6vw, 7rem);
   padding: clamp(1.3rem, 4vh, 3.8rem) var(--stage-gutter) 1rem;
-  min-block-size: max(29rem, calc(100svh - 12.3rem));
+  min-block-size: max(29rem, calc(100svh - 14.8rem));
   border: 0;
   background-color: var(--sleeve);
 }
-.studio-playback[data-stage-fullscreen] .chromo-stage .demo-sleeve { min-block-size: max(29rem, calc(100svh - 8rem)); }
+.studio-playback[data-stage-fullscreen] .chromo-stage .demo-sleeve { min-block-size: max(29rem, calc(100svh - 10.5rem)); }
 .chromo-stage:not([data-fullscreen]) .demo-sleeve::before,
 .chromo-stage:not([data-fullscreen]) .demo-sleeve::after,
 .chromo-stage:not([data-fullscreen]) .demo-now-playing::before { content: none; }
@@ -57,7 +57,7 @@
   max-inline-size: 100%;
 }
 .chromo-stage:not([data-fullscreen]) .demo-now-playing .demo-cover {
-  width: min(100%, max(13rem, calc(100svh - 25rem)), 42rem);
+  width: min(100%, max(13rem, calc(100svh - 26.75rem)), 42rem);
   max-block-size: none;
   margin-inline: 0;
   border: 0;

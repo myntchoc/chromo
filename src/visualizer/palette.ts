@@ -22,7 +22,7 @@ type Palette = {
   mascot: MascotPalette;
 };
 
-export type ArtworkProfile = { recipe: ThemeRecipe; palette: Palette; dominant: string; accentLight?: string };
+type PaletteProfile = { recipe: ThemeRecipe; palette: Palette; dominant: string; accentLight?: string };
 const dark: Rgb = [16, 16, 16];
 const light: Rgb = [248, 248, 248];
 
@@ -77,7 +77,7 @@ function readable(color: Rgb, bg: Rgb, minimum = 4.5): Rgb {
 const hex = (rgb: Rgb) => `#${rgb.map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 const chroma = (rgb: Rgb) => Math.max(...rgb) - Math.min(...rgb);
 
-export function artworkProfile(pixels: Uint8ClampedArray): ArtworkProfile | undefined {
+export function artworkProfile(pixels: Uint8ClampedArray): PaletteProfile | undefined {
   const bins = new Map<number, { count: number; red: number; green: number; blue: number }>();
   let area = 0;
   let lightness = 0;
@@ -114,8 +114,22 @@ export function artworkProfile(pixels: Uint8ClampedArray): ArtworkProfile | unde
     return [{ color, score: Math.sqrt(count) * chroma * distance }];
   });
   const distinct = candidates.sort((a, b) => b.score - a.score)[0]?.color;
+  return paletteProfile(base, distinct, lightness / area > 0.39);
+}
+
+export function generatedPalette(identity: readonly string[]) {
+  let hash = 0x811c9dc5;
+  for (const character of JSON.stringify(identity)) {
+    hash = Math.imul(hash ^ (character.codePointAt(0) ?? 0), 0x01000193);
+  }
+  const channel = (shift: number) => 32 + Math.round(((hash >>> shift) & 255) * 0.75);
+  const base: Rgb = [channel(0), channel(8), channel(16)];
+  const accent = mix([base[2], base[0], base[1]], [248, 218, 166], 0.38);
+  return paletteProfile(base, accent, (hash & 0x01000000) !== 0);
+}
+
+function paletteProfile(base: Rgb, distinct: Rgb | undefined, bright: boolean): PaletteProfile {
   const accent = distinct ?? base;
-  const bright = lightness / area > 0.39;
   const recipe = chroma(base) > 142 ? "afterimage" : bright ? "paper-sun" : "blue-hour";
   const surface = mix(bright ? light : dark, base, bright ? 0.22 : 0.3);
   const ink = readable(bright ? dark : light, surface, 7);

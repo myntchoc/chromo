@@ -1,4 +1,4 @@
-import { isSinglePhraseCue, type LyricLine, type Lyrics, type WordCue } from "./lyric-timeline";
+import { isSinglePhraseCue, lineText, type LyricLine, type Lyrics, type WordCue } from "./lyric-timeline";
 
 const lineTag = /\[(\d{1,3}):([0-5]\d)(?:\.(\d{1,3}))?\]/gy;
 const wordTag = /<(\d{1,3}):([0-5]\d)(?:\.(\d{1,3}))?>/g;
@@ -72,7 +72,20 @@ export function parseLocalLyrics(source: string, durationMs: number): Lyrics {
     }
   }
   if (timed.length && plain.length) throw new Error("The lyric file mixes lines with and without timestamps.");
-  const [first, ...rest] = timed.sort((a, b) => a.startMs - b.startMs);
+  const grouped: LyricLine[] = [];
+  for (const line of timed.sort((a, b) => a.startMs - b.startMs)) {
+    const previous = grouped.at(-1);
+    if (previous?.startMs !== line.startMs) {
+      grouped.push(line);
+      continue;
+    }
+    const endMs = previous.endMs !== undefined && line.endMs !== undefined
+      ? Math.max(previous.endMs, line.endMs) : undefined;
+    grouped[grouped.length - 1] = {
+      kind: "line", id: previous.id, startMs: line.startMs, endMs, text: `${lineText(previous)}\n${lineText(line)}`,
+    };
+  }
+  const [first, ...rest] = grouped;
   if (first) return { kind: "timed", lines: [first, ...rest] };
   if (plain.length) return { kind: "plain", lines: plain };
   throw new Error("The lyric file does not contain any lyrics.");

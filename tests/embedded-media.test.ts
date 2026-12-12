@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEmbeddedMediaReader } from "../src/visualizer/embedded-media";
 
@@ -45,6 +46,8 @@ describe("local audio tag reads", () => {
     worker.dispatchEvent(new MessageEvent("message", { data: latestMedia }));
     await expect(latest).resolves.toEqual(latestMedia);
     expect(workers).toHaveLength(1);
+    expect(getEventListeners(worker, "message")).toHaveLength(0);
+    expect(getEventListeners(worker, "error")).toHaveLength(1);
     reader.close();
   });
 

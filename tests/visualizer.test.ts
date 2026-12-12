@@ -12,7 +12,7 @@ import { resolvePlaybackSources } from "../src/visualizer/playback-sources";
 import { type LyricCandidate, selectLyrics } from "../src/visualizer/sources";
 import { changeSourceOffset, sourceOffset } from "../src/visualizer/source-options";
 import { readStoredSongOptions, saveStoredSongOptions, songOptionsPrefix } from "../src/studio/song-options";
-import { activeLineIndex, activeWordIndex, lineStart, lineText, lyricsTier, type LyricLine, type Lyrics } from "../shared/lyric-timeline";
+import { activeLineIndex, activeWordIndex, lineStart, lineText, lyricsTier, lyricsWithDisplayEnds, type LyricLine, type Lyrics, soundingLineIndex, vocalLinesByLane } from "../shared/lyric-timeline";
 
 describe("embedded lyric timing", () => {
   it("preserves authored word timestamps and attributes the source to the selected playback asset", () => {
@@ -205,6 +205,13 @@ describe("local lyric file normalization", () => {
     ]);
   });
 
+  it("displays both LRC lines that start together", () => {
+    const lyrics = parseLocalLyrics("[00:01]First line\n[00:01]Second line\n[00:05]Next line", 7000);
+    if (lyrics.kind !== "timed") throw new Error("Expected timed file");
+    const active = lyrics.lines[activeLineIndex(lyrics.lines, 2500)];
+    expect(active && lineText(active)).toBe("First line\nSecond line");
+  });
+
   it("preserves exact enhanced cues and falls back to line sync when a line is partially timed", () => {
     const lyrics = parseLocalLyrics("[00:01]<00:01.2>One <00:02.0>word<00:03>\n[00:05]Some <00:05.7>text", 16_000);
     if (lyrics.kind !== "timed") throw new Error("Expected mixed file");
@@ -239,6 +246,19 @@ describe("local lyric file normalization", () => {
 });
 
 describe("normalized JSON lyric import", () => {
+  it("keeps a lead cue active when a backing voice starts", () => {
+    const lyrics = parseLyricJson(JSON.stringify({ kind: "timed", lines: [
+      { id: "lead", kind: "line", text: "Lead", startMs: 1000, lane: { kind: "vocal", id: "lead" } },
+      { id: "backing", kind: "line", text: "Backing", startMs: 2000, endMs: 4000, lane: { kind: "background", id: "backing" } },
+      { id: "next", kind: "line", text: "Next", startMs: 5000, lane: { kind: "vocal", id: "lead" } },
+    ] }), 7000);
+    const display = lyricsWithDisplayEnds(lyrics, 7000);
+    if (display.kind !== "timed") throw new Error("Expected timed file");
+    const activeIds = (at: number) => vocalLinesByLane(display.lines).flatMap((lane) => lane[soundingLineIndex(lane, at)]?.id ?? []);
+    expect(activeIds(2500)).toEqual(["lead", "backing"]);
+    expect(activeIds(5000)).toEqual(["next"]);
+  });
+
   it("plays the original demo fixture with exact word and line timing", () => {
     const sample = readFileSync("public/examples/lyrics.json", "utf8");
     const lyrics = parseLyricJson(sample, 16_000);

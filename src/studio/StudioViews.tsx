@@ -455,6 +455,7 @@ export function ImportPlaylist({ navigate, onImport, getToken, signInAvailable, 
   }
 
   async function importExport(file: File) {
+    if (signInAvailable === false) return;
     const generation = ++importGeneration.current;
     setPhase("reading");
     setReadingCount(0);
@@ -530,12 +531,12 @@ export function ImportPlaylist({ navigate, onImport, getToken, signInAvailable, 
           </form>
           <div className="studio-export" id="playlist-export-panel" hidden={!showFormat}>
             <label htmlFor="playlist-export">Chromo JSON playlist export</label>
-            <input id="playlist-export" type="file" disabled={reading} accept=".json,application/json" onChange={(event) => {
+            <input id="playlist-export" type="file" disabled={reading || signInAvailable === false} accept=".json,application/json" onChange={(event) => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = "";
               if (file) void importExport(file);
             }} />
-            <p>Import track details, then pair listed entries with your own audio files.</p>
+            <p>{signInAvailable === false ? "Checking your Chromo session…" : "Import track details, then pair listed entries with your own audio files."}</p>
             <a href="/examples/playlist.json" download>Download an example export</a>
           </div>
           {(isSpotify || (maySignIn && !needsSignIn)) && <div className="studio-actions studio-import-links">

@@ -41,3 +41,12 @@ test("two guest tabs preserve each other's playlist exports", async ({ page, con
   await expect(playlists.getByRole("link", { name: /Afternoon mix/ })).toBeVisible();
   await expect(playlists.getByRole("link", { name: /Evening mix/ })).toBeVisible();
 });
+
+test("a playlist export waits until the signed-in session is known", async ({ page }) => {
+  await page.goto("http://127.0.0.1:4188/tests/browser/fixtures/playlist-import.html?pendingImport=1");
+  await page.getByRole("button", { name: "Use export file" }).click();
+  await expect(page.getByLabel("Chromo JSON playlist export")).toBeDisabled();
+  await page.getByRole("button", { name: "Resolve test session" }).click();
+  await page.getByRole("button", { name: "Use export file" }).click();
+  await expect(page.getByLabel("Chromo JSON playlist export")).toBeEnabled();
+});

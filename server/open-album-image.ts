@@ -1,12 +1,17 @@
 import type { z } from "zod";
 import { archiveArtworkUrl, commonsArtworkUrl, maxOpenAlbumArtworkBytes, type openAlbumArtwork } from "../shared/open-album-artwork";
+import { retryAfterSeconds } from "./retry-after";
 
 export async function imageDigest(algorithm: "SHA-1" | "SHA-256", bytes: ArrayBuffer) {
   const digest = new Uint8Array(await crypto.subtle.digest(algorithm, bytes));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export class OpenArtworkSourceUnavailable extends Error {}
+export class OpenArtworkSourceUnavailable extends Error {
+  constructor(message: string, options?: ErrorOptions, readonly retryAfter = 1) {
+    super(message, options);
+  }
+}
 
 export async function readCoverBytes(url: string, signal: AbortSignal, fetcher = fetch) {
   const archive = archiveArtworkUrl.safeParse(url).success;
@@ -28,7 +33,8 @@ export async function readCoverBytes(url: string, signal: AbortSignal, fetcher =
   }
   if (response.status === 408 || response.status === 429 || response.status >= 500) {
     await response.body?.cancel();
-    throw new OpenArtworkSourceUnavailable(`Artwork source responded with ${response.status}`);
+    const retry = retryAfterSeconds(response.headers.get("retry-after"), Date.now()) ?? (response.status === 429 ? 60 : 1);
+    throw new OpenArtworkSourceUnavailable(`Artwork source responded with ${response.status}`, undefined, retry);
   }
   const mime = response.headers.get("content-type")?.split(";")[0];
   if (!response.ok || !response.body || !mime || !["image/jpeg", "image/png", "image/webp"].includes(mime)) {

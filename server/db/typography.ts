@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/neon-http";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { type openAlbumArtwork, openAlbumTypography } from "../../shared/open-album-artwork";
-import { imageDigest, readOpenAlbumImage } from "../open-album-image";
+import { imageDigest, OpenArtworkSourceUnavailable, readOpenAlbumImage } from "../open-album-image";
 import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
@@ -212,7 +212,12 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       const existing = await readReceipt();
       if (existing) return existing;
 
-      const image = await readOpenAlbumImage(artwork, signal, fetcher);
+      const image = await readOpenAlbumImage(artwork, signal, fetcher).catch(async (error: unknown) => {
+        if (!(error instanceof OpenArtworkSourceUnavailable) || error.retryAfter > 1 || signal.aborted) throw error;
+        await new Promise<void>((resume) => setTimeout(resume, error.retryAfter * 1_000));
+        signal.throwIfAborted();
+        return readOpenAlbumImage(artwork, signal, fetcher);
+      });
       if (!image) return;
       const release = edition.safeParse({
         key, title: artwork.title, artist: artwork.artist, edition: "Canonical edition", artworkHash: image.sha256,

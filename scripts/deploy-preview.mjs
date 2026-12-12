@@ -5,6 +5,7 @@ import { cp, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { typographyQueues } from "./pages-typography-deploy.mjs";
 
 const projectName = "chromo-dev";
 const branch = "dev";
@@ -53,6 +54,7 @@ assert.equal(git("rev-parse", "HEAD"), sha);
 const current = await project();
 const config = current.deployment_configs.preview;
 const expected = config.env_vars;
+const producers = typographyQueues(config, "preview");
 assert.ok(expected?.APP_ENV?.value === "preview" && expected?.APP_URL?.value === origin, "Preview runtime origin or mode is incorrect");
 assert.ok(clerkKey?.startsWith("pk_test_") && clerkKey === expected.CLERK_PUBLISHABLE_KEY?.value, "Preview Clerk build and runtime keys must match");
 for (const name of ["PREVIEW_ACCESS_DIGEST", "CLERK_SECRET_KEY", "DATABASE_URL"]) {
@@ -61,7 +63,7 @@ for (const name of ["PREVIEW_ACCESS_DIGEST", "CLERK_SECRET_KEY", "DATABASE_URL"]
 assert.ok(config.compatibility_flags?.includes("fetch_redirect_error"), "Missing preview redirect protection");
 const unsupported = Object.entries(config).filter(([key, value]) =>
   !["env_vars", "compatibility_date", "compatibility_flags", "always_use_latest_compatibility_date",
-    "placement", "fail_open", "build_image_major_version", "usage_model", "wrangler_config_hash"].includes(key) &&
+    "placement", "fail_open", "build_image_major_version", "usage_model", "wrangler_config_hash", "queue_producers"].includes(key) &&
   value != null && Object.keys(value).length > 0).map(([key]) => key);
 assert.equal(unsupported.length, 0, `Unexpected preview settings: ${unsupported.join(", ")}`);
 assert.ok(isProtected(await request(`${origin}/api/health`)), "Preview is publicly accessible");
@@ -80,8 +82,11 @@ try {
     writeFile(join(release, "wrangler.json"), JSON.stringify({
       name: projectName, pages_build_output_dir: "dist", compatibility_date: config.compatibility_date,
       compatibility_flags: config.compatibility_flags, ...(config.placement?.mode ? { placement: config.placement } : {}),
-      env: { preview: { vars: Object.fromEntries(Object.entries(expected)
-        .filter(([, binding]) => binding.type === "plain_text").map(([name, binding]) => [name, binding.value])) } },
+      env: { preview: {
+        vars: Object.fromEntries(Object.entries(expected).filter(([, binding]) =>
+          binding.type === "plain_text").map(([name, binding]) => [name, binding.value])),
+        ...(producers.length ? { queues: { producers } } : {}),
+      } },
     }), { mode: 0o600 }),
   ]);
   const ref = await request("https://api.github.com/repos/myntchoc/chromo/git/ref/heads/dev", {
@@ -110,6 +115,7 @@ try {
           latest.aliases?.includes(origin)) {
         verifyBindings(updated.deployment_configs.preview.env_vars, expected);
         verifyBindings(latest.env_vars, expected);
+        assert.deepEqual(typographyQueues(updated.deployment_configs.preview, "preview"), producers);
         deployment = latest;
         break;
       }

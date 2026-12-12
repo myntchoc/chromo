@@ -79,12 +79,24 @@ function durationMs(value: string | undefined) {
   return ms > 0 && Number.isSafeInteger(ms) ? ms : undefined;
 }
 
-function recordingEdition(description: string | undefined) {
+function albumLinkWords(text: string) {
+  return text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+function recordingEdition(description: string | undefined, title: string) {
   if (!description) return;
   const links = new Set<string>();
-  for (const match of description.matchAll(/^\s*(?:download|buy|stream|listen to) (?:(?:this|the) (?:recording|album|audio files)(?: +\([^()\r\n]{1,60}\))?\s*:?|the entire [^:\r\n]{1,150}:)\s*(https?:\/\/[^\s<>]+)/gim)) {
-    const url = publisherAlbumUrl.safeParse(match[1]?.replace(/^http:/i, "https:")).data;
-    if (url) links.add(url);
+  for (const [, album, link] of description.matchAll(/^\s*(?:download|buy|stream|listen to) (?:(?:this|the) (?:recording|album|audio files)(?: +\([^()\r\n]{1,60}\))?\s*:?|the entire [^:\r\n]{1,150}:|the ([^():<>\r\n]{2,120}?)(?: +\([^()\r\n]{1,60}\))? *:)\s*(https?:\/\/[^\s<>]+)/gim)) {
+    const url = publisherAlbumUrl.safeParse(link?.replace(/^http:/i, "https:")).data;
+    if (!url) continue;
+    if (album) {
+      // Descriptions may also promote other releases. Corroborate a named link before keeping it.
+      const label = albumLinkWords(album);
+      const slug = albumLinkWords(url.slice(url.lastIndexOf("/") + 1));
+      if (!label || !` ${albumLinkWords(title)} `.includes(` ${label} `)
+        || !` ${slug} `.includes(` ${label} `)) continue;
+    }
+    links.add(url);
   }
   if (links.size === 1) return [...links][0];
 }
@@ -95,7 +107,7 @@ function withVideoDetails(entry: PlaylistEntry, video: VideoDetails | null | und
   const live = video?.snippet?.liveBroadcastContent;
   const broadcast = live === "live" || live === "upcoming" ? live : undefined;
   const edition = video?.status?.privacyStatus === "public" && !broadcast
-    ? recordingEdition(video.snippet?.description) : undefined;
+    ? recordingEdition(video.snippet?.description, entry.title) : undefined;
   return {
     ...entry,
     youtubeVideo: { embedAllowed: video?.status?.embeddable, broadcast, ...(edition ? { publisherAlbumUrl: edition } : {}) },

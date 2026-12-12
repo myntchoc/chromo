@@ -38,12 +38,15 @@ function variationNumbers(title: string, work: string, movement?: string) {
   if (namedPrefix?.[2] && movement && phrase(movement, namedPrefix[2])) return String(Number(namedPrefix[1]));
 }
 
-function matchesCatalogMovement(recording: string, title: string) {
+function bwvNumbers(title: string) {
+  return Array.from(title.matchAll(/\bbwv\s+(\d+)\b(?:\s*(?:[-–—]|\bto\b)\s*(\d+)\b)?/gi),
+    ([, first, last]) => last ? `${first}-${last}` : first);
+}
+
+function matchesCatalogMovement(recording: string, supplied: ReturnType<typeof bwvNumbers>, title: string) {
   const track = workAndMovement(title);
   if (!track) return false;
-  const name = words(title);
-  const catalogBwv = name.match(/\bbwv (\d+)\b/)?.[1];
-  const supplied = Array.from(recording.matchAll(/\bbwv (\d+)\b/g), (match) => match[1]);
+  const [catalogBwv] = bwvNumbers(title);
   if (catalogBwv && supplied.length > 0 && (supplied.length !== 1 || supplied[0] !== catalogBwv)) return false;
   const movements = Array.from(recording.matchAll(/\b(prelude|fugue)(?: (?:no )?([ivxlc]+|\d+)\b)?/g));
   const scoredMovement = track.movement.match(/^(prelude|fugue) ([ivxlc]+|\d+)\b/);
@@ -69,15 +72,18 @@ export function matchesOpenAlbumRecording(
   if (!title) return false;
 
   const artist = words(album.artist);
+  const supplied = bwvNumbers(recording.title);
   const durationAndTitleMatches = program.filter((track) =>
     (track.durationMs === undefined || Math.abs(durationMs - track.durationMs) <= 8_000) &&
-    (inContext(title, words(track.title), artist) || matchesCatalogMovement(title, track.title)));
+    (inContext(title, words(track.title), artist) || matchesCatalogMovement(title, supplied, track.title)));
   if (durationAndTitleMatches.length === 1 && durationAndTitleMatches[0]?.durationMs !== undefined) return true;
 
   if (program.length < 2 || !program.every((track) => track.durationMs !== undefined)) return false;
   const total = program.reduce((sum, track) => sum + (track.durationMs ?? 0), 0);
   // An album video can include a few seconds of credits and transitions between movements.
   if (Math.abs(durationMs - total) > Math.max(5_000, Math.min(45_000, total * 0.01))) return false;
+  const editionNumbers = bwvNumbers(album.title);
+  if (editionNumbers.length > 0 && supplied.some((number) => !editionNumbers.includes(number))) return false;
   if (inContext(title, words(album.title), artist)) return true;
   const work = workAndMovement(program[0]?.title ?? "")?.name;
   return Boolean(work && phrase(workName(album.title), work) && phrase(workName(recording.title), work) &&

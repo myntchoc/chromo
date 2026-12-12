@@ -12,7 +12,7 @@ import type { LocalTrack, PlaybackTrack } from "../visualizer/playback";
 import { Player } from "../visualizer/Player";
 import { useLyricAccess } from "../visualizer/remote-lyrics";
 import type { SongOptions } from "../visualizer/source-options";
-import { useTypographyProfile } from "../visualizer/typography";
+import { useTypographyProfile, withReviewedTypography } from "../visualizer/typography";
 import { createUnisonCache } from "../visualizer/unison-cache";
 import { LocalAudio } from "./LocalAudio";
 import { StudioLink } from "./navigation";
@@ -113,11 +113,20 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const presentation = albumPresentation.profile ? albumPresentation : evenRow ? evenPresentation : oddPresentation;
   const openArt = useOpenAlbumArtwork(youtubePlayback?.live ? undefined : youtubePlayback,
     nextYoutube?.live ? undefined : nextYoutube?.publisherAlbumUrl, getToken);
-  const openProfile = useTypographyProfile(openArt?.typography?.reference);
-  const matchesPublishedCover = openArt?.typography && openArt.typography.sha256 === presentation.profile?.edition.artworkHash &&
-    presentation.profile.edition.references.some(({ provider, id }) =>
-      provider === openArt.album.reference.provider && id === openArt.album.reference.id);
-  const playerProfile = openProfile ?? (!openArt || matchesPublishedCover ? presentation.profile : undefined);
+  const openCover = openArt?.displayReady ? openArt : undefined;
+  const inferred = useTypographyProfile(openArt?.typography?.reference);
+  function profileForOpenArtwork(profile: typeof inferred) {
+    if (openArt?.typography && openArt.typography.sha256 === profile?.edition.artworkHash &&
+        profile.edition.references.some(({ provider, id }) =>
+          provider === openArt.album.reference.provider && id === openArt.album.reference.id)) return profile;
+  }
+  const openProfile = profileForOpenArtwork(inferred);
+  const published = presentation.profile;
+  const exactPublished = profileForOpenArtwork(published);
+  const playerProfile = useMemo(() => exactPublished ? withReviewedTypography(exactPublished, openProfile)
+    : openCover ? openProfile : published, [exactPublished, openProfile, openCover, published]);
+  const recognition = openArt?.typography ? openProfile : playerProfile;
+  const recognitionStatus = recognition?.recognitionPending ? "pending" : recognition?.modelVersion ? "processed" : undefined;
   const demo = youtubeRoute ? undefined : trackId ? demoTracks.find((sample) => sample.id === trackId) : demoTracks[0];
   const paired = useMemo(() => Object.values(library?.files ?? {}), [library?.files]);
   const pairedTrack = paired.find((file) => file.id === trackId);
@@ -294,7 +303,8 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
     <div ref={page} id="studio-content" tabIndex={-1}>
       {pathname === "/player" ? youtubePlayback ? <YouTubePlayer
         key={`${library?.key}:${youtubeRow}`} playback={youtubePlayback}
-        profile={playerProfile} artwork={openArt ? undefined : presentation.artwork} openArt={openArt} getToken={getToken}
+        profile={playerProfile} artwork={openCover ? undefined : presentation.artwork} openArt={openCover}
+        recognitionStatus={recognitionStatus} getToken={getToken}
         preferences={preferences} sourceSettingsReady={settings.ready}
         positionKey={`${library?.key}:${youtubeRow}:${youtubePlayback.id}`} positions={youtubePositions}
         lyricsEnabled={youtubeLyricsLibrary === library?.key}

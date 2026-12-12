@@ -631,19 +631,30 @@ test("applies eligible remote art across a release and clears it on the next rel
   let pixelsReadable = true;
   let withAttribution = false;
   let includeRelated = false;
+  let sameCuratedEdition = false;
+  let remoteUnreachable = false;
+  let recognitionPending = false;
   let allowRuntimeCover: Promise<void> | undefined;
   let delayedUnavailable: Promise<void> | undefined;
-  await page.route((url) => [coverUrl, attributedCoverUrl].includes(url.href), (route) => route.fulfill({
-    contentType: "image/png", body: cover, headers: {
-      "cache-control": "no-store", "access-control-allow-origin": pixelsReadable ? "*" : "https://unrelated.example",
-    },
-  }));
+  await page.route((url) => [coverUrl, attributedCoverUrl].includes(url.href), (route) => remoteUnreachable
+    ? route.abort()
+    : route.fulfill({
+      contentType: "image/png", body: cover, headers: {
+        "cache-control": "no-store", "access-control-allow-origin": pixelsReadable ? "*" : "https://unrelated.example",
+      },
+    }));
   await page.route(`**/api/typography/asset?hash=${fontHash}`, (route) =>
     route.fulfill({ body: fontBytes, contentType: "font/woff2" }));
   await page.route(`**/api/typography/asset?hash=${sha256}`, (route) =>
     route.fulfill({ body: cover, contentType: "image/png" }));
   await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ body: "" }));
   await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ body: "" }));
+  await page.route("**/api/typography/override?*", (route) => {
+    const release = new URL(route.request().url()).searchParams.get("release");
+    return route.fulfill({ json: { version: 1,
+      value: sameCuratedEdition && release === "fixture.reviewed-cover" ? { material: "chrome" } : null,
+    } });
+  });
   await page.route("**/api/typography/profile?*", (route) => {
     const id = new URL(route.request().url()).searchParams.get("id");
     const exact = id === exactCover.id;
@@ -651,18 +662,23 @@ test("applies eligible remote art across a release and clears it on the next rel
       id: "reviewed-cover-profile", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
       resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: null, modelVersion: null,
       edition: { key: "fixture.reviewed-cover", title: "Reviewed cover", artist: "Fixture artist",
-        edition: "Original", artworkHash: null, references: [{ provider: "youtube", id }, exactRelease], evidence: "Browser fixture." },
+        edition: "Original", artworkHash: sameCuratedEdition ? sha256 : null,
+        references: [{ provider: "youtube", id }, exactRelease], evidence: "Browser fixture." },
       cover: { hash: sha256, source: "https://example.com/approved", rightsHolder: "Fixture creator", license: "Fixture license" },
-      direction: neutralDirection, recognition: null, roles: {},
+      direction: neutralDirection, recognition: null, roles: sameCuratedEdition ? {
+        "track-title": { method: "verified-original", alternatives: [], font: inferredTitleFont },
+      } : {},
     } } });
     if (exact && ++exactProfileRequests === 1) return route.fulfill({ status: 503 });
     return route.fulfill({ json: { profile: exact ? {
-      id: "verified-cover-profile", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
-      resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: null, modelVersion: "worker",
+      id: "verified-cover-profile", schemaVersion: 1, status: recognitionPending ? "provisional" : "resolved", resolverVersion: "fixture",
+      resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: null, modelVersion: recognitionPending ? null : "worker",
+      ...(recognitionPending && { recognitionPending: true }),
       edition: { key: "fixture.exact-cover", title: "Exact remote edition", artist: "Fixture artist",
         edition: "Original", artworkHash: sha256, references: [exactCover, exactRelease], evidence: "Browser fixture." },
       direction: neutralDirection, recognition: null, roles: {
-        "album-title": { method: "visual-match", alternatives: [], font: inferredTitleFont },
+        "album-title": sameCuratedEdition ? { method: "neutral-fallback", alternatives: [] }
+          : { method: "visual-match", alternatives: [], font: inferredTitleFont },
         "track-title": { method: "neutral-fallback", alternatives: [] },
       },
     } : null } });
@@ -872,4 +888,30 @@ test("applies eligible remote art across a release and clears it on the next rel
   await expect(player.locator(".demo-cover img")).toHaveAttribute("src", attributedCoverUrl);
   await expect(player).toHaveAttribute("data-album-recognition", "processed");
   expect(lookups - lastLookup).toBe(1);
+
+  sameCuratedEdition = true;
+  remoteUnreachable = true;
+  recognitionPending = true;
+  await page.clock.install();
+  const failedDisplay = page.waitForEvent("requestfailed", (request) =>
+    request.url() === attributedCoverUrl && request.resourceType() === "image");
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.getByRole("link", { name: "Play First movement, entry 1" }).click();
+  await failedDisplay;
+  await expect(player.locator(".demo-cover img")).toHaveAttribute("src", /^data:image\/png/);
+  await expect(player).toHaveAttribute("data-album-theme", "artwork");
+  await expect(player).toHaveAttribute("data-album-recognition", "pending");
+  await page.getByRole("button", { name: "Album typography", exact: true }).click();
+  await expect(page.getByText("Cover lettering analysis in progress")).toBeVisible();
+  const title = player.locator("#track-title .album-typography-title");
+  await expect(title).toHaveCSS("font-family", inferredFamily);
+  await expect(page.locator(".album-typography-preview [data-material=chrome]")).toBeVisible();
+
+  recognitionPending = false;
+  await page.clock.fastForward(12_000);
+  await expect(player).toHaveAttribute("data-album-recognition", "processed");
+  await expect(page.getByText("Cover lettering analyzed", { exact: true })).toBeVisible();
+  await expect(player.locator(".demo-cover img")).toHaveAttribute("src", /^data:image\/png/);
+  await expect(title).toHaveCSS("font-family", inferredFamily);
+  await expect(page.locator(".album-typography-preview [data-material=chrome]")).toBeVisible();
 });

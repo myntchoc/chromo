@@ -85,7 +85,7 @@ afterAll(async () => engine.close());
 describe("Pages API with real Clerk verification and isolated local PostgreSQL", () => {
   it("saves uploaded playlists across sessions and isolates saves and deletes by account", async () => {
     const path = "/api/playlists/saved";
-    const item = { key: "9cb7e2b2-15aa-4d56-85ac-2e5ccf2ad230", playlist: { title: "Saved export", entries: [
+    const item = { key: crypto.randomUUID(), playlist: { title: "Saved export", entries: [
       { source: "youtube", id: "abcdefghijk", title: "Opening track", availability: "listed" },
     ] } };
     const save = (bearer: string) => handleApi(request(path, bearer, {

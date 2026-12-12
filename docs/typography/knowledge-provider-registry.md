@@ -112,3 +112,24 @@ lineage: an identical import reuses its active row, while changed evidence
 creates a new version and a `supersedesId` link, then retires the old row.
 Independent attributions use independent IDs. See the provenance and revision
 section in the [knowledge-engine report](knowledge-engine.md).
+
+## Tavily edition source checks
+
+Pages can use a server-only `TAVILY_API_KEY` binding to find source leads when
+the player opens a known edition without a reviewed title face or authorized
+title lettering. A background check precedes dispatch of any new OCR job. It
+runs for known editions without an artwork analysis grant as well. Unresolved
+provider references must first be mapped to an edition.
+
+Chromo sends the edition's artist, title and edition label in one basic search.
+PostgreSQL leases each edition check and reserves requests against a shared
+900-search UTC monthly limit. Successful lookups are reused for 30 days.
+Provider errors and exhausted quota allow OCR and defer another check for an
+hour. The player continues to receive its profile during the background lookup.
+
+The operator can inspect publisher links with
+`npm exec -- tsx scripts/typography.ts neon source-check <edition-key>`.
+These links enter neither the public profile nor the reviewed-claim table.
+Review the source, edition and lettering role through the manifest workflow.
+With the binding enabled, OCR font predictions stay diagnostic. Reviewed faces
+still need authorized delivery and glyph coverage before the player uses them.

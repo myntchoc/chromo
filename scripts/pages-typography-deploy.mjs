@@ -21,7 +21,11 @@ const approvedAdditions = new Map([
 ]);
 
 export function expectedPreviousBindings(configured, active) {
-  return Object.fromEntries(Object.entries(configured).filter(([name, binding]) =>
-    Object.hasOwn(active, name) || binding.type !== "plain_text" ||
-    !approvedAdditions.get(name)?.(binding.value)));
+  assert.ok(!configured.TAVILY_API_KEY || configured.TAVILY_API_KEY.type === "secret_text",
+    "TAVILY_API_KEY must be an encrypted Pages binding");
+  return Object.fromEntries(Object.entries(configured).filter(([name, binding]) => {
+    if (Object.hasOwn(active, name)) return true;
+    if (name === "TAVILY_API_KEY") return false;
+    return binding.type !== "plain_text" || !approvedAdditions.get(name)?.(binding.value);
+  }));
 }

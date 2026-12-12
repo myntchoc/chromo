@@ -12,13 +12,13 @@ export function neonTypographyProviderRateGate(url: string) {
   return typographyProviderRateGate(drizzle(neon(url, { fetchOptions: { redirect: "error" } })), 3_600);
 }
 
-export function typographyProviderRateGate(db: Database, hourlyLimit: number): ProviderRateLimitGate {
-  if (!Number.isSafeInteger(hourlyLimit) || hourlyLimit < 1 || hourlyLimit > 2_147_483_647) {
-    throw new RangeError("The provider hourly limit must be a positive database integer");
+export function typographyProviderRateGate(db: Database, limit: number, interval: "hour" | "month" = "hour"): ProviderRateLimitGate {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 2_147_483_647) {
+    throw new RangeError("The provider limit must be a positive database integer");
   }
   return async (providerId, minimumIntervalMs, signal) => {
     if (signal.aborted) return false;
-    const windowStart = sql`date_trunc('hour', statement_timestamp(), 'UTC')`;
+    const windowStart = sql`date_trunc(${interval}, statement_timestamp(), 'UTC')`;
     const [reserved] = await db.insert(typographyProviderWindows)
       .values({ providerId, windowStart, lastRequestAt: sql`statement_timestamp()`, requests: 1 })
       .onConflictDoUpdate({
@@ -32,7 +32,7 @@ export function typographyProviderRateGate(db: Database, hourlyLimit: number): P
         setWhere: and(
           sql`${typographyProviderWindows.lastRequestAt} + ${minimumIntervalMs} * interval '1 millisecond' <= statement_timestamp()`,
           sql`(${typographyProviderWindows.windowStart} < ${windowStart}
-            or ${typographyProviderWindows.requests} < ${hourlyLimit})`,
+            or ${typographyProviderWindows.requests} < ${limit})`,
         ),
       }).returning({ id: typographyProviderWindows.providerId });
     return Boolean(reserved) && !signal.aborted;

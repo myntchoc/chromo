@@ -59,7 +59,9 @@ const methods = new Map([
   ["/api/playlists/youtube/authorize", ["POST"]],
 ]);
 
-export async function handleApi(request: Request, env: Env, api = services): Promise<Response> {
+export async function handleApi(
+  request: Request, env: Env, api = services, waitUntil?: (task: Promise<unknown>) => void,
+): Promise<Response> {
   const requestId = crypto.randomUUID();
   const url = new URL(request.url);
   const path = url.pathname;
@@ -88,6 +90,7 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
       return await handleTypography(
         request, (api.typography ?? neonTypographyRepository)(database.data.DATABASE_URL), headers, undefined,
         queue ? async (jobId) => { await queue.send(jobId); } : undefined,
+        env.TAVILY_API_KEY && waitUntil ? { key: env.TAVILY_API_KEY, waitUntil } : undefined,
       );
     } catch {
       console.warn(JSON.stringify({ event: "typography_request_failed", requestId, path }));

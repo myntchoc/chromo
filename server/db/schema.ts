@@ -171,6 +171,15 @@ export const typographyDiscoveryMisses = pgTable("typography_discovery_misses", 
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 }, (table) => [index("typography_discovery_misses_expiry").on(table.expiresAt)]);
 
+export const typographySourceChecks = pgTable("typography_source_checks", {
+  editionKey: text("edition_key").primaryKey().references(() => typographyEditions.key, { onDelete: "cascade" }),
+  fingerprint: text().notNull(),
+  lease: uuid(),
+  nextCheckAt: timestamp("next_check_at", { withTimezone: true }).notNull(),
+  checkedAt: timestamp("checked_at", { withTimezone: true }),
+  sources: jsonb().$type<{ title: string; url: string }[]>().notNull().default([]),
+});
+
 export const typographyMusicBrainzEvidence = pgTable("typography_musicbrainz_evidence", {
   editionKey: text("edition_key").primaryKey().references(() => typographyEditions.key, { onDelete: "cascade" }),
   fingerprint: text().notNull(),

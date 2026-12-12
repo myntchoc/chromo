@@ -12,7 +12,7 @@ import { acceptTypographyCorrection, claimTypography, consumeTypography, enqueue
 import { handleApi, type ApiServices } from "../server/api";
 import { createRepository } from "../server/db/repository";
 import {
-  typographyAssets, typographyCatalog, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge, typographyLettering, typographyProfiles, typographyReferences,
+  typographyAssets, typographyCatalog, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge, typographyLettering, typographyProfiles, typographyReferences, typographySourceChecks,
 } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { typographyJobId, typographyModelVersion } from "../server/db/typography-job";
@@ -352,6 +352,75 @@ it("reuses an explicitly linked edition and keeps alternate artwork separate", a
   expect(alternate.id).not.toBe(spotify.id);
   expect(alternate.edition.artworkHash).toBe(withheld);
   expect(await (await request("profile?provider=spotify&id=unknown")).json()).toEqual({ profile: null });
+});
+
+it("checks Tavily before dispatch, deduplicates concurrent requests, and stores only unreviewed source leads", async () => {
+  const reference = { provider: "youtube", id: "source-check-test" } as const;
+  const candidate = { ...release, key: "source-check.test", references: [reference] };
+  await db.insert(typographyEditions).values({
+    key: candidate.key, release: candidate,
+    artworkGrant: {
+      sha256: artwork, source: "licensed", analyze: true, retainDerived: true,
+      remote: {
+        reference: { provider: "musicbrainz-release", id: "ab55ac76-eee5-4f89-ac14-7bb9aa837bc8" },
+        title: candidate.title, artist: candidate.artist,
+        url: "https://archive.org/download/fixture/front.jpg", source: "https://archive.org/details/fixture",
+        license: "CC0-1.0", sha1: "a".repeat(40),
+      },
+    },
+  });
+  await db.insert(typographyReferences).values({ key: "youtube:source-check-test", editionKey: candidate.key });
+
+  let finishSearch!: (response: Response) => void;
+  const response = new Promise<Response>((resolve) => { finishSearch = resolve; });
+  const tasks: Promise<unknown>[] = [];
+  const source = { title: "Designer", url: "https://example.com/typeface" };
+  const discovery = {
+    key: "fixture",
+    waitUntil: (task: Promise<unknown>) => { tasks.push(task); },
+    fetcher: vi.fn<typeof fetch>(async (_url, init) => {
+      expect(init?.redirect).toBe("error");
+      expect(JSON.parse(String(init?.body))).toMatchObject({ search_depth: "basic", auto_parameters: false });
+      return response;
+    }),
+  };
+  const dispatch = vi.fn(async (_jobId: string) => {});
+  const profiles = await Promise.all([
+    repo.profile(reference, [], dispatch, discovery),
+    repo.profile(reference, [], dispatch, discovery),
+  ]);
+  expect(profiles.every((profile) => profile?.recognitionPending)).toBe(true);
+  await vi.waitFor(() => expect(discovery.fetcher).toHaveBeenCalledTimes(1));
+  expect(dispatch).not.toHaveBeenCalled();
+  finishSearch(Response.json({ results: [{ ...source, content: "Unverified font name" }] }));
+  await Promise.all(tasks);
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  const [check] = await db.select().from(typographySourceChecks).where(eq(typographySourceChecks.editionKey, candidate.key));
+  expect(check).toMatchObject({ lease: null, sources: [source] });
+  expect(await db.select().from(typographyKnowledge).where(eq(typographyKnowledge.editionKey, candidate.key))).toEqual([]);
+
+  await repo.profile(reference, [], dispatch, discovery);
+  await Promise.all(tasks);
+  expect(discovery.fetcher).toHaveBeenCalledTimes(1);
+});
+
+it("falls through when Tavily is unavailable and looks up a known edition without analysis rights", async () => {
+  const reference = { provider: "youtube", id: "source-check-textless" } as const;
+  const candidate: ReleaseEdition = {
+    key: "source-check.textless", title: release.title, artist: release.artist,
+    edition: release.edition, artworkHash: null, references: [reference], evidence: release.evidence,
+  };
+  await db.insert(typographyEditions).values({ key: candidate.key, release: candidate });
+  await db.insert(typographyReferences).values({ key: "youtube:source-check-textless", editionKey: candidate.key });
+  const tasks: Promise<unknown>[] = [];
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 432 }));
+  await expect(repo.profile(reference, [], undefined, {
+    key: "fixture", fetcher, waitUntil: (task) => { tasks.push(task); },
+  })).resolves.toMatchObject({ edition: { key: candidate.key } });
+  await expect(Promise.all(tasks)).resolves.toEqual([true]);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  const [check] = await db.select().from(typographySourceChecks).where(eq(typographySourceChecks.editionKey, candidate.key));
+  expect(check).toMatchObject({ lease: null, checkedAt: null, sources: [] });
 });
 
 it("resolves corroborating references only when all agree on the active edition", async () => {
@@ -1496,6 +1565,13 @@ it("merges scoped results and supersedes a cached inference without losing its e
       identification: { status: "verified", fontId: reviewedFontId },
     });
     expect(upgraded.roles["artist-name"]?.method).toBe("visual-match");
+    const fetcher = vi.fn<typeof fetch>();
+    const strict = await repo.profile({ provider: "spotify", id: "role-scope-partial-results" }, [], undefined, {
+      key: "fixture", fetcher, waitUntil: () => {},
+    });
+    expect(strict?.roles["album-title"]).toMatchObject({ method: "verified-original", font: { id: reviewedFontId } });
+    expect(strict?.roles["artist-name"]?.method).toBe("neutral-fallback");
+    expect(fetcher).not.toHaveBeenCalled();
     const [historical] = await db.select().from(typographyProfiles).where(eq(typographyProfiles.id, profile.id));
     expect(historical?.profile.roles["album-title"]).toMatchObject({ method: "visual-match", font: { id: "open.regular" } });
     const jobs = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));

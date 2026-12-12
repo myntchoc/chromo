@@ -14,6 +14,14 @@ describe("typography release configuration", () => {
     } }, "preview")).toThrow("Unexpected preview Pages queue binding");
   });
 
+  it("permits the first encrypted Tavily binding and rejects a plaintext credential", () => {
+    const configured = { TAVILY_API_KEY: { type: "secret_text" } };
+    expect(expectedPreviousBindings(configured, {})).toEqual({});
+    expect(expectedPreviousBindings(configured, configured)).toEqual(configured);
+    expect(() => expectedPreviousBindings({ TAVILY_API_KEY: { type: "plain_text" } }, {}))
+      .toThrow("TAVILY_API_KEY must be an encrypted Pages binding");
+  });
+
   it("allows approved initial feature settings without hiding existing binding changes", () => {
     const active = { TYPOGRAPHY_MUSICBRAINZ_ACCESS: { type: "plain_text", value: "commercial-approved" } };
     const configured = {

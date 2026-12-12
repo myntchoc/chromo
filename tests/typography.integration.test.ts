@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { acceptTypographyCorrection, claimTypography, consumeTypography, enqueueTypography, importRelease, listTypographyClaimHistory, listTypographyCorrections, rejectTypographyCorrection, reviseTypographyClaim } from "../scripts/typography";
+import { acceptTypographyCorrection, claimTypography, consumeTypography, enqueueTypography, importRelease, listTypographyClaimHistory, listTypographyCorrections, observeReleases, rejectTypographyCorrection, reviseTypographyClaim } from "../scripts/typography";
 import { handleApi, type ApiServices } from "../server/api";
 import { createRepository } from "../server/db/repository";
 import {
@@ -79,6 +79,105 @@ beforeAll(async () => {
   ]);
 });
 afterAll(() => engine.close());
+
+it("attaches a first approved cover to the exact observed edition without restoring a revoked grant", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "chromo-observed-artwork-"));
+  const observations = join(folder, "observations.json");
+  const manifest = join(folder, "reviewed.json");
+  const reference = { provider: "spotify", id: "artworkobserved" } as const;
+  const key = `observed.${createHash("sha256").update(`spotify:${reference.id}`).digest("hex")}`;
+  const metadata = { reference, title: "Observed album", artist: "Observed artist",
+    provenance: "https://example.org/observed-album" };
+  const cover = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVQIW2NgAAIAAAoAAZ8XbfsAAAAASUVORK5CYII=", "base64");
+  const sha256 = createHash("sha256").update(cover).digest("hex");
+  const grant = { source: "owned", analyze: true, retainDerived: true, sha256,
+    file: "cover.png", evidence: metadata.provenance };
+  const observe = async (value: object) => {
+    await writeFile(observations, JSON.stringify([value]));
+    return observeReleases(db, observations);
+  };
+
+  try {
+    await writeFile(join(folder, grant.file), cover);
+    await expect(observe(metadata)).resolves.toMatchObject([{ key, status: "enrolled" }]);
+    await expect(repo.profile(reference)).resolves.toMatchObject({ edition: { key, artworkHash: null } });
+
+    await expect(observe({ ...metadata, artwork: { ...grant, sha256: withheld } }))
+      .rejects.toThrow("Artwork no longer matches its approved hash");
+    await expect(observe({ ...metadata, title: "A different album", artwork: grant }))
+      .resolves.toMatchObject([{ key, status: "conflict" }]);
+    await expect(observe({ ...metadata, reference: { provider: "apple", id: "1234567890" },
+      corroborating: [reference], artwork: grant })).resolves.toMatchObject([{ key, status: "conflict" }]);
+    await expect(observe({ ...metadata, artwork: grant })).resolves.toMatchObject([{ key, status: "artwork-attached" }]);
+    await expect(observe({ ...metadata, artwork: grant })).resolves.toMatchObject([{ key, status: "existing" }]);
+    await expect(repo.profile(reference)).resolves.toMatchObject({ edition: { key, artworkHash: sha256 } });
+    const jobs = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
+    expect(jobs).toMatchObject([{ artworkHash: sha256, status: "pending" }]);
+
+    await writeFile(manifest, JSON.stringify({
+      release: { key, title: metadata.title, artist: metadata.artist, edition: "Reviewed edition",
+        artworkHash: null, references: [reference], evidence: metadata.provenance },
+      knowledge: [], lettering: [],
+    }));
+    await importRelease(db, manifest);
+    await expect(observe({ ...metadata, artwork: grant })).resolves.toMatchObject([{ key, status: "conflict" }]);
+    await expect(repo.profile(reference)).resolves.toMatchObject({ edition: { key, artworkHash: null } });
+    const revoked = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
+    expect(revoked).toMatchObject([{ status: "restricted", result: null }]);
+  } finally {
+    await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+it("uses later barcode observations from the same exact edition without creating aliases", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "chromo-observed-barcode-"));
+  const path = join(folder, "observations.json");
+  const reference = { provider: "spotify", id: "barcodeobserved" } as const;
+  const metadata = { reference, title: "Observed album", artist: "Observed artist",
+    provenance: "https://example.org/observed-album" };
+  const barcode = "4006381333931";
+  const candidate = "0e1a7c1b-d13b-4f31-b2b2-bd3b7ba27c30";
+  const observe = async (value: object) => {
+    await writeFile(path, JSON.stringify([value]));
+    return observeReleases(db, path);
+  };
+  const key = `observed.${createHash("sha256").update(`spotify:${reference.id}`).digest("hex")}`;
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({
+    count: 1, releases: [{ id: candidate, barcode, title: metadata.title,
+      "artist-credit": [{ name: metadata.artist }] }],
+  }));
+  const lookup = async () => {
+    const [row] = await db.select().from(typographyEditions).where(eq(typographyEditions.key, key));
+    if (!row) throw new Error("Observed edition was not stored");
+    return lookupMusicBrainzRelease(row.release, {
+      access: { mode: "noncommercial", contact: metadata.provenance },
+      rateLimitGate: async () => true, missStore: typographyDiscoveryMissStore(db),
+      evidenceStore: typographyMusicBrainzEvidenceStore(db, key), fetcher,
+    });
+  };
+  try {
+    await expect(observe(metadata)).resolves.toMatchObject([{ key, status: "enrolled" }]);
+    await expect(lookup()).resolves.toMatchObject({ status: "blocked", reason: "missing-barcode" });
+    await expect(observe({ ...metadata, barcodes: [barcode, barcode] }))
+      .resolves.toMatchObject([{ key, status: "metadata-updated" }]);
+    await expect(observe({ ...metadata, barcodes: [barcode] }))
+      .resolves.toMatchObject([{ key, status: "existing" }]);
+    await expect(lookup()).resolves.toMatchObject({
+      status: "proposed", barcode, verification: "unreviewed", candidates: [{ id: candidate }],
+    });
+    await expect(repo.profile({ provider: "barcode", id: barcode })).resolves.toBeNull();
+    await expect(repo.profile({ provider: "musicbrainz-release", id: candidate })).resolves.toBeNull();
+
+    await expect(observe({ ...metadata, barcodes: ["036000291452"] }))
+      .resolves.toMatchObject([{ key, status: "metadata-updated" }]);
+    await expect(lookup()).resolves.toMatchObject({ status: "blocked", reason: "ambiguous-barcode" });
+    expect(fetcher).toHaveBeenCalledOnce();
+  } finally {
+    await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
+    await rm(folder, { recursive: true, force: true });
+  }
+});
 
 it("shares discovery budgets and confirmed misses across batches", async () => {
   const discover = vi.fn(async () => ({ status: "none" as const }));
@@ -235,24 +334,40 @@ it("resolves corroborating references only when all agree on the active edition"
   expect(await request("profile?provider=spotify&id=s123&provider=barcode&id=4006381333932")).toHaveProperty("status", 400);
 });
 
-it("keeps the standard BRAT attribution scoped to its documented Apple Music edition", async () => {
+it("scopes the original BRAT lettering to its cover edition and retires shared Apple aliases", async () => {
   const standardKey = "charli-xcx.brat.2024.standard";
   const expandedKey = "charli-xcx.brat.2024.expanded";
+  const standardManifest = "typography/knowledge/charli-xcx-brat-2024.json";
+  const originalCover = "ab55ac76-eee5-4f89-ac14-7bb9aa837bc8";
+  const folder = await mkdtemp(join(tmpdir(), "chromo-legacy-brat-"));
   try {
-    await importRelease(db, "typography/knowledge/charli-xcx-brat-2024.json");
+    const previous = JSON.parse(await readFile(standardManifest, "utf8"));
+    previous.release.references = [{ provider: "apple", id: "1739079974" }, { provider: "apple", id: "1739079976" }];
+    const previousManifest = join(folder, "brat.json");
+    await writeFile(previousManifest, JSON.stringify(previous));
+    await importRelease(db, previousManifest);
+    expect(profileBody.parse(await (await request("profile?provider=apple&id=1739079974")).json()).profile.edition.key).toBe(standardKey);
+
+    await importRelease(db, standardManifest);
     await importRelease(db, "typography/knowledge/charli-xcx-brat-2024-expanded.json");
-    const standard = profileBody.parse(await (await request("profile?provider=apple&id=1739079976")).json()).profile;
+    const standard = profileBody.parse(await (await request(`profile?provider=musicbrainz-release&id=${originalCover}`)).json()).profile;
     expect(standard.edition.key).toBe(standardKey);
     expect(standard.roles["album-title"]?.identification).toMatchObject({ status: "verified", fontId: "arial.family" });
+    for (const reference of ["provider=apple&id=1739079974", "provider=apple&id=1739079976",
+      "provider=spotify&id=2lIZef4lzdvZkiiCzvPKj7", "provider=barcode&id=075679666130",
+      "provider=musicbrainz-release&id=9551f126-abe9-4cbb-a12e-7e5980015af4"]) {
+      expect(await (await request(`profile?${reference}`)).json()).toEqual({ profile: null });
+    }
 
     const expanded = profileBody.parse(await (await request("profile?provider=apple&id=1750468119")).json()).profile;
     expect(expanded.edition.key).toBe(expandedKey);
     expect(expanded.roles["album-title"]).toMatchObject({ method: "neutral-fallback" });
     expect(expanded.roles["album-title"]?.identification).toBeUndefined();
 
-    const conflicting = await request("profile?provider=apple&id=1739079976&provider=apple&id=1750468119");
+    const conflicting = await request(`profile?provider=musicbrainz-release&id=${originalCover}&provider=apple&id=1750468119`);
     expect(await conflicting.json()).toEqual({ profile: null });
   } finally {
+    await rm(folder, { recursive: true, force: true });
     await db.delete(typographyEditions).where(inArray(typographyEditions.key, [standardKey, expandedKey]));
   }
 });
@@ -278,6 +393,14 @@ it("keeps an official typeface attribution verified when the artwork treatment i
     const profile = await repo.profile({ provider: "spotify", id: "s123" });
     expect(profile?.roles["album-title"]?.identification).toMatchObject({ status: "verified", fontId: "closed.regular" });
     expect(profile?.roles["album-title"]?.method).toBe("neutral-fallback");
+    await db.update(typographyKnowledge).set({ claim: { ...claim, fontId: "open.regular" } })
+      .where(eq(typographyKnowledge.id, "modified-typeface-fixture"));
+    const printable = await repo.profile({ provider: "spotify", id: "s123" });
+    expect(printable?.roles["album-title"]).toMatchObject({
+      method: "licensed-base-face",
+      identification: { status: "verified", fontId: "open.regular", letteringTreatment: "modified-typeface" },
+      font: { id: "open.regular" },
+    });
   } finally {
     await db.delete(typographyKnowledge).where(eq(typographyKnowledge.id, "modified-typeface-fixture"));
   }
@@ -339,7 +462,10 @@ it("requires independent checked publications before describing an attribution a
         tier: "visual", fontId: "closed.regular" } },
     ]);
     const excluded = await repo.profile(reference);
-    expect(excluded?.roles["album-title"]?.identification).toMatchObject({ status: "proposed" });
+    expect(excluded?.roles["album-title"]?.identification).toMatchObject({
+      status: "custom", letteringTreatment: "custom-lettering",
+    });
+    expect(excluded?.roles["album-title"]?.identification?.fontId).toBeUndefined();
     expect(excluded?.roles["album-title"]?.font).toBeUndefined();
 
     await db.insert(typographyKnowledge).values({
@@ -845,6 +971,50 @@ it("skips title OCR for reviewed editions and still queues unknown editions", as
       .map(({ status }) => status)).toEqual(["pending"]);
   } finally {
     await db.delete(typographyEditions).where(inArray(typographyEditions.key, [knownKey, unknownKey]));
+  }
+});
+
+it("uses a supported licensed substitute when visual recognition favors an unavailable face", async () => {
+  const key = "visual-substitution.edition";
+  const record: ReleaseEdition = { ...release, key, references: [{ provider: "apple", id: "visual-substitution" }] };
+  try {
+    await db.insert(typographyEditions).values({
+      key, release: record, artworkGrant: { sha256: artwork, source: "owned", analyze: true, retainDerived: true },
+    });
+    await db.insert(typographyReferences).values({ key: "apple:visual-substitution", editionKey: key });
+    const result = { model: typographyModelVersion, catalogVersion: catalog, artworkHash: artwork, regions: [{
+      text: "FIELD NOTES", ocrConfidence: 0.99, bounds: [0.1, 0.1, 0.8, 0.2], orientation: 0,
+      role: "album-title", classification: "typeface-like", scripts: ["Latn"], match: "closed.regular",
+      candidates: [
+        { fontId: "closed.regular", familyId: "closed", similarity: 0.93, retrievalRank: 1, axes: {} },
+        { fontId: "open.regular", familyId: "open", similarity: 0.79, retrievalRank: 2, shape: 0.70, proportions: 0.91, axes: {} },
+      ],
+    }] };
+    await db.execute(sql`insert into typography_jobs (id, edition_key, artwork_hash, catalog_version, model_version, status, result)
+      select ${typographyJobId(catalog)}, e.key, e.release->>'artworkHash', ${catalog}, ${typographyModelVersion},
+        'completed', ${JSON.stringify(result)}::jsonb
+      from typography_editions e where e.key = ${key}`);
+    const profile = await repo.profile({ provider: "apple", id: "visual-substitution" });
+    expect(profile?.roles["album-title"]).toMatchObject({
+      method: "visual-substitute", font: { id: "open.regular" }, direction: { letterCase: "uppercase" },
+    });
+    expect(profile?.roles["album-title"]?.identification).toBeUndefined();
+
+    const [region] = result.regions;
+    const letteringOnly = { ...result, regions: [{ ...region, classification: "unresolved-lettering", match: null, candidates: [] }] };
+    await db.execute(sql`update typography_jobs set result = ${JSON.stringify(letteringOnly)}::jsonb where edition_key = ${key}`);
+    const styled = (await repo.profile({ provider: "apple", id: "visual-substitution" }))?.roles["album-title"];
+    expect(styled).toMatchObject({ method: "procedural", observedLetterCase: "uppercase" });
+    expect(styled?.font).toBeUndefined();
+    expect(styled?.identification).toBeUndefined();
+
+    const uncertain = { ...letteringOnly, regions: [{ ...letteringOnly.regions[0], ocrConfidence: 0.65 }] };
+    await db.execute(sql`update typography_jobs set result = ${JSON.stringify(uncertain)}::jsonb where edition_key = ${key}`);
+    const fallback = (await repo.profile({ provider: "apple", id: "visual-substitution" }))?.roles["album-title"];
+    expect(fallback?.method).toBe("neutral-fallback");
+    expect(fallback?.observedLetterCase).toBeUndefined();
+  } finally {
+    await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
   }
 });
 

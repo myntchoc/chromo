@@ -6,14 +6,14 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isDeepStrictEqual, promisify } from "node:util";
 import { PGlite } from "@electric-sql/pglite";
 import { Client } from "@neondatabase/serverless";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { drizzle as neonDrizzle } from "drizzle-orm/neon-serverless";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { drizzle as pgliteDrizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
-import { assetHash, claimAcceptanceDecision, claimRevisionDecision, correctionRejection, edition, fontId, fontSubset, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, matchingCoverLettering, recognition, releaseReference, renderingFont, sourceBackedKnowledgeClaim, typographyRecognitionRoles, type KnowledgeClaim, type LetteringAsset, type ReleaseEdition } from "../shared/typography";
-import { typographyAssets, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge, typographyLettering, typographyReferences } from "../server/db/schema";
+import { assetHash, claimAcceptanceDecision, claimRevisionDecision, compareFontVariants, correctionRejection, edition, fontCovers, fontId, fontSubset, fontVariantOrigin, hasReviewedOriginalTypeface, importedKnowledgeClaim, knowledgeClaim, knowledgeClaimId, letteringAsset, matchingCoverLettering, observedTitleStyle, recognition, recognitionFontIds, releaseBarcode, releaseReference, renderingFont, reviewedTypefaceClaims, sourceBackedKnowledgeClaim, typographyRecognitionRoles, visualSubstituteCandidate, type KnowledgeClaim, type LetteringAsset, type ReleaseEdition } from "../shared/typography";
+import { typographyAssets, typographyCatalog, typographyEditions, typographyFeedback, typographyJobs, typographyKnowledge, typographyLettering, typographyReferences } from "../server/db/schema";
 import { typographyRepository } from "../server/db/typography";
 import { purgeUnauthorizedTypography, retainsArtworkRecognition, typographyJobId, typographyModelVersion as modelVersion } from "../server/db/typography-job";
 import { readLatestMusicBrainzEvidence, typographyDiscoveryMissStore, typographyMusicBrainzEvidenceStore, typographyProviderRateGate } from "../server/db/typography-provider-state";
@@ -24,6 +24,9 @@ type Db = PgDatabase<PgQueryResultHKT>;
 const exec = promisify(execFile);
 const digest = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 const log = (data: object) => process.stdout.write(`${JSON.stringify(data)}\n`);
+const deliveryLicenses = new Set(["OFL-1.1", "Apache-2.0", "LicenseRef-ChromoReviewedWeb"]);
+const recognitionLeaseSeconds = 90;
+const recognitionSaveReserveMs = 15_000;
 
 const grant = z.object({
   source: z.enum(["owned", "licensed"]), analyze: z.literal(true), retainDerived: z.literal(true),
@@ -89,7 +92,6 @@ async function storeFontRendition(db: Db, root: string, rendition: z.infer<typeo
 async function publishCatalog(db: Db, folder: string) {
   const catalog = registry.parse(JSON.parse((await readLocal(folder, "registry.json", 48 * 1024 * 1024)).toString()));
   const rows = [];
-  const whitelist = new Set(["OFL-1.1", "Apache-2.0", "LicenseRef-ChromoReviewedWeb"]);
   for (const [id, entry] of Object.entries(catalog.fonts)) {
     let renderHash: string | null = null;
     let noticeHash: string | null = null;
@@ -97,7 +99,7 @@ async function publishCatalog(db: Db, folder: string) {
       throw new Error("Subset publication requires a smaller rendition of a reviewed OFL web font");
     }
     if (entry.delivery) {
-      if (!entry.license.web || !entry.license.conversion || !whitelist.has(entry.license.id) || !entry.license.notice) {
+      if (!entry.license.web || !entry.license.conversion || !deliveryLicenses.has(entry.license.id) || !entry.license.notice) {
         throw new Error("Delivery requires a reviewed web grant and a notice");
       }
       renderHash = entry.delivery.sha256;
@@ -125,16 +127,147 @@ async function publishCatalog(db: Db, folder: string) {
     )
     insert into typography_catalog (key, entry, render_hash, notice_hash, catalog_version, active)
     select key, entry, render_hash, notice_hash, ${catalog.version}, true from incoming
-    on conflict (key) do update set entry = excluded.entry, render_hash = excluded.render_hash,
-      notice_hash = excluded.notice_hash, catalog_version = excluded.catalog_version, active = true
+    on conflict (key) do update set entry = excluded.entry,
+      render_hash = case when typography_catalog.catalog_version = excluded.catalog_version
+        then coalesce(excluded.render_hash, typography_catalog.render_hash) else excluded.render_hash end,
+      notice_hash = case when typography_catalog.catalog_version = excluded.catalog_version
+        then coalesce(excluded.notice_hash, typography_catalog.notice_hash) else excluded.notice_hash end,
+      catalog_version = excluded.catalog_version, active = true
   `);
   log({ event: "typography_catalog_published", version: catalog.version, fonts: rows.length });
   return catalog.version;
 }
 
-async function runPython(command: string, args: string[]) {
+type CatalogFace = typeof typographyCatalog.$inferSelect;
+
+function deliveryCoverage(row: CatalogFace) {
+  if (!(row.renderHash && row.noticeHash)) {
+    const license = registry.shape.fonts.valueType.shape.license.safeParse(row.entry.license).data;
+    if (!license?.web || !license.conversion || !license.notice || !deliveryLicenses.has(license.id)) return;
+  }
+  return renderingFont.shape.coverage.safeParse(row.entry.coverage).data;
+}
+
+async function prepareFontRenditions(db: Db, folder: string, release: ReleaseEdition, analysis: z.infer<typeof recognition>) {
+  const candidates = [...new Set(recognitionFontIds(analysis.regions))];
+  if (!candidates.length) return [];
+  const catalog = await db.select().from(typographyCatalog).where(and(
+    inArray(typographyCatalog.key, candidates), eq(typographyCatalog.catalogVersion, analysis.catalogVersion),
+    eq(typographyCatalog.active, true),
+  ));
+  const available = new Map(catalog.flatMap((row) => {
+    const coverage = deliveryCoverage(row);
+    return coverage ? [[row.key, { coverage }] as const] : [];
+  }));
+  const ids = new Set(typographyRecognitionRoles.flatMap((role) => {
+    const regions = analysis.regions.filter((region) => region.role === role);
+    const matches = [...new Set(regions.flatMap((region) => region.match ? [region.match] : []))];
+    const [match] = matches;
+    const text = (role === "album-title" ? release.title : release.artist).normalize("NFC");
+    const eligible = (id: string) => {
+      const face = available.get(id);
+      return face !== undefined && fontCovers(face, text);
+    };
+    if (matches.length === 1 && match && eligible(match)) return [match];
+    const selected = visualSubstituteCandidate(regions, text, eligible);
+    if (selected) return [selected.fontId];
+    const style = role === "album-title" && !release.direction ? observedTitleStyle(regions, text) : undefined;
+    return style && eligible(style.fontId) ? [style.fontId] : [];
+  }));
+  const entries = catalog.filter(({ key, renderHash }) => ids.has(key) && !renderHash);
+  return materializeFontRenditions(folder, analysis.catalogVersion, entries);
+}
+
+async function materializeFontRenditions(folder: string, catalogVersion: string, entries: CatalogFace[]) {
+  if (!entries.length) return [];
+  const { stdout } = await runPython("catalog.py", ["--materialize-delivery", folder, catalogVersion,
+    ...entries.map(({ key }) => key)]);
+  const renditions = z.record(fontId, fontRendition).parse(JSON.parse(stdout));
+  const root = join(folder, "delivery");
+  return Promise.all(entries.flatMap(({ key, entry }) => {
+    const rendition = renditions[key];
+    const license = registry.shape.fonts.valueType.shape.license.parse(entry.license);
+    if (!rendition || !license.notice || !license.web || !license.conversion) return [];
+    const noticeHash = license.notice.slice(0, 64);
+    renderingFont.parse({ ...entry, id: key, hash: rendition.sha256, notice: noticeHash });
+    return [readLocal(root, license.notice, 96 * 1024).then((notice) => ({ key, root, rendition, noticeHash, notice }))];
+  }));
+}
+
+async function publishFontRenditions(db: Db, catalogVersion: string,
+  renditions: Awaited<ReturnType<typeof materializeFontRenditions>>) {
+  for (const { key, root, rendition, noticeHash, notice } of renditions) {
+    const [eligible] = await db.update(typographyCatalog).set({ renderHash: rendition.sha256, noticeHash })
+      .where(and(eq(typographyCatalog.key, key), eq(typographyCatalog.active, true),
+        eq(typographyCatalog.catalogVersion, catalogVersion), sql`${typographyCatalog.renderHash} is null`))
+      .returning({ key: typographyCatalog.key });
+    if (!eligible) continue;
+    await storeFontRendition(db, root, rendition);
+    await storeAsset(db, noticeHash, "text/plain", notice);
+  }
+}
+
+async function deliverReviewedFonts(db: Db, folder: string, catalogVersion: string, limit: number,
+  editions: readonly ReleaseEdition[], claimsByEdition: ReadonlyMap<string, readonly KnowledgeClaim[]>) {
+  const selections = editions.flatMap((release) => typographyRecognitionRoles.flatMap((role) => {
+    const claims = claimsByEdition.get(release.key) ?? [];
+    if (!hasReviewedOriginalTypeface(claims, role)) return [];
+    const [original] = reviewedTypefaceClaims(claims, role);
+    if (!original) return [];
+    const substitute = release.reviewedSubstitutes?.find((candidate) =>
+      candidate.role === role && candidate.originalFontId === original.fontId);
+    return [{ original: original.fontId, substitute: substitute?.substituteFontId,
+      text: (role === "album-title" ? release.title : release.artist).normalize("NFC") }];
+  }));
+  const ids = [...new Set(selections.flatMap(({ original, substitute }) => substitute ? [original, substitute] : [original]))];
+  if (!ids.length) return;
+  const familyId = sql<string>`${typographyCatalog.entry}->>'familyId'`;
+  const originalFamilies = db.select({ familyId }).from(typographyCatalog).where(and(
+    inArray(typographyCatalog.key, [...new Set(selections.map(({ original }) => original))]),
+    eq(typographyCatalog.catalogVersion, catalogVersion), eq(typographyCatalog.active, true),
+  ));
+  const catalog = await db.select().from(typographyCatalog).where(and(
+    or(inArray(typographyCatalog.key, ids), inArray(familyId, originalFamilies)),
+    eq(typographyCatalog.catalogVersion, catalogVersion), eq(typographyCatalog.active, true),
+  ));
+  const byId = new Map(catalog.map((row) => [row.key, row]));
+  const familyVariants = new Map<string, Array<{ row: CatalogFace; id: string; weight: number; italic: boolean }>>();
+  for (const row of catalog) {
+    const variant = fontVariantOrigin.safeParse(row.entry).data;
+    if (!variant) continue;
+    const family = familyVariants.get(variant.familyId) ?? [];
+    family.push({ row, id: row.key, weight: variant.weight, italic: variant.italic });
+    familyVariants.set(variant.familyId, family);
+  }
+  const selected = new Map<string, CatalogFace>();
+  for (const { original, substitute, text } of selections) {
+    const originalRow = byId.get(original);
+    const mapped = substitute ? byId.get(substitute) : undefined;
+    const origin = fontVariantOrigin.safeParse(originalRow?.entry).data;
+    const eligible = (row: CatalogFace | undefined): row is CatalogFace => {
+      const coverage = row && deliveryCoverage(row);
+      return !!coverage && fontCovers({ coverage }, text);
+    };
+    const sibling = origin && familyVariants.get(origin.familyId)
+      ?.filter(({ row, id }) => id !== original && eligible(row))
+      .sort((first, second) => compareFontVariants(origin, first, second))[0]?.row;
+    const choice = eligible(originalRow) ? originalRow : sibling ?? (eligible(mapped) ? mapped : undefined);
+    if (choice && !choice.renderHash) selected.set(choice.key, choice);
+  }
+  const pending = [...selected.values()].sort((left, right) => left.key.localeCompare(right.key));
+  for (const row of pending.slice(0, limit)) {
+    try {
+      const assets = await materializeFontRenditions(folder, catalogVersion, [row]);
+      await db.transaction((tx) => publishFontRenditions(tx, catalogVersion, assets));
+    } catch {
+      log({ event: "typography_reviewed_font_delivery_retryable", font: row.key });
+    }
+  }
+}
+
+async function runPython(command: string, args: string[], timeout = 50_000) {
   return exec(process.env.TYPOGRAPHY_PYTHON ?? "python3", [resolve("typography", command), ...args],
-    { timeout: 50_000, maxBuffer: 512 * 1024 });
+    { timeout, maxBuffer: 512 * 1024 });
 }
 
 function claimLineage(id: string) {
@@ -145,19 +278,237 @@ function lockTypographyEdition(db: Db, editionKey: string) {
   return db.execute(sql`select pg_advisory_xact_lock(hashtext('chromo.typography.edition'), hashtext(${editionKey}))`);
 }
 
+const stagedArtwork = grant.extend({
+  acquisition: z.strictObject({
+    url: z.url({ protocol: /^https$/ }).max(1000),
+    license: z.enum(["CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0"]),
+  }).optional(),
+});
+type StagedArtwork = z.infer<typeof stagedArtwork>;
+
+async function verifyOcrLanguages(artwork: z.infer<typeof grant>) {
+  const languages = artwork.languages.split("+");
+  if (new Set(languages).size !== languages.length) throw new Error("OCR languages must be distinct");
+  const lock = z.object({ files: z.record(z.string(), z.unknown()) }).parse(
+    JSON.parse(await readFile(new URL("../typography/ocr-models.json", import.meta.url), "utf8")),
+  );
+  const unsupported = languages.find((language) => !Object.hasOwn(lock.files, `${language}.traineddata`));
+  if (unsupported) throw new Error(`Unsupported OCR language pack: ${unsupported}`);
+}
+
+async function verifyObservedArtwork(folder: string, artwork: StagedArtwork) {
+  await verifyOcrLanguages(artwork);
+  const limit = 16 * 1024 * 1024;
+  let bytes: Uint8Array;
+  try {
+    bytes = await readLocal(folder, artwork.file, limit);
+  } catch (error) {
+    if (!(error && typeof error === "object" && "code" in error && error.code === "ENOENT") || !artwork.acquisition) throw error;
+    const source = new URL(artwork.acquisition.url);
+    if (artwork.source !== "licensed" || source.origin !== "https://upload.wikimedia.org" ||
+      !source.pathname.startsWith("/wikipedia/commons/") || source.username || source.password ||
+      source.search || source.hash || !/^[a-z0-9][a-z0-9._-]{0,120}\.(jpg|png|webp)$/i.test(artwork.file)) {
+      throw new Error("Artwork must use the approved public media origin and a local pack filename");
+    }
+    const response = await fetch(source, {
+      redirect: "error", signal: AbortSignal.timeout(15_000),
+      headers: { "user-agent": "Chromo/0.1 (https://github.com/myntchoc/chromo)" },
+    });
+    if (!response.ok || !response.body || !/^image\/(jpeg|png|webp)(?:;|$)/i.test(response.headers.get("content-type") ?? "")) {
+      await response.body?.cancel();
+      throw new Error("Artwork source did not return an approved image");
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > limit) throw new Error("Artwork exceeds its byte limit");
+        chunks.push(value);
+      }
+    } finally {
+      await reader.cancel();
+    }
+    bytes = Buffer.concat(chunks);
+    if (digest(bytes) !== artwork.sha256) throw new Error("Downloaded artwork does not match its approved hash");
+    try {
+      await writeFile(join(folder, artwork.file), bytes, { flag: "wx", mode: 0o600 });
+    } catch (error) {
+      if (!(error && typeof error === "object" && "code" in error && error.code === "EEXIST")) throw error;
+      bytes = await readLocal(folder, artwork.file, limit);
+    }
+  }
+  if (digest(bytes) !== artwork.sha256) throw new Error("Artwork no longer matches its approved hash");
+}
+
+const observedReleaseReference = releaseReference.refine((reference) =>
+  ["spotify", "apple", "artwork", "musicbrainz-release", "discogs-release"].includes(reference.provider));
+
+const releaseObservation = z.strictObject({
+  reference: observedReleaseReference,
+  corroborating: z.array(observedReleaseReference).max(12).default([]),
+  barcodes: z.array(releaseBarcode).max(10).default([]),
+  title: z.string().trim().min(1).max(180),
+  artist: z.string().trim().min(1).max(180),
+  provenance: z.url({ protocol: /^https$/ }).max(800),
+  artwork: stagedArtwork.optional(),
+});
+
+const awaitingObservedArtwork = { state: "awaiting-approved-artwork" };
+
+export async function observeReleases(db: Db, path: string) {
+  const folder = dirname(resolve(path));
+  const observations = z.array(releaseObservation).min(1).max(100).parse(
+    JSON.parse((await readLocal(folder, path.split("/").at(-1) ?? "", 512 * 1024)).toString()),
+  );
+  const results = [];
+  for (const observation of observations) {
+    const { reference, title, artist, artwork, provenance } = observation;
+    const aliases = new Map([reference, ...observation.corroborating].map((ref) => [`${ref.provider}:${ref.id}`, ref]));
+    const canonical = `${reference.provider}:${reference.id}`;
+    const references = [...aliases.values()];
+    if (references.some((ref) => ref.provider === "artwork" && ref.id !== artwork?.sha256)) {
+      throw new Error("An exact release reference and a matching grant for every artwork alias are required");
+    }
+    if (artwork) await verifyObservedArtwork(folder, artwork);
+
+    const key = `observed.${digest(canonical)}`;
+    const referenceEvidence = references.map((ref) => ({ reference: ref, source: provenance }));
+    const release = edition.parse({
+      key, title, artist, edition: reference.provider === "artwork" ? "Artwork edition" : "Source edition",
+      artworkHash: artwork?.sha256 ?? null, references, referenceEvidence, evidence: provenance,
+      observedBarcodes: observation.barcodes.length ? [...new Set(observation.barcodes)] : undefined,
+    });
+    const result = await db.transaction(async (tx) => {
+      for (const alias of [...aliases.keys()].sort()) {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('chromo.typography.reference'), hashtext(${alias}))`);
+      }
+      const known = await tx.select({ alias: typographyReferences.key, key: typographyReferences.editionKey })
+        .from(typographyReferences).where(inArray(typographyReferences.key, [...aliases.keys()]));
+      const editionKeys = [...new Set(known.map((record) => record.key))];
+      if (editionKeys.length > 1) return { status: "conflict" as const, editions: editionKeys.sort() };
+
+      const existingKey = editionKeys[0];
+      if (existingKey) {
+        await lockTypographyEdition(tx, existingKey);
+        const [existing] = await tx.select().from(typographyEditions).where(eq(typographyEditions.key, existingKey));
+        const normalize = (value: string) => value.normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
+        const knownAliases = new Set(known.map(({ alias }) => alias));
+        const exactPrimaryKnown = reference.provider !== "artwork" && knownAliases.has(canonical);
+        const firstArtwork = existing?.artworkGrant?.state === awaitingObservedArtwork.state &&
+          existing.release.artworkHash === null && exactPrimaryKnown
+          ? artwork : undefined;
+        if (!existing?.active || normalize(existing.release.title) !== normalize(title) ||
+          normalize(existing.release.artist) !== normalize(artist) ||
+          (artwork && !firstArtwork && artwork.sha256 !== existing.release.artworkHash)) {
+          return { key: existingKey, status: "conflict" as const };
+        }
+
+        const fresh = [...aliases].filter(([alias]) => !knownAliases.has(alias));
+        const previousBarcodes = existing.release.observedBarcodes ?? [];
+        const barcodes = [...new Set([...previousBarcodes, ...(exactPrimaryKnown ? observation.barcodes : [])])];
+        const addedBarcodes = barcodes.some((barcode) => !previousBarcodes.includes(barcode));
+        if (!fresh.length && !firstArtwork && !addedBarcodes) return { key: existingKey, status: "existing" as const };
+        if (barcodes.length > 10) return { key: existingKey, status: "conflict" as const };
+        // Artwork hashes and barcodes can be shared across separate editions.
+        const exactKnown = known.some(({ alias }) => !alias.startsWith("artwork:"));
+        if (!exactKnown) return { key: existingKey, status: "conflict" as const };
+
+        if (fresh.length) {
+          const inserted = await tx.insert(typographyReferences).values(fresh.map(([alias]) => ({
+            key: alias, editionKey: existingKey,
+          }))).onConflictDoNothing().returning({ key: typographyReferences.key });
+          if (inserted.length !== fresh.length) throw new Error("Release reference changed during enrollment");
+        }
+        const merged = edition.parse({
+          ...existing.release,
+          artworkHash: firstArtwork?.sha256 ?? existing.release.artworkHash,
+          observedBarcodes: addedBarcodes ? barcodes : existing.release.observedBarcodes,
+          references: [...existing.release.references, ...fresh.map(([, ref]) => ref)],
+          referenceEvidence: [...existing.release.referenceEvidence ?? [], ...fresh.map(([, ref]) => ({
+            reference: ref, source: provenance,
+          }))],
+        });
+        await tx.update(typographyEditions).set({
+          release: merged,
+          ...(firstArtwork ? { artworkGrant: firstArtwork } : {}),
+        }).where(eq(typographyEditions.key, existingKey));
+        const status = firstArtwork ? "artwork-attached" : fresh.length ? "linked" : "metadata-updated";
+        return { key: existingKey, status };
+      }
+
+      await tx.insert(typographyEditions).values({ key, release, artworkGrant: artwork ?? awaitingObservedArtwork });
+      const inserted = await tx.insert(typographyReferences).values([...aliases.keys()].map((alias) => ({
+        key: alias, editionKey: key,
+      }))).onConflictDoNothing().returning({ key: typographyReferences.key });
+      if (inserted.length !== aliases.size) throw new Error("Release reference changed during enrollment");
+      return { key, status: "enrolled" as const };
+    });
+    results.push({ ...result, reference });
+  }
+  return results;
+}
+
+const licensedCreditExport = z.strictObject({
+  dataset: fontId,
+  permission: z.strictObject({
+    source: z.url({ protocol: /^https$/ }).max(1000),
+    reviewedBy: z.string().trim().min(1).max(120),
+    retention: z.literal("claim-metadata-only"),
+  }),
+  records: z.array(z.strictObject({
+    reference: releaseReference,
+    claim: sourceBackedKnowledgeClaim.omit({
+      status: true, claimVersion: true, supersedesId: true, decision: true,
+      reviewedOn: true, reviewerId: true, reviewMechanism: true, datasetPermission: true,
+    }).extend({ permissionStatus: z.literal("license-verified"), retentionPolicy: z.literal("licensed-dataset") }),
+  })).min(1).max(200),
+});
+
+export async function ingestLicensedCredits(db: Db, path: string) {
+  const folder = dirname(resolve(path));
+  const input = licensedCreditExport.parse(JSON.parse(
+    (await readLocal(folder, path.split("/").at(-1) ?? "", 1024 * 1024)).toString(),
+  ));
+  let inserted = 0;
+  let existing = 0;
+  let unmatched = 0;
+  for (const { reference, claim: candidate } of input.records) {
+    const alias = `${reference.provider}:${reference.id}`;
+    const outcome = await db.transaction(async (tx) => {
+      const [edition] = await tx.select({ key: typographyReferences.editionKey }).from(typographyReferences)
+        .innerJoin(typographyEditions, eq(typographyReferences.editionKey, typographyEditions.key))
+        .where(and(eq(typographyReferences.key, alias), eq(typographyEditions.active, true)));
+      if (!edition) return "unmatched" as const;
+      await lockTypographyEdition(tx, edition.key);
+      const claim = importedKnowledgeClaim.parse({
+        ...candidate, status: "proposed",
+        datasetPermission: { dataset: input.dataset, source: input.permission.source, reviewedBy: input.permission.reviewedBy },
+      });
+      const fingerprint = digest(JSON.stringify(claim));
+      // Snapshot rows from an authorized export never reconcile or displace reviewed claims.
+      const [saved] = await tx.insert(typographyKnowledge).values({
+        id: `${edition.key}/licensed-export/${fingerprint}`, editionKey: edition.key, claim,
+      }).onConflictDoNothing().returning({ id: typographyKnowledge.id });
+      return saved ? "inserted" as const : "existing" as const;
+    });
+    if (outcome === "inserted") inserted += 1;
+    else if (outcome === "existing") existing += 1;
+    else unmatched += 1;
+  }
+  return { dataset: input.dataset, permission: input.permission.source, inserted, existing, unmatched };
+}
+
 export async function importRelease(db: Db, path: string) {
   const folder = dirname(resolve(path));
   const config = operatorRelease.parse(JSON.parse((await readLocal(folder, path.split("/").at(-1) ?? "", 256 * 1024)).toString()));
   const { release, artwork } = config;
   if (artwork && release.artworkHash !== artwork.sha256) throw new Error("Grant must match the release edition");
   if (artwork) {
-    const languages = artwork.languages.split("+");
-    if (new Set(languages).size !== languages.length) throw new Error("OCR languages must be distinct");
-    const lock = z.object({ files: z.record(z.string(), z.unknown()) }).parse(
-      JSON.parse(await readFile(new URL("../typography/ocr-models.json", import.meta.url), "utf8")),
-    );
-    const unsupported = languages.find((language) => !Object.hasOwn(lock.files, `${language}.traineddata`));
-    if (unsupported) throw new Error(`Unsupported OCR language pack: ${unsupported}`);
+    await verifyOcrLanguages(artwork);
     await localPath(folder, artwork.file);
   }
   const keys = [...new Set(release.references.map(({ provider, id }) => {
@@ -266,7 +617,7 @@ function claimEvidence(value: unknown) {
 const activeDeliverableLettering = and(eq(typographyLettering.active, true),
   sql`${typographyLettering.hash} = ${typographyLettering.lettering}->>'hash'`);
 
-export async function enqueueTypography(db: Db, catalogVersion: string) {
+export async function enqueueTypography(db: Db, catalogVersion: string, delivery?: { folder: string; limit: number }) {
   const claimRows = await db.select({ editionKey: typographyKnowledge.editionKey, claim: typographyKnowledge.claim })
     .from(typographyKnowledge).innerJoin(typographyEditions, eq(typographyEditions.key, typographyKnowledge.editionKey))
     .where(and(eq(typographyKnowledge.active, true), eq(typographyEditions.active, true)));
@@ -289,6 +640,10 @@ export async function enqueueTypography(db: Db, catalogVersion: string) {
   `);
   const editions = await db.select({ key: typographyEditions.key, release: typographyEditions.release })
     .from(typographyEditions).where(eq(typographyEditions.active, true));
+  if (delivery) {
+    await deliverReviewedFonts(db, delivery.folder, catalogVersion, delivery.limit,
+      editions.map(({ release }) => release), claimsByEdition);
+  }
   const letteringRows = await db.select({ editionKey: typographyLettering.editionKey, lettering: typographyLettering.lettering })
     .from(typographyLettering).innerJoin(typographyEditions, eq(typographyEditions.key, typographyLettering.editionKey))
     .where(and(activeDeliverableLettering, eq(typographyEditions.active, true)));
@@ -374,7 +729,7 @@ export async function claimTypography(db: Db, catalogVersion: string) {
       order by available_at, id for update skip locked limit 1
     )
     update typography_jobs set status = 'processing', attempts = attempts + 1, lease = ${token},
-      available_at = now() + interval '90 seconds', updated_at = now()
+      available_at = now() + ${recognitionLeaseSeconds}::int * interval '1 second', updated_at = now()
     where id in (select id from candidate)
   `);
   const [job] = await db.select().from(typographyJobs).where(eq(typographyJobs.lease, token));
@@ -394,13 +749,14 @@ async function hasResolvedRecognitionRole(db: Db, job: typeof typographyJobs.$in
 
 export async function consumeTypography(db: Db, catalog: string, catalogVersion: string, artworkRoot: string, limit: number) {
   for (let count = 0; count < limit; count += 1) {
+    const start = performance.now();
     const job = await claimTypography(db, catalogVersion);
     if (!job?.lease) return;
     const lease = and(eq(typographyJobs.id, job.id), eq(typographyJobs.lease, job.lease));
-    const start = performance.now();
     const currentJob = sql`${typographyJobId(job.catalogVersion, job.roleScope)} = ${job.id}`;
     const currentGrant = retainsArtworkRecognition(sql`${job.artworkHash}`);
     let temporary: string | undefined;
+    let stage: "artwork" | "recognition" | "publication" = "artwork";
     try {
       const rows = await db.execute(sql`
         select release, artwork_grant, ${currentJob} as current_job from typography_editions e
@@ -427,14 +783,19 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
       await writeFile(join(temporary, "source"), bytes);
       const manifest = join(temporary, "grant.json");
       await writeFile(manifest, JSON.stringify({ ...artwork, file: "source" }));
+      stage = "recognition";
+      const recognitionTimeout = Math.floor(recognitionLeaseSeconds * 1000 - recognitionSaveReserveMs - (performance.now() - start));
+      if (recognitionTimeout <= 0) throw new Error("Recognition lease has insufficient time remaining");
       const { stdout } = await runPython("recognize.py", [manifest, catalog, "--title", release.title,
         "--artist", release.artist, "--languages", [...new Set(artwork.languages.split("+"))].join("+"),
-        "--roles", ...job.roleScope]);
+        "--roles", ...job.roleScope], recognitionTimeout);
       const result = recognition.parse(JSON.parse(stdout));
       if (result.artworkHash !== job.artworkHash || result.catalogVersion !== job.catalogVersion || result.model !== modelVersion) {
         throw new Error("Analysis returned a different input version");
       }
-      const [updated] = await db.transaction(async (tx) => {
+      stage = "publication";
+      const renditions = await prepareFontRenditions(db, catalog, release, result);
+      const updated = await db.transaction(async (tx) => {
         await lockTypographyEdition(tx, job.editionKey);
         const resolved = await hasResolvedRecognitionRole(tx, job, release);
         const disposition = sql`coalesce((
@@ -442,20 +803,26 @@ export async function consumeTypography(db: Db, catalog: string, catalogVersion:
             when ${currentJob} and not ${resolved} then 'completed' else 'stale' end
           from typography_editions e where e.key = ${job.editionKey}
         ), 'restricted')`;
-        return tx.update(typographyJobs).set({
+        const [saved] = await tx.update(typographyJobs).set({
           status: disposition,
           result: sql`case when ${disposition} = 'completed' then ${JSON.stringify(result)}::jsonb else null end`,
           lease: null, updatedAt: new Date(),
         }).where(lease).returning({ status: typographyJobs.status });
+        if (saved?.status === "completed") await publishFontRenditions(tx, job.catalogVersion, renditions);
+        return saved;
       });
       if (updated?.status === "completed") log({ event: "typography_analysis_completed", job: job.id,
         regions: result.regions.length, rejected: result.regions.filter((region) => !region.match).length,
         durationMs: Math.round(performance.now() - start) });
-    } catch {
+    } catch (error) {
       const status = job.attempts < 3 ? "retryable" : "failed";
+      const timedOut = stage === "recognition" && error instanceof Error &&
+        "killed" in error && error.killed === true && "signal" in error && error.signal === "SIGTERM" &&
+        "code" in error && error.code === null;
       await db.update(typographyJobs).set({ status, lease: null, updatedAt: new Date(),
         availableAt: new Date(Date.now() + 60_000 * 2 ** (job.attempts - 1)) }).where(lease);
-      log({ event: "typography_analysis_error", job: job.id, status, attempt: job.attempts });
+      log({ event: "typography_analysis_error", job: job.id, status, attempt: job.attempts, stage,
+        reason: timedOut ? "recognition-timeout" : undefined, durationMs: Math.round(performance.now() - start) });
     } finally {
       if (temporary) await rm(temporary, { recursive: true, force: true });
     }
@@ -613,7 +980,7 @@ export async function rejectTypographyCorrection(db: Db, input: z.input<typeof c
 
 async function main() {
   const [workspace, action, source, extra, budget] = process.argv.slice(2);
-  if (!workspace || !action || !source) throw new Error("Use: typography.ts local:<database-dir>|neon import|publish|process|inspect|corrections|claim-history|revise-claim|accept-correction|reject-correction|lookup-musicbrainz|musicbrainz-evidence <source> [extra] [job-limit]");
+  if (!workspace || !action || !source) throw new Error("Use: typography.ts local:<database-dir>|neon import|observe|ingest-licensed-credits|publish|process|inspect|corrections|claim-history|revise-claim|accept-correction|reject-correction|lookup-musicbrainz|musicbrainz-evidence <source> [extra] [job-limit]");
   if (action === "process" && !process.env.TYPOGRAPHY_TESSDATA_DIR) {
     throw new Error("Set TYPOGRAPHY_TESSDATA_DIR to the installed pinned OCR packs before processing");
   }
@@ -635,6 +1002,8 @@ async function main() {
     if (local) await migrate(pgliteDrizzle(local), { migrationsFolder: "drizzle" });
     if (action === "publish") await publishCatalog(db, resolve(source));
     else if (action === "import") await importRelease(db, resolve(source));
+    else if (action === "observe") log({ observations: await observeReleases(db, resolve(source)) });
+    else if (action === "ingest-licensed-credits") log(await ingestLicensedCredits(db, resolve(source)));
     else if (action === "reject-correction") {
       const input = JSON.parse((await readLocal(dirname(resolve(source)), source.split("/").at(-1) ?? "", 16 * 1024)).toString());
       log({ correction: await rejectTypographyCorrection(db, correctionRejectionRequest.parse(input)), status: "rejected" });
@@ -704,7 +1073,7 @@ async function main() {
       const result = await db.execute(sql`select 1 from typography_catalog where active and catalog_version = ${catalogVersion} limit 1`);
       const rows = z.union([z.object({ rows: z.array(z.unknown()) }).transform((value) => value.rows), z.array(z.unknown())]).parse(result);
       if (!rows.length) throw new Error("Publish the matching catalog before processing");
-      await enqueueTypography(db, catalogVersion);
+      await enqueueTypography(db, catalogVersion, { folder: resolve(source), limit });
       await consumeTypography(db, resolve(source), catalogVersion, resolve(extra), limit);
     } else throw new Error("Unknown typography command or missing artwork root");
   } finally {

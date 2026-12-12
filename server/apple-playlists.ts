@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { appleMusicTrackUrl, applePlaylistArtwork, type ExportedPlaylist, type PlaylistLink } from "../shared/playlists";
+import { appleMusicTrackUrl, applePlaylistAlbumReference, applePlaylistArtwork, type ExportedPlaylist, type PlaylistLink } from "../shared/playlists";
 import { maxPlaylistPagesPerRequest, playlistBatchBudgetMs, type PlaylistImport, type PlaylistImportError } from "./playlist-import";
 
 const appleOrigin = "https://api.music.apple.com";
@@ -105,11 +105,13 @@ export async function importApplePlaylist(
       const supported = trackTypes.includes(track.type);
       const listed = supported && Boolean(track.attributes?.name);
       const song = track.type === "songs" || track.type === "library-songs";
+      const appleMusicUrl = listed && !library ? appleMusicTrackUrl(track.attributes?.url, track.id, link.storefront) : undefined;
       playlist.entries.push({
         source: "apple", id: track.id, title: track.attributes?.name ?? "Unavailable track",
         artist: track.attributes?.artistName, album: track.attributes?.albumName,
         durationMs: track.attributes?.durationInMillis, isrc: track.attributes?.isrc,
-        appleMusicUrl: listed && !library ? appleMusicTrackUrl(track.attributes?.url, track.id, link.storefront) : undefined,
+        appleMusicUrl,
+        albumReference: song ? applePlaylistAlbumReference(appleMusicUrl, track.id, link.storefront) : undefined,
         appleArtwork: listed && song ? applePlaylistArtwork.safeParse(track.attributes?.artwork).data : undefined,
         availability: !supported ? "unsupported" : listed ? "listed" : "unavailable",
       });

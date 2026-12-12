@@ -2,8 +2,9 @@
 
 The December 11, 2026 audit expanded the locked real-cover corpus from 45
 to 100 distinct images in two development batches. The additions include
-53 Sain covers and two Allison Crowe covers. The corpus meets the revised
-100-cover target, reduced from the original 500. The additions supply one independently documented
+53 Sain covers and two Allison Crowe covers. This is the locked regression
+set. The planned 500-cover benchmark remains contingent on independently
+labeled, rights-qualified artwork. The additions supply one independently documented
 outside-index album-title face and zero exact indexed visual labels.
 The 16 legacy held-out covers still have zero independent typeface labels.
 
@@ -136,6 +137,116 @@ release family. These six records remain outside the admitted cohort.
 The [held-out documentary labels](benchmark/held-out-documentary-labels.json)
 record the exact edition references and provenance for these lookup cases.
 They do not contribute images to the real-cover cohort.
+
+### Additional typography evidence reviewed
+
+| Release or source | Evidence and limit |
+| --- | --- |
+| YMO, *Technodelic*, 1981 Japanese ALFA LP ALR-28030 | Primary Foundry publishes an OFL digital face based on Yukimasa Okumura's existing cover lettering. The historical sleeve predates the digital face. The exact MusicBrainz release had no archive art entries when checked. A digital font license supplies no permission to analyze the historical cover and the face cannot serve as the original attribution. |
+| Frànçois & The Atlas Mountains, *Solide Mirage*, 2017 standard release | Jérémy Landes documents the commissioned type family. The physical sleeve photographed in Tatiana Defraine's art-school portfolio shows abstract artwork. Published sources describe type use in the album leaflet. The evidence does not establish the exact face or variant of a front-cover title for the digital release. |
+| Various Artists, *After Russia*, 2023, Apple Music 1661771305 | The foundry describes Loos modified by Tuman alongside Nib and Nieuk in the cover and website. That collective credit leaves the front-cover roles and variants unresolved. No artwork processing grant was located. |
+| YACHT, *New Release*, 2024, Apple Music 1757663183 | The band describes a hand-drawn red album title over yellow lettering set in ITC Machine. Tile Spacer Mono is credited to the song titles. The front therefore has two distinct title treatments. The artist's release page identifies the artwork as all rights reserved. The case stays outside the visual corpus. |
+| Silampukau, *Dosa, Kota, & Kenangan*, original 2015 cover | A published cover study interviewed illustrator Redi Murti and reports Talbot Type's Kessel 105 Bold for the album title and custom lettering for the band logo. Talbot Type lists Bold as a distinct variant. The original CD preceded the 2022 Portside LP. The journal's CC BY-SA notice does not establish a separate grant for the cover, and the catalog does not contain Kessel 105. |
+| HoliznaCC0, *Power Pop!* | The artist dedicates the recordings to the public domain. Bandcamp documents that the album footer reports the license shared by its tracks. The footer therefore supplies no separate cover grant. No independently documented lettering was located. |
+| Nokiaa, *Illusions*, 2023, Apple Music 1675998386 | Dinamo credits Gaisyr Mono on the sleeve and the label names designer Parissa Charghi. No source assigns the face to a specific title role. The label's release page lists all rights reserved. |
+| Behind the Covers Album Cover Design Index | The publisher counts 504 cover stories as of December 10, 2026 and offers a machine-readable aggregate of designer, photographer and decade counts. The aggregate has no role-specific source-font labels or image grants. The site describes its image use as editorial. |
+
+[Primary Foundry](https://primary-foundry.com/typefaces/technodelic/) ·
+[Original ALFA LP](https://musicbrainz.org/release/4be34c39-f561-45b8-9110-25a8a1788944) ·
+[Landes interview](https://www.maison-tangible.fr/archives/2017/4/13/interview-timbree-13-jeremy-landes-nones) ·
+[Defraine portfolio](https://www.ebabx.fr/sites/default/files/fichiers/page/2019-01/Plaquette_EBABX_18_19_FR_web.pdf#page=9) ·
+[Solide Mirage leaflet typography](https://www.itsnicethat.com/articles/velvetyne-type-foundry-graphic-design-060317) ·
+[After Russia foundry credit](https://type.today/en/journal/afterrussia) ·
+[After Russia edition](https://music.apple.com/us/album/after-russia/1661771305) ·
+[YACHT's artwork and type credits](https://yacht.substack.com/p/announcing-new-release) ·
+[YACHT's release rights](https://yacht.bandcamp.com/album/new-release) ·
+[YACHT's digital edition](https://music.apple.com/us/album/new-release/1757663183) ·
+[Silampukau cover study and typography analysis](https://journal3.um.ac.id/index.php/fs/article/download/2996/2478/7360#page=8) ·
+[Talbot Type variant list](https://www.talbottype.co.uk/typefaces/kessel-105/) ·
+[Silampukau release history](https://synchronizeradio.com/baca/album-debut-silampukau-dosa-kota-kenangan-dirilis-dalam-format-piringan-hitam) ·
+[Power Pop! release](https://holiznacc0.bandcamp.com/album/power-pop) ·
+[Bandcamp track licensing](https://get.bandcamp.help/en/articles/15263459-how-do-i-change-the-license-on-my-music) ·
+[Dinamo sleeve credit](https://abcdinamo.com/newsletter/the-dinamo-update-18) ·
+[*Illusions* label release](https://plygrndmusic.bandcamp.com/album/illusions) ·
+[*Illusions* digital edition](https://music.apple.com/us/album/illusions/1675998386) ·
+[Album Cover Design Index](https://www.behindthecovers.com/research/album-cover-design-index)
+
+### External benchmark candidates
+
+| Source | Evidence available | Qualification result |
+| --- | --- | --- |
+| CoverDB | The research group documents 6,000 images acquired via Amazon, with text-region boxes, artist names, and album titles. | The published schema has no source-face or typography-role labels. No separate cover-processing grant was located. |
+| Choi and Hyun's typeface pairing study | The authors report 22,897 font-use cases across multiple media collected from Fonts In Use. The inspected supplement describes typeface morphology using one name and three axes per row. | The article carries CC BY-NC-ND 4.0. The inspected supplement supplies no album edition, role, or artwork grant. The study does not establish reusable access to its source archive. |
+| MuMu | The publisher documents 31,471 albums with genre and review metadata, MusicBrainz mappings, and cover URLs. | It has no typography labels. The publisher withholds images over copyright. |
+| Music4All A+A | The paper documents 19,511 albums with release metadata, tags, and cover URLs. | The JSON dataset's license does not establish per-cover permission. The documented schema has no face or role labels. |
+| Florence Fu's audit of Laini Abernathy's covers | The Letterform Archive documents Broadway and Futura Black on Joseph Jarman's *Song For…*. The People's Graphic Design Archive assigns Broadway to the album title and distinguishes two artist-name treatments. The University of Chicago lists the Delmark 1967 DS-410 jacket. | This is a role-specific documentary lead. The two archive articles share a source lineage, the historical face has no catalog identity, and a separate image grant has not been established. |
+
+[MuMu dataset](https://www.upf.edu/en/web/mtg/mumu) ·
+[Music4All A+A schema](https://arxiv.org/html/2509.14891v1#S3) ·
+[Music4All A+A release license](https://zenodo.org/records/17400116) ·
+[CoverDB specification](https://dag.cvc.uab.es/dataset/cd-covers/) ·
+[Typeface pairing study and supplements](https://pmc.ncbi.nlm.nih.gov/articles/PMC11681221/) ·
+[Letterform Archive cover analysis](https://letterformarchive.org/news/laini-sylvia-abernathy/) ·
+[People's Graphic Design Archive title scope](https://peoplesgdarchive.org/item/12996/joseph-jarman-s-song-for-album-coverandnbsp) ·
+[University of Chicago exhibition checklist](https://www.lib.uchicago.edu/media/documents/exrad-checklist.pdf#page=8) ·
+[Letterform Archive rights policy](https://letterformarchive.org/image-rights-reproduction/)
+
+### Wikimedia structured typeface metadata
+
+Wikidata's [typeface property P2739](https://www.wikidata.org/wiki/Property:P2739)
+can name a face directly or qualify a specific image or inscription. The
+[structured records are CC0](https://www.wikidata.org/wiki/Wikidata:Licensing).
+A statement could supply a lead for documentary review. The linked cover's
+license, the exact release, the title role, and the cited source still
+require their own evidence.
+
+A bounded public [Wikidata query](https://www.wikidata.org/wiki/Wikidata:SPARQL_query_service)
+checked subjects declared as album covers (Q1333350) by instance or creative
+work form. It searched direct P2739 statements and P2739 qualifiers on
+image and inscription statements. The endpoint returned HTTP 200 with no
+rows in this scope.
+
+The [Wikibase read API](https://www.mediawiki.org/wiki/Wikibase/API)
+also resolved all 100 exact file names in the locked corpus to Commons
+MediaInfo entities. Every entity had a structured licensing statement.
+Across these records there were zero P2739 statements, qualifiers, or
+reference snaks. This is a result for the inspected snapshot and fields.
+No labels or claims were added. The authenticated
+[Commons SPARQL service](https://commons.wikimedia.org/wiki/Commons:SPARQL_query_service/en)
+was outside this check.
+
+### Typeface evidence embedded in original production files
+
+The CC0 booklet for Kimiko Ishizaka's *Open Goldberg Variations* includes
+live text on its front page. The PDF font resource identifies
+`ILOLTY+GillSansMT-Bold`. The title span `Open Goldberg Variations` and
+the two display lines beneath it all use that resource. The booklet
+credits graphic design to Jeffrey A. McGuire. Microsoft lists Gill Sans
+MT Bold as a distinct variant. The 4,201-face recognition catalog contains
+no Gill Sans MT face. The artwork license supplies no font distribution grant.
+
+The 1,500-pixel Commons JPEG uses the same composition as the producer's
+published 700-pixel album image. The two raster covers match to within
+1.3–1.7 levels of mean channel error on an 8-bit scale after resizing.
+That artwork differs from the booklet front. The horizontal album title
+has similar lettering in both, but the PDF's font resource is direct
+evidence only for the booklet. Neither image was added to the locked
+100-cover set, and the two designs belong to one release group.
+
+[Pinned booklet and license](https://commons.wikimedia.org/w/index.php?title=File:Kimiko_Ishizaka_-_J.S._Bach-_-Open-_Goldberg_Variations,_BWV_988_(Piano)_-_open-goldberg-variations-booklet.pdf&oldid=1030728051) ·
+[Pinned digital artwork and license](https://commons.wikimedia.org/w/index.php?title=File:Cover_of_the_Open_Goldberg_Variations.jpg&oldid=1126033418) ·
+[Producer's digital art](https://github.com/robertDouglass/opengoldbergvariations.org/blob/31c6c42b730570931d97faf96c2ef5643e1934eb/static/images/open-goldberg-variations-album-cover-700x700.jpg) ·
+[Microsoft variant record](https://learn.microsoft.com/en-us/typography/font-list/gill-sans-mt)
+
+Cover Art Archive lists the same primary front image SHA-1 for the
+32-track OGV001 digital edition and the two-CD OGV001 edition. In a local
+resolver check, those MusicBrainz IDs produced separate profiles. A request
+using both as corroborating release references returned no profile in either
+order. The Archive listing did not supply a separate cover license, and its
+primary image hash differs from the rights-qualified Commons file above.
+This check used metadata only.
+[Digital edition cover listing](https://coverartarchive.org/release/3c53507c-8a62-4c00-933f-d5bfda475b02) ·
+[Two-CD edition cover listing](https://coverartarchive.org/release/d86d3987-6d1d-42cb-9c1c-bbc0ac51f7db)
 
 This run used existing source records. The 100-cover aggregate is a
 convenience cohort with substantial Sain concentration. The remaining

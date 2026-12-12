@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from catalog import digest
+from diagnose_corpus import build_evidence, compare_reports
 from evaluate_corpus import load_corpus, run, stage_assets, summarize, validate_cases
 
 
@@ -79,6 +80,75 @@ class CorpusTest(unittest.TestCase):
         self.assertEqual((measures["independentLabelCoverage"]["hits"], measures["independentLabelCoverage"]["total"]), (2, 3))
         self.assertEqual(measures["noTitleFalseAssociations"]["hits"], 0)
 
+    def test_matched_comparison_recomputes_scores_and_rejects_changed_case_inputs(self):
+        case = cover("one")
+        baseline = {"model": "v21", "catalogVersion": "catalog", "manifestSha256": "manifest", "roles": ["album-title"],
+                    "cases": [dict(case, regions=[], durationMs=500)]}
+        candidate = {**baseline, "model": "v22", "cases": [dict(case, regions=[region("MORNING LIGHT")], durationMs=1000)]}
+        report = compare_reports(baseline, candidate)
+        self.assertEqual(report["changedCases"], ["one"])
+        self.assertEqual(report["baseline"]["pooled"]["confidentTitleAssociation"]["hits"], 0)
+        self.assertEqual(report["candidate"]["splits"]["held-out"]["confidentTitleAssociation"]["hits"], 1)
+        candidate["cases"][0]["printedTitle"] = "ALTERED LABEL"
+        with self.assertRaisesRegex(ValueError, "identical case inputs and labels"):
+            compare_reports(baseline, candidate)
+
+    def test_reports_shortlist_and_reranking_ranks_without_removing_missed_titles(self):
+        label = {"kind": "indexed", "fontId": "archivo.regular", "evidence": "Designer attribution"}
+        expected = {"fontId": "archivo.regular", "retrievalRank": 3}
+        distractor = {"fontId": "another.regular", "retrievalRank": 1}
+        ranked = region("MORNING LIGHT", candidates=[expected, distractor])
+        results = [
+            dict(cover("one"), typeface=label, regions=[ranked]),
+            dict(cover("two"), typeface=label, regions=[]),
+            dict(cover("three"), regions=[ranked]),
+        ]
+        measures = summarize(results)
+        self.assertEqual((measures["titleCandidateCoverage"]["hits"], measures["titleCandidateCoverage"]["total"]), (2, 3))
+        self.assertEqual((measures["indexedCandidateCoverage"]["hits"], measures["indexedCandidateCoverage"]["total"]), (1, 2))
+        self.assertEqual((measures["topOneRetrieval"]["hits"], measures["topOneRetrieval"]["total"]), (0, 2))
+        self.assertEqual((measures["topFiveRetrieval"]["hits"], measures["topFiveRetrieval"]["total"]), (1, 2))
+        self.assertEqual((measures["topOneReranking"]["hits"], measures["topOneReranking"]["total"]), (1, 2))
+        self.assertEqual((measures["topFiveReranking"]["hits"], measures["topFiveReranking"]["total"]), (1, 2))
+
+    def test_diagnostics_distinguish_split_ocr_and_single_region_without_candidates(self):
+        first = dict(region("Morning"), association="secondary-ocr", classification="unresolved-lettering")
+        second = dict(region("Light"), association="secondary-ocr", classification="unresolved-lettering")
+        one = dict(region("MORNING LIGHT"), association="secondary-ocr", classification="unclassified")
+        candidate = {"fontId": "other.regular", "familyId": "other", "similarity": .78}
+        ranked = dict(one, candidates=[candidate], classification="unresolved-lettering")
+        report = {
+            "model": "fixture", "catalogVersion": "fixture", "manifestSha256": "fixture", "roles": ["album-title"],
+            "splits": {}, "pooledDescriptive": {}, "cases": [
+                dict(cover("one"), regions=[first, second]),
+                dict(cover("two"), regions=[one]),
+                dict(cover("three"), regions=[ranked]),
+            ],
+        }
+        result = build_evidence(report)
+        self.assertEqual(result["printedTitleStagesBySplit"]["held-out"], {
+            "fragment-only": 1, "no-candidates-after-ocr-eligibility": 1, "withheld-after-ranking": 1,
+        })
+        self.assertIn("secondary-ocr-cannot-confirm-typeface", result["predictions"][2]["titleCandidateEvidence"][0])
+
+    def test_annotated_title_replay_keeps_held_out_images_unopened(self):
+        development = dict(cover("one", split="development"), regions=[])
+        held_out = dict(cover("two", group="second"), regions=[])
+        held_out["artwork"]["sha256"] = "b" * 64
+        report = {
+            "model": "fixture", "catalogVersion": "fixture", "manifestSha256": "fixture", "roles": ["album-title"],
+            "splits": {}, "pooledDescriptive": {}, "cases": [development, held_out],
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "registry.json").write_text('{"version":"fixture","fonts":{}}')
+            with (patch("diagnose_corpus.index_catalog", return_value={}),
+                  patch("diagnose_corpus.rank_annotated_title", return_value={"maskAccepted": False}) as replay):
+                evidence = build_evidence(report, root, root, annotated_titles=True)
+        replay.assert_called_once_with(development, root, root, {}, {})
+        self.assertIn("annotatedTitleReplay", evidence["predictions"][0])
+        self.assertNotIn("annotatedTitleReplay", evidence["predictions"][1])
+
     def test_conflicting_wrong_matches_are_failed_rejections(self):
         output = [region("MORNING LIGHT", match=font_id, candidates=[{"fontId": font_id, "retrievalRank": 1}])
                   for font_id in ("archivo.regular", "oswald.regular")]
@@ -140,11 +210,11 @@ class CorpusTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, patch.dict("os.environ", {"TYPOGRAPHY_TESSDATA_DIR": "/pinned"}):
             root = Path(temporary)
             (root / "one.png").write_bytes(b"good")
-            (root / "registry.json").write_text('{"fonts": {}}')
+            (root / "registry.json").write_text('{"version": "catalog", "fonts": {}}')
             manifest, output = root / "corpus.json", root / "result.json"
             manifest.write_text(json.dumps({"version": 1, "cases": [case]}))
             with patch("evaluate_corpus.analyze") as analyze:
-                analyze.return_value = {"model": "fixture", "catalogVersion": "catalog", "regions": [
+                analyze.return_value = {"model": "fixture", "catalogVersion": "catalog", "artworkHash": digest(b"good"), "regions": [
                     region("Fixture Artist", role="artist-name", candidates=[{"fontId": "archivo.regular"}]),
                 ]}
                 report = run(manifest, root, root, output, roles=("artist-name",))
@@ -156,6 +226,26 @@ class CorpusTest(unittest.TestCase):
                 analyze.return_value["regions"].append(region("Leaked title"))
                 with self.assertRaisesRegex(ValueError, "outside the requested scope"):
                     run(manifest, root, root, output, roles=("artist-name",))
+
+    def test_evaluation_cannot_publish_mixed_recognition_results(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict("os.environ", {"TYPOGRAPHY_TESSDATA_DIR": "/pinned"}):
+            root = Path(temporary)
+            cases, results = [], []
+            for name in ("one", "two"):
+                payload = name.encode()
+                case = cover(name)
+                case["artwork"].update(bytes=len(payload), sha256=digest(payload))
+                (root / case["artwork"]["file"]).write_bytes(payload)
+                cases.append(case)
+                results.append({"model": "fixed", "catalogVersion": "catalog", "artworkHash": digest(payload), "regions": []})
+            manifest, output = root / "corpus.json", root / "result.json"
+            manifest.write_text(json.dumps({"version": 1, "cases": cases}))
+            (root / "registry.json").write_text('{"version": "catalog", "fonts": {}}')
+            for field, error in (("model", "Recognition model"), ("catalogVersion", "Catalog version"), ("artworkHash", "artwork hash")):
+                with self.subTest(field=field), patch("evaluate_corpus.analyze", side_effect=[results[0], {**results[1], field: "other"}]):
+                    with self.assertRaisesRegex(ValueError, f"{error}.*two"):
+                        run(manifest, root, root, output)
+                    self.assertFalse(output.exists())
 
     def test_local_evaluation_checks_the_declared_byte_count_before_ocr(self):
         case = cover("one")

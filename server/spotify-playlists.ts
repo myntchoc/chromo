@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { recordingIsrc } from "../shared/lyric-lookup";
-import { type ExportedPlaylist, maxLivePlaylistEntries, type SpotifyGrant } from "../shared/playlists";
+import { type ExportedPlaylist, maxLivePlaylistEntries, playlistAlbumReference, type PlaylistEntry, type SpotifyGrant } from "../shared/playlists";
 import { maxPlaylistPagesPerRequest, playlistBatchBudgetMs, type PlaylistImport, type PlaylistImportError } from "./playlist-import";
 
 const accounts = "https://accounts.spotify.com";
@@ -13,10 +13,10 @@ const spotifyMetadata = z.object({ id: text, name: text, snapshot_id: text.optio
 const item = z.object({
   id: text.nullish(), name: text.optional(), type: z.string().optional(),
   artists: z.array(z.object({ name: text })).max(50).optional(),
-  album: z.object({ name: text }).optional(),
+  album: z.object({ name: text, id: z.unknown().optional() }).optional(),
   duration_ms: z.number().int().positive().optional(),
   is_playable: z.boolean().optional(),
-  explicit: z.boolean().optional(),
+  explicit: z.boolean().optional(), is_local: z.boolean().optional(),
   external_ids: z.object({ isrc: z.unknown().optional() }).nullish(),
   restrictions: z.object({ reason: z.string().optional() }).optional(),
 });
@@ -25,6 +25,9 @@ const spotifyPage = z.object({
   items: z.array(z.object({ item: item.nullish(), track: item.nullish(), is_local: z.boolean().optional() })).max(pageSize),
   next: z.string().max(2048).nullable(),
 });
+const spotifyAlbumPage = spotifyPage.extend({ items: z.array(item.nullable()).max(pageSize) });
+const spotifyAlbum = z.object({ id: text, name: text, tracks: spotifyAlbumPage });
+
 export const spotifyImportState = z.strictObject({
   accessToken: z.string().regex(/^[A-Za-z0-9._~-]{1,2048}$/),
   expiresAt: z.number().int().positive(),
@@ -46,11 +49,11 @@ export function spotifyRedirect(origin: string): string | null {
   return url.protocol === "https:" || (url.protocol === "http:" && url.hostname === "127.0.0.1") ? url.href : null;
 }
 
-export function spotifyAuthorization(clientId: string, redirect: string, state: string, challenge: string) {
+export function spotifyAuthorization(clientId: string, redirect: string, state: string, challenge: string, resource?: "album") {
   const url = new URL("/authorize", accounts);
   url.search = new URLSearchParams({
     response_type: "code", client_id: clientId, redirect_uri: redirect,
-    scope: "playlist-read-private playlist-read-collaborative", state,
+    ...(resource !== "album" && { scope: "playlist-read-private playlist-read-collaborative" }), state,
     code_challenge_method: "S256", code_challenge: challenge,
   }).toString();
   return url.href;
@@ -74,7 +77,7 @@ async function request(target: URL, options: RequestInit, fetcher: typeof fetch)
 
 export async function importSpotifyPlaylist(
   id: string, clientId: string, redirect: string, grant: SpotifyGrant, fetcher = fetch,
-  signal = AbortSignal.timeout(8000), saveCursor?: SaveCursor,
+  signal = AbortSignal.timeout(8000), saveCursor?: SaveCursor, resource?: "album",
 ): Promise<PlaylistImport> {
   const startedAt = Date.now();
   const token = await request(new URL("/api/token", accounts), {
@@ -89,9 +92,73 @@ export async function importSpotifyPlaylist(
   if (token.kind === "error") return token;
   const decoded = tokenEnvelope.safeParse(token.payload);
   if (!decoded.success) return { kind: "error", code: "provider_unavailable" };
+  if (resource === "album") return readSpotifyAlbum(id, decoded.data.access_token, fetcher, signal);
   const expiresAt = startedAt + Math.min(maxImportAgeMs, (decoded.data.expires_in ?? 0) * 1000);
   return readSpotifyPlaylistBatch(id, { accessToken: decoded.data.access_token, expiresAt, offset: 0 },
     fetcher, signal, saveCursor);
+}
+
+function spotifyEntry(
+  track: z.infer<typeof item> | null | undefined, fallbackId: string, local?: boolean, album = track?.album,
+): PlaylistEntry {
+  const unsupported = local || track?.is_local || (track?.type !== undefined && track.type !== "track");
+  const listed = !unsupported && track?.type === "track" && track.id && track.name &&
+    track.is_playable !== false && !track.restrictions?.reason;
+  const artist = track?.artists?.map(({ name }) => name).join(", ").slice(0, 300);
+  return {
+    source: "spotify", id: track?.id ?? fallbackId, title: track?.name ?? "Unavailable track",
+    artist: artist || undefined, album: album?.name, durationMs: track?.duration_ms, explicit: track?.explicit,
+    albumReference: listed ? playlistAlbumReference.safeParse({ provider: "spotify", id: album?.id }).data : undefined,
+    isrc: listed ? recordingIsrc.safeParse(track.external_ids?.isrc).data : undefined,
+    availability: unsupported ? "unsupported" : listed ? "listed" : "unavailable",
+  };
+}
+
+function spotifyNextOffset(link: string, path: string, offset: number, count: number) {
+  const next = URL.parse(link);
+  const offsets = next?.searchParams.getAll("offset") ?? [];
+  const nextOffset = offsets[0];
+  if (next?.origin !== api || next.pathname !== path || next.username || next.password || next.hash ||
+    offsets.length !== 1 || !nextOffset || !/^\d{1,9}$/.test(nextOffset) || !count || Number(nextOffset) !== offset + count) return;
+  return Number(nextOffset);
+}
+
+async function readSpotifyAlbum(id: string, token: string, fetcher: typeof fetch, signal: AbortSignal): Promise<PlaylistImport> {
+  const yieldAt = Date.now() + playlistBatchBudgetMs;
+  const auth = { headers: { authorization: `Bearer ${token}`, accept: "application/json" }, signal };
+  const path = `/v1/albums/${encodeURIComponent(id)}`;
+  const response = await request(new URL(path, api), auth, fetcher);
+  if (response.kind === "error") return response;
+  const metadata = spotifyAlbum.safeParse(response.payload);
+  if (!metadata.success || metadata.data.id !== id || metadata.data.tracks.offset !== 0) {
+    return { kind: "error", code: "provider_unavailable" };
+  }
+  const { name, tracks } = metadata.data;
+  const playlist: ExportedPlaylist = { title: name, origin: { provider: "spotify", id, resource: "album" }, entries: [] };
+  const partialOrError = (code: PlaylistImportError): PlaylistImport => playlist.entries.length
+    ? { kind: "imported", playlist, completion: "partial", issue: code }
+    : { kind: "error", code };
+  const itemsPath = `${path}/tracks`;
+  let page = tracks;
+  for (let index = 0; index < maxPlaylistPagesPerRequest; index++) {
+    playlist.entries.push(...page.items.map((track, position) =>
+      spotifyEntry(track, `${id}:${page.offset + position}`, undefined, { name, id })));
+    if (page.next === null) return { kind: "imported", playlist, completion: "complete" };
+    // shortcut: albums use one bounded batch until album-specific cursor support is needed.
+    if (index + 1 === maxPlaylistPagesPerRequest) break;
+    if (Date.now() >= yieldAt) return partialOrError("provider_unavailable");
+    const offset = spotifyNextOffset(page.next, itemsPath, page.offset, page.items.length);
+    if (offset === undefined) return partialOrError("provider_unavailable");
+    const target = new URL(itemsPath, api);
+    target.searchParams.set("limit", String(pageSize));
+    target.searchParams.set("offset", String(offset));
+    const batch = await request(target, auth, fetcher);
+    if (batch.kind === "error") return partialOrError(batch.code);
+    const next = spotifyAlbumPage.safeParse(batch.payload);
+    if (!next.success || next.data.offset !== offset) return partialOrError("provider_unavailable");
+    page = next.data;
+  }
+  return { kind: "imported", playlist, completion: "partial", reachedImportLimit: true };
 }
 
 export async function readSpotifyPlaylistBatch(
@@ -122,35 +189,21 @@ export async function readSpotifyPlaylistBatch(
     target.searchParams.set("limit", String(pageSize));
     target.searchParams.set("offset", String(offset));
     target.searchParams.set("fields",
-      "offset,next,items(is_local,item(id,name,type,artists(name),album(name),duration_ms,is_playable,restrictions(reason),explicit,external_ids(isrc)))");
+      "offset,next,items(is_local,item(id,name,type,artists(name),album(id,name),duration_ms,is_playable,restrictions(reason),explicit,external_ids(isrc)))");
     const response = await request(target, auth, fetcher);
     if (response.kind === "error") return partialOrError(response.code);
     const page = spotifyPage.safeParse(response.payload);
     if (!page.success || page.data.offset !== offset) return partialOrError("provider_unavailable");
     for (const [position, row] of page.data.items.entries()) {
-      const track = row.item ?? row.track;
-      const unsupported = row.is_local || (track?.type !== undefined && track.type !== "track");
-      const listed = !unsupported && track?.type === "track" && track.id && track.name &&
-        track.is_playable !== false && !track.restrictions?.reason;
-      const artist = track?.artists?.map(({ name }) => name).join(", ").slice(0, 300);
-      playlist.entries.push({
-        source: "spotify", id: track?.id ?? `${id}:${offset + position}`, title: track?.name ?? "Unavailable track",
-        artist: artist || undefined, album: track?.album?.name, durationMs: track?.duration_ms, explicit: track?.explicit,
-        isrc: listed ? recordingIsrc.safeParse(track.external_ids?.isrc).data : undefined,
-        availability: unsupported ? "unsupported" : listed ? "listed" : "unavailable",
-      });
+      playlist.entries.push(spotifyEntry(row.item ?? row.track, `${id}:${offset + position}`, row.is_local));
     }
     if (page.data.next === null) {
       complete = true;
       break;
     }
-    const next = URL.parse(page.data.next);
-    const nextOffsets = next?.searchParams.getAll("offset") ?? [];
-    const nextOffset = nextOffsets[0];
-    if (next?.origin !== api || next.pathname !== itemsPath || next.username || next.password || next.hash ||
-      nextOffsets.length !== 1 || !nextOffset || !/^\d{1,9}$/.test(nextOffset) ||
-      Number(nextOffset) !== offset + page.data.items.length || !page.data.items.length) return partialOrError("provider_unavailable");
-    offset = Number(nextOffset);
+    const nextOffset = spotifyNextOffset(page.data.next, itemsPath, offset, page.data.items.length);
+    if (nextOffset === undefined) return partialOrError("provider_unavailable");
+    offset = nextOffset;
     if (offset >= maxLivePlaylistEntries || Date.now() >= yieldAt) break;
   }
   if (snapshotId && saveCursor && (offset > 0 || !complete)) {

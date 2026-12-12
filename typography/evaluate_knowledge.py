@@ -54,7 +54,7 @@ def evaluate_cases(cases, observations):
             edition_outcomes[expected_edition] = edition_outcomes.get(expected_edition, True) and len(matching) == len(verified)
         exact += any(roles[role]["method"] == "verified-original" and (roles[role].get("font") or {}).get("id") == verified[role]
                      for role in matching)
-        substitutes += any(roles[role]["method"] in ("same-family-variant", "knowledge-based-substitute")
+        substitutes += any(roles[role]["method"] in ("licensed-base-face", "same-family-variant", "knowledge-based-substitute")
                            and (roles[role].get("font") or {}).get("id") for role in matching)
         neutral += roles.get("album-title", {}).get("method") == "neutral-fallback"
     precision = proportion(correct, assessed)

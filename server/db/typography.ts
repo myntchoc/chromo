@@ -7,7 +7,7 @@ import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
   type ReleaseEdition, type ReleaseReference, type RenderingFont, type TypographyFeedback, type TypographyOverride,
-  type TypographyRole, assetHash, catalogFont, fontCovers, fontId, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, renderingFont, reviewedTypefaceClaims, typographyOverride, typographyRecognitionRoles, typographyRoles,
+  type TypographyRole, assetHash, catalogFont, compareFontVariants, coverTextKey, fontCovers, fontVariantOrigin, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, observedTitleStyle, recognitionFontIds, renderingFont, reviewedTypefaceClaims, typographyOverride, typographyRecognitionRoles, typographyRoles, visualSubstituteCandidate,
 } from "../../shared/typography";
 import {
   profiles, typographyAssets, typographyCatalog, typographyEditions,
@@ -39,22 +39,16 @@ function authorizedFont(catalog: Catalog, id: string) {
   return font.success ? font.data : undefined;
 }
 
-const familyVariantMetadata = renderingFont.pick({ family: true, variant: true, weight: true, italic: true })
-  .extend({ familyId: fontId });
-
 function sameFamilyVariant(catalog: Catalog, id: string, text: string) {
-  const original = familyVariantMetadata.safeParse(catalog.find((row) => row.key === id)?.entry);
+  const original = fontVariantOrigin.safeParse(catalog.find((row) => row.key === id)?.entry);
   if (!original.success) return;
-  const { familyId, family, variant, italic, weight } = original.data;
+  const { familyId, family, variant } = original.data;
   const candidates = catalog.flatMap((row) => {
     if (row.key === id || row.entry.familyId !== familyId) return [];
     const font = authorizedFont([row], row.key);
     return font && fontCovers(font, text) ? [font] : [];
   });
-  candidates.sort((first, second) =>
-    Number(first.italic !== italic) - Number(second.italic !== italic) ||
-    Math.abs(first.weight - weight) - Math.abs(second.weight - weight) ||
-    first.id.localeCompare(second.id));
+  candidates.sort((first, second) => compareFontVariants(original.data, first, second));
   const font = candidates[0];
   if (font) return { font, sameFamilyOriginal: { family, variant } };
 }
@@ -64,8 +58,15 @@ type RoleProfile = NonNullable<AlbumTypographyProfile["roles"][TypographyRole]>;
 function identificationFor(claims: KnowledgeClaim[]): RoleProfile["identification"] {
   const reviewed = reviewedTypefaceClaims(claims);
   const verified = reviewed.find((claim) => ["official", "documented"].includes(claim.tier));
+  const custom = claims.some((claim) => claim.status === "reviewed" && claim.letteringTreatment === "custom-lettering" &&
+    (claim.tier === "official" || claim.tier === "documented"));
   if (hasConflictingTypefaceClaims(reviewed)) return { status: "conflicting", claims };
-  if (verified) return { status: "verified", fontId: verified.fontId, claims };
+  if (verified) {
+    const modified = reviewed.some((claim) => claim.fontId === verified.fontId &&
+      (claim.customModification || claim.letteringTreatment === "modified-typeface"));
+    return { status: "verified", fontId: verified.fontId, ...(modified && { letteringTreatment: "modified-typeface" }), claims };
+  }
+  if (custom) return { status: "custom", letteringTreatment: "custom-lettering", claims };
   const corroborated = reviewed[0];
   if (corroborated && hasIndependentTypefaceCorroboration(reviewed)) {
     return { status: "probable", fontId: corroborated.fontId, claims };
@@ -102,8 +103,10 @@ function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Cat
     else originalDelivery = "available";
   }
   const evidence = { identification, alternatives, originalDelivery };
+  const modified = identification?.letteringTreatment === "modified-typeface";
+  if (asset && modified) return { method: "authorized-lettering", lettering: asset, ...evidence };
   if (verified && originalDelivery === "available") {
-    return { method: "verified-original", font: verified, ...evidence };
+    return { method: modified ? "licensed-base-face" : "verified-original", font: verified, ...evidence };
   }
   if (asset) return { method: "authorized-lettering", lettering: asset, ...evidence };
   const reviewedOriginal = identification?.status === "verified" && hasReviewedOriginalTypeface(claims, role)
@@ -124,9 +127,46 @@ function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Cat
   const font = match ? authorizedFont(catalog, match) : undefined;
   const axes = matchedRegion?.candidates.find((candidate) => candidate.fontId === match)?.axes;
   if (font && (!text || fontCovers(font, text))) return { method: "visual-match", font, axes, ...evidence };
-  const procedural = release.direction && ["album-title", "artist-name", "track-title"].includes(role);
-  return { method: procedural ? "procedural" : "neutral-fallback",
-    font: procedural && role !== "artist-name" ? inspired : undefined, ...evidence };
+  const approximation = text ? visualSubstituteCandidate(regions, text, (id) => alternatives.some((face) => face.id === id)) : undefined;
+  const substituteFace = approximation && authorizedFont(catalog, approximation.fontId);
+  if (approximation && substituteFace && text && fontCovers(substituteFace, text)) {
+    const observed = regions[0]?.text;
+    const casing = observed && observed.toUpperCase() !== observed.toLowerCase()
+      ? observed === observed.toUpperCase() ? "uppercase" : observed === observed.toLowerCase() ? "lowercase" : undefined
+      : undefined;
+    const direction = release.direction ?? neutralDirection;
+    return {
+      method: "visual-substitute", font: substituteFace, axes: approximation.axes, ...evidence,
+      direction: {
+        ...direction, letterCase: casing === "uppercase" && fontCovers(substituteFace, text.toUpperCase()) ? casing
+          : casing === "lowercase" && fontCovers(substituteFace, text.toLowerCase()) ? casing : undefined,
+        width: approximation.relativeWidth === undefined ? direction.width :
+          Math.max(.85, Math.min(1.12, approximation.relativeWidth)),
+      },
+    };
+  }
+  const key = text ? coverTextKey(text) : "";
+  const completeSecondaryTitle = role === "album-title" && regions.length > 1 && regions.every(
+    (region) => region.association === "secondary-ocr" && region.classification === "unresolved-lettering");
+  const observedText = (regions.length === 1 || completeSecondaryTitle) && regions.every((region) => region.ocrConfidence >= .90)
+    ? regions.map((region) => region.text).join(" ") : undefined;
+  const hasCaseEvidence = text && key.length >= 3 && observedText && coverTextKey(observedText) === key &&
+    observedText.toUpperCase() !== observedText.toLowerCase();
+  const observedLetterCase = hasCaseEvidence && observedText === observedText.toUpperCase() && text !== text.toUpperCase()
+    ? "uppercase" : hasCaseEvidence && observedText === observedText.toLowerCase() && text !== text.toLowerCase() ? "lowercase" : undefined;
+  const authoredDirection = release.direction && ["album-title", "artist-name", "track-title"].includes(role);
+  const observed = !authoredDirection && role === "album-title" && text ? observedTitleStyle(regions, text) : undefined;
+  const styleFont = observed && authorizedFont(catalog, observed.fontId);
+  const styleText = observedLetterCase === "uppercase" ? text?.toUpperCase()
+    : observedLetterCase === "lowercase" ? text?.toLowerCase() : text;
+  if (observed && styleFont && styleText && fontCovers(styleFont, styleText) &&
+      Object.entries(observed.axes).every(([tag, value]) => styleFont.axes.some((axis) =>
+        axis.tag === tag && axis.min <= value && axis.max >= value))) {
+    return { method: "procedural", font: styleFont, axes: observed.axes, observedTracking: observed.tracking,
+      observedLetterCase, ...evidence };
+  }
+  return { method: authoredDirection || observedLetterCase ? "procedural" : "neutral-fallback",
+    font: authoredDirection && role !== "artist-name" ? inspired : undefined, observedLetterCase, ...evidence };
 }
 
 export function neonTypographyRepository(url: string) {
@@ -251,7 +291,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       const ids = [...new Set([
         ...claims.map((claim) => claim.fontId),
         ...release.reviewedSubstitutes?.map(({ substituteFontId }) => substituteFontId) ?? [],
-        ...analysis?.regions.flatMap(({ candidates }) => candidates.map(({ fontId }) => fontId)) ?? [],
+        ...recognitionFontIds(analysis?.regions ?? []),
       ])];
       const originalIds = claims.filter(({ role, status, tier }) =>
         (role === "album-title" || role === "artist-name") && status === "reviewed" &&
@@ -286,7 +326,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       }
       const snapshot = {
         schemaVersion: 1, status: analysis || Object.values(roles).some((role) =>
-          ["verified-original", "same-family-variant", "authorized-lettering", "knowledge-based-substitute"].includes(role.method)) ? "resolved" : "provisional",
+          ["verified-original", "licensed-base-face", "same-family-variant", "authorized-lettering", "knowledge-based-substitute"].includes(role.method)) ? "resolved" : "provisional",
         edition: release, resolverVersion, catalogVersion, modelVersion: analysis?.model ?? null,
         roles, direction: release.direction ?? neutralDirection, recognition: grant?.publishEvidence === true ? analysis : null,
       } satisfies Omit<AlbumTypographyProfile, "id" | "resolvedAt">;

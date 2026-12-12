@@ -1,13 +1,17 @@
-"""Fetch the pinned OFL starter catalog from the official Google Fonts repository."""
+"""Bootstrap the pinned starter fonts and optionally discover an upstream OFL catalog."""
 
 import argparse
+import hashlib
 import json
 import re
+import subprocess
 from pathlib import Path
 from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, build_opener
 
-from catalog import MAX_FONT_BYTES, canonical, digest, validate_source, write_atomic
+from fontTools.ttLib import TTLibError
+
+from catalog import MAX_FONT_BYTES, canonical, digest, parsed_font, read_local, validate_source, write_atomic
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -40,9 +44,209 @@ def fetch_locked(entry, target):
         write_atomic(path, data)
 
 
+def pinned_checkout(checkout, repository, prefix):
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(checkout), *args])
+
+    revision = git("rev-parse", "HEAD").decode().strip()
+    remote = git("remote", "get-url", "origin").decode().strip()
+    if remote not in (f"https://github.com/{repository}", f"https://github.com/{repository}.git"):
+        raise ValueError(f"Discovery requires the official {repository} checkout")
+    tree = {}
+    for record in git("ls-tree", "-rz", revision, *("--", prefix) if prefix else ()).decode().split("\0"):
+        if record:
+            fields, name = record.split("\t", 1)
+            mode, kind, object_id = fields.split()
+            if mode == "100644" and kind == "blob":
+                tree[name] = object_id
+
+    def read_locked(name, limit):
+        object_id = tree[name]
+        raw = read_local(checkout, name, limit)
+        actual = hashlib.sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest()
+        if actual != object_id:
+            raise ValueError("File differs from the pinned Git object")
+        return raw
+
+    return revision, tree, read_locked
+
+
+CATEGORIES = {
+    "sans-serif": "sans", "serif": "serif", "monospace": "monospace",
+    "display": "display", "handwriting": "handwriting",
+}
+
+
+def category(values):
+    return next((CATEGORIES[value] for value in
+                 (name.lower().replace("_", "-") for name in values if isinstance(name, str))
+                 if value in CATEGORIES), "unknown")
+
+
+def font_fingerprint(font):
+    names = font["name"]
+    postscript, version = names.getDebugName(6), names.getDebugName(5)
+    if not postscript or not version:
+        return None
+    tables = ("glyf", "CFF ", "CFF2", "hmtx", "vmtx", "gvar", "fvar", "avar",
+              "GSUB", "GPOS", "GDEF", "HVAR", "VVAR", "MVAR", "STAT", "OS/2", "post",
+              "hhea", "vhea", "cvt ", "prep", "fpgm", "COLR", "CPAL", "SVG ")
+    content = [[tag, digest(font.getTableData(tag))] for tag in tables if tag in font]
+    return digest(canonical([postscript, version, sorted((font.getBestCmap() or {}).items()), content]))
+
+
+def discover(checkout, target, starter, adapter):
+    google = adapter == "google-fonts"
+    velvetyne = adapter == "velvetyne"
+    if velvetyne:
+        remote = subprocess.check_output(["git", "-C", str(checkout), "remote", "get-url", "origin"]).decode().strip()
+        source_repo = re.fullmatch(r"https://github.com/(velvetyne/[A-Za-z0-9_-]+)(?:\.git)?", remote)
+        if not source_repo:
+            raise ValueError("Supplemental discovery requires an official Velvetyne checkout")
+        repository, prefix, abbreviation = source_repo[1], "", "vtf"
+    else:
+        repository, prefix, abbreviation = ("google/fonts", "ofl", "gf") if google else ("fontsource/font-files", "sources", "fs")
+    revision, tree, read_locked = pinned_checkout(checkout, repository, prefix)
+    root_notices = [name for name in tree if re.fullmatch(r"(?:OFL(?:_[^/]+)?|LICENSE)\.txt", name, re.I)] if velvetyne else []
+    if velvetyne and len(root_notices) != 1:
+        raise ValueError("The supplemental source must have one unambiguous root license notice")
+
+    starter_families = {}
+    by_hash = {entry["sha256"]: entry.copy() for entry in starter}
+    for entry in starter:
+        match = re.search(r"/ofl/([a-z0-9]+)/", entry["source"])
+        if match:
+            starter_families[match[1]] = (entry["family_id"], entry.get("classification", "unknown"))
+    quarantined = {}
+    by_fingerprint = {entry["sourceFingerprint"]: entry["sha256"] for entry in starter if entry.get("sourceFingerprint")}
+    if not google:
+        for entry in starter:
+            if entry.get("sourceFingerprint"):
+                continue
+            with parsed_font(read_local(target, entry["file"], MAX_FONT_BYTES)) as font:
+                fingerprint = font_fingerprint(font)
+            if fingerprint:
+                by_fingerprint[fingerprint] = entry["sha256"]
+    notices = {}
+    notice_source_hashes = {}
+    metadata = {}
+    reserved = set()
+    unstaged = 0
+    duplicates = 0
+    candidates = (r"ofl/[a-z0-9]+/(?:static/)?[^/]+\.(?:ttf|otf)" if google
+                  else r"sources/[a-z0-9-]+/files/[^/]+\.(?:ttf|otf)")
+    if velvetyne:
+        candidates = r"(?:[Ff]onts/)?[^/]+\.(?:ttf|otf)"
+    for name in sorted(tree):
+        if not re.fullmatch(candidates, name):
+            continue
+        if not (checkout / name).exists():
+            unstaged += 1
+            continue
+        slug = repository.split("/")[-1].lower() if velvetyne else name.split("/")[1]
+        folder = f"{prefix}/{slug}"
+        notice = root_notices[0] if velvetyne else f"{folder}/" + ("OFL.txt" if google else "license.txt")
+        try:
+            if slug not in metadata:
+                if google:
+                    hint = f"{folder}/METADATA.pb"
+                    categories = re.findall(r'^category:\s*"([^"]+)"', read_locked(hint, 256 * 1024).decode(), re.M) if hint in tree else []
+                    metadata[slug] = {"classification": category(categories)}
+                elif velvetyne:
+                    metadata[slug] = {"classification": "unknown"}
+                else:
+                    record = json.loads(read_locked(f"{folder}/metadata.json", 256 * 1024))
+                    if record.get("id") != slug or record.get("license", {}).get("id") != "OFL-1.1":
+                        raise ValueError("Unsupported Fontsource source license")
+                    metadata[slug] = {
+                        "files": {item["path"] for item in record["sourceFiles"]},
+                        "classification": category(record.get("classifications", [])),
+                        "upstream": record.get("project"),
+                    }
+            details = metadata[slug]
+            if adapter == "fontsource" and name.removeprefix(folder + "/") not in details["files"]:
+                raise ValueError("Font is missing from the pinned source metadata")
+
+            if notice not in notices:
+                license_bytes = read_locked(notice, 96 * 1024)
+                encoding = "utf-16" if license_bytes.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+                license_text = license_bytes.decode(encoding)
+                license_header = re.search(r"SIL OPEN FONT LICENSE\s*,?\s*(?:version\s*|v\s*)1\.1", license_text, re.I)
+                if not license_header:
+                    raise ValueError("Missing or unrecognized OFL 1.1 notice")
+                if re.search(r"reserved font name", license_text[:license_header.start()], re.I):
+                    reserved.add(notice)
+                notice_source_hashes[notice] = digest(license_bytes)
+                notices[notice] = license_text.encode("utf-8")
+
+            data = read_locked(name, MAX_FONT_BYTES)
+            sha = digest(data)
+            source = f"https://github.com/{repository}/blob/{revision}/{quote(name)}"
+            notice_hash = digest(notices[notice])
+            original_hash = sha if sha in by_hash else None
+            fingerprint = None
+            if original_hash is None:
+                with parsed_font(data) as font:
+                    for tag in font.reader.keys():
+                        font.reader[tag]
+                    if "OS/2" not in font or font["OS/2"].fsType:
+                        raise ValueError("Embedding flags require review")
+                    fingerprint = font_fingerprint(font)
+                    original_hash = by_fingerprint.get(fingerprint)
+                    cmap = font.getBestCmap() or {}
+                    specimen = "".join(char for char in "Hamburgefontsiv" if ord(char) in cmap)
+                    if not specimen:
+                        specimen = "".join(chr(cp) for cp in sorted(cmap) if chr(cp).isalpha())[:16]
+                    if not specimen:
+                        raise ValueError("No supported lettering specimen")
+
+            if original_hash is not None:
+                original = by_hash[original_hash]
+                if original["source"] != source:
+                    sources = original.get("alternateSources", [])
+                    evidence = {"url": source, "sha256": sha, "noticeSha256": notice_hash}
+                    if evidence not in sources:
+                        original["alternateSources"] = [*sources, evidence]
+                duplicates += 1
+                continue
+
+            identifier = f"{abbreviation}.{slug[:42]}.{sha[:20]}"
+            family, classification = starter_families.get(slug, (f"{abbreviation}.{slug}", details["classification"]))
+            path = f"discovered/{sha[0:2]}/{sha}{Path(name).suffix}"
+            notice_path = f"discovered/notices/{notice_hash}.txt"
+            for relative, raw, checksum in ((path, data, sha), (notice_path, notices[notice], notice_hash)):
+                destination = target / relative
+                if not destination.is_file() or digest(destination.read_bytes()) != checksum:
+                    write_atomic(destination, raw)
+            by_hash[sha] = dict(
+                id=identifier, family_id=family, file=path, sha256=sha, notice=notice_path,
+                notice_sha256=notice_hash, originalNoticeSha256=notice_source_hashes[notice],
+                adapter=adapter, license="OFL-1.1",
+                analyze=True, web=notice not in reserved, convert=notice not in reserved,
+                specimen=specimen, classification=classification, source=source,
+            )
+            if fingerprint:
+                by_hash[sha]["sourceFingerprint"] = fingerprint
+                by_fingerprint[fingerprint] = sha
+            if details.get("upstream"):
+                by_hash[sha]["upstream"] = details["upstream"]
+        except (AssertionError, ValueError, KeyError, OSError, TypeError, TTLibError) as error:
+            quarantined[name] = str(error)
+
+    report = dict(revision=revision, discovered=len(by_hash) - len(starter), duplicateSources=duplicates,
+                  unstaged=unstaged, noticesWithReservedNames=len(reserved), quarantined=quarantined)
+    name = f"velvetyne-{repository.rsplit('/', 1)[-1].lower()}" if velvetyne else adapter
+    write_atomic(target / f"{name}-discovery.json", canonical(report))
+    return list(by_hash.values())
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--discover-checkout", type=Path, help="Scan the checked-out files at a pinned official Google Fonts revision")
+    parser.add_argument("--discover-fontsource", type=Path, help="Scan original binaries in a pinned official Fontsource checkout")
+    parser.add_argument("--discover-velvetyne", type=Path, action="append", default=[],
+                        help="Scan an official Velvetyne typeface checkout, repeat for multiple sources")
     arguments = parser.parse_args()
     output = arguments.output.resolve()
     entries = json.loads(Path(__file__).with_name("google-fonts.json").read_text())
@@ -54,4 +258,10 @@ if __name__ == "__main__":
             selection = subsets[entry["id"]]
             entry["subset"] = {**selection, "characters": selection["characters"] + adjacent}
         fetch_locked(entry, output)
+    if arguments.discover_checkout:
+        entries = discover(arguments.discover_checkout.resolve(strict=True), output, entries, "google-fonts")
+    if arguments.discover_fontsource:
+        entries = discover(arguments.discover_fontsource.resolve(strict=True), output, entries, "fontsource")
+    for checkout in arguments.discover_velvetyne:
+        entries = discover(checkout.resolve(strict=True), output, entries, "velvetyne")
     write_atomic(output / "manifest.json", canonical(entries))

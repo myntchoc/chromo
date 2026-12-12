@@ -1,14 +1,14 @@
 {
   "splits": {
     "development": {
-      "cases": 3,
-      "observedCases": 3,
+      "cases": 4,
+      "observedCases": 4,
       "missingObservations": 0,
       "editionAccuracy": {
-        "hits": 3,
-        "total": 3,
+        "hits": 4,
+        "total": 4,
         "wilson95": [
-          0.4385,
+          0.5101,
           1
         ]
       },
@@ -46,26 +46,26 @@
       },
       "exactOriginalSelections": {
         "hits": 0,
-        "total": 3,
+        "total": 4,
         "wilson95": [
           0,
-          0.5615
+          0.4899
         ]
       },
       "substituteSelections": {
         "hits": 0,
-        "total": 3,
+        "total": 4,
         "wilson95": [
           0,
-          0.5615
+          0.4899
         ]
       },
       "neutralAlbumTitleSelections": {
         "hits": 2,
-        "total": 3,
+        "total": 4,
         "wilson95": [
-          0.2077,
-          0.9385
+          0.15,
+          0.85
         ]
       }
     },
@@ -131,15 +131,15 @@
     }
   },
   "pooledDescriptive": {
-    "cases": 6,
-    "observedCases": 6,
+    "cases": 7,
+    "observedCases": 7,
     "missingObservations": 0,
     "editionAccuracy": {
-      "hits": 6,
-      "total": 6,
+      "hits": 7,
+      "total": 7,
       "wilson95": [
-        0.6097,
-        1.0
+        0.6457,
+        1
       ]
     },
     "wrongEditionResolutions": 0,
@@ -176,26 +176,26 @@
     },
     "exactOriginalSelections": {
       "hits": 0,
-      "total": 6,
+      "total": 7,
       "wilson95": [
         0,
-        0.3903
+        0.3543
       ]
     },
     "substituteSelections": {
       "hits": 0,
-      "total": 6,
+      "total": 7,
       "wilson95": [
         0,
-        0.3903
+        0.3543
       ]
     },
     "neutralAlbumTitleSelections": {
       "hits": 5,
-      "total": 6,
+      "total": 7,
       "wilson95": [
-        0.4365,
-        0.9699
+        0.3589,
+        0.9178
       ]
     }
   }

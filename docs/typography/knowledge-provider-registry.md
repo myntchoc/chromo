@@ -16,11 +16,12 @@ Runtime provider contracts and the safe discovery wrapper are in
 | Provider | Capabilities | Access mode | Automated access | Current status |
 | --- | --- | --- | --- | --- |
 | Reviewed local manifest | Import, provenance, validation | `manual-only` | Off | Existing CLI pathway |
+| Permitted typography credit export | Discovery, provenance, validation | `licensed-dataset` | Off | Local batch ingestion requires a reviewed grant for the specific export |
 | Fonts In Use | Attribution discovery, provenance | `manual-only` | Off | Requires permission review before automation |
 | Font Meme | Attribution discovery, provenance | `manual-only` | Off | No automated permission verified |
 | Official designer, foundry, artist and label sources | Attribution, provenance, validation | `manual-only` | Off | Human-reviewed citations only |
 | MusicBrainz | Release lookup, provenance | `disabled` | Off | Opt-in operator lookup uses the shared gate. Hosted approval and live verification remain open. |
-| Cover Art Archive | Release lookup, provenance | `disabled` | Off | No adapter or artwork-analysis grant |
+| Cover Art Archive | Exact-release artwork discovery, provenance | `disabled` | Off | Review a specific release MBID and front image as candidate evidence. An artwork grant is required to analyze the image. |
 | Discogs | Release lookup, provenance | `disabled` | Off | No credentials or policy review |
 | Google Fonts | Font catalog, import, validation | `licensed-dataset` | Off in this registry | Existing pinned font-catalog bootstrap remains separate |
 | Community submissions | Proposed evidence, provenance | `manual-only` | Off | Shared moderation flow is not implemented |
@@ -42,9 +43,8 @@ never contain untrusted provider response text.
 
 Discovery uses the provider's bounded timeout and exponential retry policy. If
 the policy requires a minimum interval, the caller must supply a rate-limit
-gate; absence of that gate blocks the call. This repository does not yet have
-the shared rate-limit implementation required to run such an adapter across
-multiple Cloudflare isolates. No external adapter is enabled in the registry.
+gate; absence of that gate blocks the call. The operator MusicBrainz adapter uses the shared database rate limiter. No
+external adapter is enabled for application-driven discovery.
 
 The operator import remains local and reviewed:
 
@@ -69,9 +69,37 @@ disabled. The [MusicBrainz API documentation](https://musicbrainz.org/doc/MusicB
 and [API rate-limiting rules](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting)
 are the source of these requirements.
 
-The recorded first live BRAT lookup returned HTTP 503 and was not retried. The
-service has not been live-verified. Do not interpret that response as a
-successful integration or as proof of a persistent outage.
+The recorded live BRAT lookup returned HTTP 503. Live attribution through the
+API remains unverified.
+
+The [MusicBrainz database download](https://musicbrainz.org/doc/MusicBrainz_Database/Download)
+offers a CC0 core archive. An offline importer could project release MBIDs,
+release-group MBIDs, barcodes and release relationships into the existing
+edition resolver without serving a MusicBrainz database. The separate
+[release JSON exports](https://data.metabrainz.org/pub/musicbrainz/data/json-dumps/20261209-001001/)
+are larger and include supplementary fields. Limit any extraction to fields
+whose licensing and edition scope can be traced to the core dataset. Bulk
+ingestion was evaluated from the download manifest and remains unconfigured.
+
+[Cover Art Archive](https://coverartarchive.org/) indexes peer-reviewed cover
+images by MusicBrainz release MBID. Record the exact release MBID and source
+URL when reviewing an artwork candidate. The archive identifies the copyright
+owners as the rights holders. An exact index match by itself grants no rights
+to analyze the image or retain derived data. The MusicBrainz CC0 core data
+license excludes the artwork. A separately authorized copy can be staged
+with the existing hash-pinned artwork grant.
+
+An exact-edition check for Ben Wendel’s *All One* found a front image on
+[the digital release](https://musicbrainz.org/release/5d8256c5-24ef-46cb-8914-b63a820bfd55/cover-art).
+The documented front endpoint redirected to original image 35511619485.
+[Archive file metadata](https://archive.org/metadata/mbid-5d8256c5-24ef-46cb-8914-b63a820bfd55)
+identifies that original as a PNG with SHA-1
+`72552054ea6b1f0058994113437c60132d0285e2`. The copyright holder approved
+[the Commons copy](https://commons.wikimedia.org/w/index.php?title=File:All_One_Ben_Wendel_Album_Cover.jpg&oldid=1003678052)
+under CC BY-SA 4.0. That JPEG has SHA-1
+`5ee29bfe608c168f3cb167d3eefa827f4edd631c`. The release index can corroborate
+the cover edition. The Commons record licenses its specific copy. The
+Archive image was left outside the analysis.
 
 Fonts In Use and Font Meme remain manual-review sources. Do not infer an API,
 automated extraction permission, or a right to retain source page content.

@@ -21,21 +21,74 @@ python3 -m venv /tmp/chromo-typography-python
 npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db publish /tmp/chromo-catalog
 ```
 
+Install `pytest==9.0.2` in the same virtual environment and run
+`/tmp/chromo-typography-python/bin/python -m pytest typography`
+to reproduce the Python regression check in GitHub Actions.
+
 `local:` uses a disposable PGlite directory and applies the checked-in migration.
 The `neon` target needs `TYPOGRAPHY_DATABASE_URL` and `TYPOGRAPHY_NEON_DATABASE_HOST`
 with Chromo's existing Neon connection restrictions. Apply the application
 migration with the existing development or preview migration runner before
 publishing. Only run these commands against the selected isolated environment.
 
+## Expanded catalog and authorized release observations
+
+To expand the starter registry, check out pinned revisions from the official
+Google Fonts and Fontsource repositories outside Chromo. The supplemental
+Velvetyne adapter accepts individual foundry repositories. Bootstrap scans
+the original font files present in each checkout and checks them against the
+pinned Git objects. A sparse checkout limits a rehearsal. Discovery reports
+record the revision, unstaged files, duplicate sources, and quarantines.
+
+```sh
+python typography/bootstrap.py /tmp/chromo-font-sources \
+  --discover-checkout /path/to/google-fonts \
+  --discover-fontsource /path/to/fontsource-font-files \
+  --discover-velvetyne /path/to/velvetyne-typeface
+python typography/catalog.py /tmp/chromo-font-sources/manifest.json /tmp/chromo-catalog --defer-discovered-delivery
+python typography/recognize.py --compile-index /tmp/chromo-catalog
+```
+
+The recognition index is keyed by the catalog, recognition model and
+rasterizer versions. Build the catalog specimens and index in the same worker
+runtime used for recognition. Model v18 selects the same layout for ASCII
+specimens across Pillow builds. Matching non-ASCII text requires RAQM.
+OCR and cover-inspired case treatment are still available without it.
+Deferred delivery keeps discovered binaries out of the browser build and
+publishes an eligible asset only when a completed worker job selects its face.
+OFL notices declaring a Reserved Font Name remain analysis-only in the
+automatic import. Unrecognized notices and embedding restrictions require
+review. Rebuild and verify the registry before publishing a new catalog version.
+
+A trusted metadata source can send an array of release observations to
+`typography.ts … observe <observations.json>`. Each record carries the exact
+edition reference, title, credited artist, HTTPS provenance, and an optional
+artwork grant. Include corroborated edition aliases only when they identify
+the same release, and supply a provenance URL that supports the mapping. A barcode can be
+recorded for release proposals. The local artwork file must match the grant
+hash. A licensed observation can stage a Creative Commons original from
+Wikimedia Commons by listing its direct original URL and license in
+`artwork.acquisition`. Supply the individual license evidence and a pinned
+SHA-256 in the grant. A hash mismatch rejects the download. A
+provider album reference and its artwork document different facts. A playback
+video ID does not establish an album edition. A new metadata-only observation
+can receive its first approved cover later through the same exact edition
+reference. Replaying it keeps the edition key and cover. Conflicts and
+inactive records stay unchanged. Use the operator `import` command to update
+or revoke existing grants, or to add a first grant to an older metadata record.
+The `ingest-licensed-credits` command accepts a permitted local export with
+the dataset and permission source recorded. It applies only to exact enrolled
+references. It stores proposed evidence and leaves reviewed claims unchanged.
+It does not fetch or retain the source pages.
+
 ## Rights and ingestion
 
-Provider modes, the current source-by-source access boundary, and the missing
-shared rate-limit dependency are documented in the
+Provider modes and the current source-by-source access boundary are documented in the
 [knowledge provider registry](knowledge-provider-registry.md). No external
 metadata provider is enabled for automatic discovery.
 
 - The pinned starter file has source and notice hashes for 21 OFL faces. The
-  bootstrap fetches only from the pinned Google Fonts revision. Additional
+  default bootstrap fetches the pinned Google Fonts starter files. Additional
   independent, commercial and user-authorized files use the same manifest
   format, supplied from a reviewed local directory. The worker fetches no URLs.
 - Set the `analyze`, `web` and `convert` grants independently. A metadata-only
@@ -56,9 +109,10 @@ metadata provider is enabled for automatic discovery.
   remain in the private worker directory. Publish a replacement manifest to
   retire an entry. Existing browser and edge responses can live for five minutes.
 - Supply editions by canonical key. Only put multiple provider references in one
-  edition after confirming their equivalence. A YouTube reference is an explicitly
-  mapped video ID. Spotify and Apple use the imported track identifier until the
-  corresponding release identifier is available. Artwork aliases are exact bytes,
+  edition after confirming their equivalence. A YouTube video alias requires an
+  explicit reviewed mapping. Spotify and Apple imports carry the actual album
+  reference when it is available. Reviewed track aliases remain available for
+  older editions. Artwork aliases use exact bytes,
   so re-encoded covers need an explicit reviewed mapping. A conflict aborts import.
 - Supply cover bytes from an owned or individually licensed source. A grant records
   the file under the private artwork root, its SHA-256, evidence string, explicit `analyze` and `retainDerived` grants, and installed
@@ -69,6 +123,11 @@ metadata provider is enabled for automatic discovery.
   the image. Enable `publishEvidence` only if the grant permits public OCR and region evidence. Spotify, Apple Music and YouTube provider artwork stays out of analysis
   by default. The local inspector can read approved artwork on-device and only
   sends its hash to the catalog when the listener requests that lookup.
+  When a linked recording has local artwork, the player can look up its
+  known source release by provider ID. It applies that profile only when
+  the cover's on-device hash matches the edition's approved artwork hash.
+  An alternate local cover keeps its own styling and may be looked up
+  separately from the inspector.
 - Reviewed claim imports require a source type, retrieval date, evidence
   summary, lettering treatment, source permission, retention policy and review
   mechanism/date. An `id` names one claim lineage within its release manifest.
@@ -122,13 +181,19 @@ npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db inspect youtube 
 ```
 
 An album profile request can queue an existing edition with a valid artwork and derived-data grant for OCR-supported roles that lack a reviewed, unambiguous attribution. A reviewed claim skips work for its own role, while completed recognition is reused per role. Pending work that includes a newly resolved role is marked stale and replaced with a job for the still-uncovered roles. The same rule applies when the scheduled worker enqueues reviewed editions.
+The scheduled worker also prepares deferred, eligible font files for
+unambiguous reviewed claims. If the original cannot be delivered, it checks
+eligible same-family variants and any explicitly mapped reviewed substitute.
+An edition with no artwork
+grant can use this documentary path. The batch uses the same limit as job
+processing. Proposed claims do not trigger font delivery.
 Every job still makes one base OCR pass over the authorized cover so it can locate its requested text. Artist-only work skips title-specific recovery and matching. If both title and artist remain unresolved, they share one job and one scan.
 For a metadata-only example, import
 [`charli-xcx-brat-2024.json`](../../typography/knowledge/charli-xcx-brat-2024.json)
-and inspect `apple 1739079976`. This edition documents the Arial family and
-intentionally rasterized artwork treatment. The profile exposes the attribution
-under Typeface evidence. The entry supplies neither an artwork analysis grant
-nor a deliverable font.
+and inspect `musicbrainz-release ab55ac76-eee5-4f89-ac14-7bb9aa837bc8`.
+This is the original green cover edition. Streaming IDs and barcode are shared
+by different covers. The profile shows the documented Arial family and
+rasterized treatment under Typeface evidence. This example is documentary only.
 
 Each worker run also enqueues currently reviewed editions and handles a
 bounded number of jobs. No user request enqueues an external URL or paid work.
@@ -138,11 +203,20 @@ network policy, and the chosen Neon credentials. The included Dockerfile is
 for the worker. Build with `docker build -f typography/Dockerfile .`. The
 build installs the [pinned Tesseract pack set](../../typography/ocr-models.json)
 and verifies each download against the lock file. The worker checks the requested
-packs at job time and fails the job if it cannot load one. Run
+packs at job time and fails the job if it cannot load one. If Tesseract
+finds no album title, the worker tries the pinned RapidOCR PP-OCRv6 models
+offline at the source size and can retry at a maximum edge of 1,080 pixels.
+It accepts one complete reading or a unique sequence of fragments that
+covers the title. Each fragment retains its own bounds. Complete fragments
+with consistent casing can inform the listening view. RapidOCR alone cannot
+establish an exact typeface. The image checks the wheel's model hashes with
+networking disabled. See the [model license and
+attribution notice](https://github.com/RapidAI/RapidOCR/blob/v3.10.1/python/MODEL_LICENSES.md).
+Run
 `process` with the same arguments as the CLI, a read-only artwork volume,
-resource limits and an isolated development database first. The Docker daemon
-was unavailable during local verification, so the native commands are the
-verified path.
+resource limits and an isolated development database first. The image build
+also runs the CLI as the container user against a temporary PGlite database
+with networking disabled, so missing worker dependencies fail the build.
 
 `process` requires `TYPOGRAPHY_TESSDATA_DIR` so local and hosted jobs use the
 same pinned data. Standalone recognition with system packs emits a separate
@@ -150,10 +224,19 @@ model name for development comparisons.
 
 The job key scopes artwork, release text, catalog and model versions. Jobs have
 90-second leases, at most three attempts and exponential retry backoff.
-Log fields include job ID, duration, rejection count and outcome. The API
-does not publish worker input filenames, raw image bytes, credentials or
-unreviewed feedback. Add an alert for rising failed jobs and use bounded
-scheduled runs for predictable cost. Cloudflare request rate policies still
+Recognition can use up to 75 seconds from the start of the claim attempt.
+The remaining lease time gives the worker time to prepare and publish the result.
+Verify the worker under its intended CPU quota using representative approved
+covers before scheduling it. In a local half-core replay, one cover hit
+the previous 50-second subprocess limit and finished in 57.9 seconds
+with the updated lease budget. An earlier run at the same quota still
+requested a retry. Check retry counts alongside completed-job durations.
+Log fields include job ID, duration, rejection count and outcome. Failed
+attempts identify the artwork, recognition, or publication stage. A
+recognizer killed after reaching its subprocess deadline reports
+`recognition-timeout`. The API does not publish worker input filenames,
+raw image bytes, credentials or unreviewed feedback. Add an alert for rising
+failed jobs and use bounded scheduled runs for predictable cost. Cloudflare request rate policies still
 need to be configured for a public rollout.
 
 ## Troubleshooting and rollback
@@ -200,6 +283,13 @@ environment so the prepared bytes match the manifest. Omit `--stage` for existin
 local assets. When a source rate limits staging, retain the verified files and
 resume after it allows new requests.
 
+For a larger locked cohort, use `--include` for each additional manifest
+and `--workers 4` to run up to four offline recognition processes. The
+evaluator verifies all artwork and prepares the shared index before starting
+the processes. The report keeps manifest order and records the actual worker
+count. Compare latency only with the same worker count and comparable host
+load. Cold index construction is a separate measurement.
+
 Record the displayed title and its boxes before running recognition. Put each
 artist or related set of editions in one split and keep held-out groups out of
 threshold selection. Count each exact image once. Check visually for resizes
@@ -208,6 +298,19 @@ admitting them. A pictured font contributes to retrieval or rejection
 metrics only with independently documented typography evidence. Retain author
 credit, the source and the applicable license when sharing artwork. The manifest
 identifies the single resized cover and its original.
+
+The report records candidate coverage before scoring labeled fonts. Shortlist
+metrics use the stored retrieval rank among candidates the worker returns.
+Reranking metrics use their final similarity order. Both use the same
+independently labeled in-catalog cases, including those with missed titles.
+With no such cases, the sample count is zero and the interval is unavailable.
+Run `typography/diagnose_corpus.py <report> <output>` to separate missing
+title associations, split fragments, missing candidates and withheld
+matches by split. Pass the artwork and registry paths together to trace
+missed development and calibration titles. With the same paths,
+`--annotated-titles` uses the independent transcription and its single
+annotated box to test masking and ranking directly on those splits. This
+diagnostic does not change recognition totals or supply a typeface label.
 
 ## Typography visual review
 

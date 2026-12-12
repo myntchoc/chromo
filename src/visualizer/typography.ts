@@ -14,13 +14,17 @@ const profilePayload = z.object({ profile: profileResponse.nullable() });
 const fontPayload = z.object({ font: renderingFont });
 const overridePayload = z.object({ version: z.int().min(0), value: typographyOverride.nullable() });
 const faces = new Map<string, { promise: Promise<FontFace>; users: number }>();
+// Seven refreshes at 12-second intervals cover the worker's 75-second recognition budget.
+const maxProfileAttempts = 8;
 
 export const typographyAsset = (hash: string) => `/api/typography/asset?hash=${hash}`;
 export const typographyLabels = {
   "verified-original": "Verified original",
+  "licensed-base-face": "Licensed base typeface",
   "same-family-variant": "Licensed variant of the original family",
   "knowledge-based-substitute": "Reviewed substitute",
   "visual-match": "Visual approximation",
+  "visual-substitute": "Cover-inspired substitute",
   "authorized-lettering": "Custom lettering",
   procedural: "Artwork-inspired",
   "neutral-fallback": "Neutral fallback",
@@ -57,7 +61,7 @@ export function useTypographyProfile(reference: ReleaseReference | undefined) {
     let attempts = 0;
 
     function scheduleRefresh(lookupKey: string) {
-      if (latest && shouldRefreshProfile(latest) && attempts < 3) {
+      if (latest && shouldRefreshProfile(latest) && attempts < maxProfileAttempts) {
         timer = setTimeout(() => { void update(lookupKey); }, 12_000);
       }
     }
@@ -244,17 +248,24 @@ export function typographyPresentation(
   const automatic = roleProfile?.method === "neutral-fallback" && provisional ? "procedural" :
     roleProfile?.method ?? (provisional ? "procedural" : "neutral-fallback");
   const personal = preference && (!preference.fontId || preference.fontId === font?.id) ? preference : undefined;
-  const base = profile?.edition.direction ?? provisional ?? neutralDirection;
+  const base = roleProfile?.direction ?? profile?.edition.direction ?? provisional ?? neutralDirection;
+  const displayFont = personal && font ? font : roleProfile?.font;
+  const observedCase = roleProfile?.observedLetterCase;
+  const sample = role === "album-title" ? profile?.edition.title : role === "artist-name" ? profile?.edition.artist : undefined;
+  const transformed = observedCase === "uppercase" ? sample?.toUpperCase() : sample?.toLowerCase();
+  const letterCase = observedCase && (!displayFont || (transformed && fontCovers(displayFont, transformed))) ? observedCase : base.letterCase;
   return {
     label: typographyLabels[personal ? "manual" : automatic],
     direction: {
       ...base, material: personal?.material ?? base.material,
-      texture: personal?.texture ?? base.texture, tracking: personal?.tracking ?? base.tracking,
+      texture: personal?.texture ?? base.texture,
+      tracking: personal?.tracking ?? (personal?.fontId ? undefined : roleProfile?.observedTracking) ?? base.tracking,
+      letterCase,
     },
     lettering: personal ? undefined : roleProfile?.lettering,
     substitute: personal ? undefined : roleProfile?.substitute,
     sameFamilyOriginal: personal ? undefined : roleProfile?.sameFamilyOriginal,
-    font: personal && font ? font : roleProfile?.font,
+    font: displayFont,
     axes: personal ? undefined : roleProfile?.axes,
   };
 }

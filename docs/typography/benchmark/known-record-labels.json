@@ -2,30 +2,44 @@
   {
     "id": "brat-standard",
     "split": "development",
-    "references": [{ "provider": "apple", "id": "1739079976" }],
+    "references": [{ "provider": "musicbrainz-release", "id": "ab55ac76-eee5-4f89-ac14-7bb9aa837bc8" }],
     "editionKey": "charli-xcx.brat.2024.standard",
     "group": "brat-campaign",
     "sourceInspectedOn": "2026-12-11",
     "labelSpecificity": "family",
     "roles": { "album-title": "arial.family" },
-    "evidence": "Dinamo identifies the green Brat title as Arial and describes the original green cover treatment with designer Brent David Freaney. The source identifies a family only. Apple links the 360 recording to the standard edition.",
+    "evidence": "Dinamo identifies Arial for the original green cover. MusicBrainz identifies the exact original 15-track cover edition.",
     "sources": [
       "https://abcdinamo.com/newsletter/the-dinamo-update-our-font-for-charli-xcxs-brat",
-      "https://music.apple.com/us/song/360/1739079976"
+      "https://musicbrainz.org/release/ab55ac76-eee5-4f89-ac14-7bb9aa837bc8"
     ]
   },
   {
     "id": "brat-conflicting-references",
     "split": "development",
-    "references": [{ "provider": "apple", "id": "1739079976" }, { "provider": "apple", "id": "1750468119" }],
+    "references": [{ "provider": "musicbrainz-release", "id": "ab55ac76-eee5-4f89-ac14-7bb9aa837bc8" }, { "provider": "apple", "id": "1750468119" }],
     "editionKey": null,
     "group": "brat-campaign",
     "sourceInspectedOn": "2026-12-11",
     "roles": {},
-    "evidence": "These Apple identifiers point to different releases and cannot corroborate a single edition.",
+    "evidence": "The exact original cover and the expanded album point to different releases.",
     "sources": [
-      "https://music.apple.com/us/song/360/1739079976",
+      "https://musicbrainz.org/release/ab55ac76-eee5-4f89-ac14-7bb9aa837bc8",
       "https://music.apple.com/us/song/1750468119"
+    ]
+  },
+  {
+    "id": "brat-shared-spotify-reference",
+    "split": "development",
+    "references": [{ "provider": "spotify", "id": "2lIZef4lzdvZkiiCzvPKj7" }],
+    "editionKey": null,
+    "group": "brat-campaign",
+    "sourceInspectedOn": "2026-12-11",
+    "roles": {},
+    "evidence": "The Spotify album ID appears on the original and anniversary cover editions.",
+    "sources": [
+      "https://musicbrainz.org/release/ab55ac76-eee5-4f89-ac14-7bb9aa837bc8",
+      "https://musicbrainz.org/release/9551f126-abe9-4cbb-a12e-7e5980015af4"
     ]
   },
   {

@@ -13,7 +13,8 @@ export const playlistCapabilities = z.strictObject({
 export type PlaylistCapabilities = z.infer<typeof playlistCapabilities>;
 
 export type PlaylistLink =
-  | { provider: "spotify" | "youtube"; id: string }
+  | { provider: "spotify"; id: string; resource?: "album" }
+  | { provider: "youtube"; id: string }
   | { provider: "apple"; id: string; storefront: string; collection: "catalog" | "library" };
 
 export function parsePlaylistLink(input: string): PlaylistLink {
@@ -22,9 +23,10 @@ export function parsePlaylistLink(input: string): PlaylistLink {
     throw new Error("Enter a valid HTTPS playlist URL.");
   }
   if (url.hostname === "open.spotify.com") {
-    const id = url.pathname.match(/^\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?playlist\/([a-z0-9]{22})\/?$/i)?.[1];
-    if (id) return { provider: "spotify", id };
-    throw new Error("Use a Spotify playlist link.");
+    const match = /^\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(playlist|album)\/([a-z0-9]{22})\/?$/i.exec(url.pathname);
+    if (match?.[2]) return { provider: "spotify", id: match[2],
+      ...(match[1]?.toLowerCase() === "album" && { resource: "album" }) };
+    throw new Error("Use a Spotify playlist or album link.");
   }
   if (["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"].includes(url.hostname)) {
     const id = url.searchParams.get("list");
@@ -56,12 +58,23 @@ export const applePlaylistArtwork = z.object({
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
 });
+const appleAlbumReference = z.strictObject({
+  provider: z.literal("apple"),
+  id: z.string().regex(/^\d{1,30}$/),
+  storefront: z.string().regex(/^[a-z]{2}$/),
+});
+export const playlistAlbumReference = z.discriminatedUnion("provider", [
+  z.strictObject({ provider: z.literal("spotify"), id: z.string().regex(/^[A-Za-z0-9]{22}$/) }),
+  appleAlbumReference,
+]);
+
 const playlistEntries = z.array(z.strictObject({
   source: playlistProvider,
   id: shortText,
   title: shortText,
   artist: shortText.optional(),
   album: shortText.optional(),
+  albumReference: playlistAlbumReference.optional(),
   durationMs: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
   isrc: z.string().regex(/^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$/).optional(),
   appleMusicUrl: z.string().max(2048).optional(),
@@ -73,13 +86,13 @@ const playlistEntries = z.array(z.strictObject({
   }).optional(),
   explicit: z.boolean().optional(),
   availability: z.enum(["listed", "unavailable", "unsupported"]),
-}));
+}).refine((entry) => !entry.albumReference || entry.source === entry.albumReference.provider));
 const exportedPlaylist = z.strictObject({
   title: shortText,
   origin: z.discriminatedUnion("provider", [
     z.strictObject({ provider: z.literal("apple"), id: shortText, storefront: z.string().regex(/^[a-z]{2}$/) }),
     z.strictObject({ provider: z.literal("youtube"), id: shortText }),
-    z.strictObject({ provider: z.literal("spotify"), id: z.string().regex(/^[A-Za-z0-9]{22}$/) }),
+    z.strictObject({ provider: z.literal("spotify"), id: z.string().regex(/^[A-Za-z0-9]{22}$/), resource: z.literal("album").optional() }),
   ]).optional(),
   entries: playlistEntries.max(5000),
 });
@@ -91,7 +104,7 @@ export const maxPlaylistExportBytes = 1024 * 1024;
 export function playlistOriginUrl(origin: NonNullable<ExportedPlaylist["origin"]>): string {
   const id = encodeURIComponent(origin.id);
   switch (origin.provider) {
-    case "spotify": return `https://open.spotify.com/playlist/${id}`;
+    case "spotify": return `https://open.spotify.com/${origin.resource ?? "playlist"}/${id}`;
     case "youtube": return `https://music.youtube.com/playlist?list=${id}`;
     case "apple": return `https://music.apple.com/${origin.storefront}/playlist/${id}`;
   }
@@ -109,6 +122,13 @@ export function appleMusicTrackUrl(value: unknown, id: string, storefront: strin
     return `${url.origin}${url.pathname}?i=${id}`;
   }
   if (path[3] === id) return `${url.origin}${url.pathname}`;
+}
+
+export function applePlaylistAlbumReference(trackUrl: string | undefined, trackId: string, storefront?: string) {
+  const link = trackUrl ? URL.parse(trackUrl) : null;
+  const album = link && /^\/([a-z]{2})\/album\/(?:[^/]+\/)?(\d+)\/?$/.exec(link.pathname);
+  if (!album?.[1] || !appleMusicTrackUrl(trackUrl, trackId, storefront ?? album[1])) return;
+  return appleAlbumReference.safeParse({ provider: "apple", id: album[2], storefront: album[1] }).data;
 }
 
 export function playlistEntryUrl(entry: PlaylistEntry, origin: ExportedPlaylist["origin"]): string | undefined {
@@ -133,6 +153,7 @@ export type SpotifyGrant = z.infer<typeof spotifyGrant>;
 export const youtubeReadScope = "https://www.googleapis.com/auth/youtube.readonly";
 const youtubeGrant = z.strictObject({ code: z.string().regex(/^[!-~]{1,2048}$/) });
 export const spotifyAuthorizationRequest = z.strictObject({
+  resource: z.literal("album").optional(),
   state: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
 });

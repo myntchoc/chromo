@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 from PIL import Image
 
@@ -37,10 +38,21 @@ class PackTest(unittest.TestCase):
                     install(target, lock)
                 self.assertFalse((target / "eng.traineddata").exists())
                 get.read.return_value = pack
-                install(target, lock)
+                response = fake.open.return_value
                 fake.open.reset_mock()
+                fake.open.side_effect = [TimeoutError(), response]
+                with patch("ocr_models.sleep") as backoff:
+                    install(target, lock)
+                self.assertEqual(fake.open.call_count, 2)
+                backoff.assert_called_once_with(1)
+                fake.open.reset_mock()
+                fake.open.side_effect = None
                 install(target, lock)
                 fake.open.assert_not_called()
+                fake.open.side_effect = HTTPError("https://example.invalid", 403, "Forbidden", None, None)
+                with self.assertRaises(HTTPError):
+                    install(root / "new-packs", lock)
+                fake.open.assert_called_once()
             verify_packs(target, "eng", lock)
             with self.assertRaisesRegex(ValueError, "outside the reviewed pack list"):
                 verify_packs(target, "eng+ell", lock)

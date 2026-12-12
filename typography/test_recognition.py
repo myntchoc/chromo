@@ -1,4 +1,5 @@
 from statistics import median
+from time import monotonic
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,10 +9,49 @@ from PIL import Image, ImageDraw
 
 from catalog import digest
 from lettering import normalize
-from recognize import DetectedLine, approved_artwork, detect_lines, ocr_line, parse_ocr_lines, role_of, select_match, specimen_text, split_shared_credit, title_fragments
+from recognize import DetectedLine, approved_artwork, compatible_fonts, detect_lines, index_catalog, ocr_line, parse_ocr_lines, role_of, select_match, shortlist_candidates, specimen_text, split_shared_credit, title_fragments
 
 
 class RecognitionTest(unittest.TestCase):
+    def test_cold_index_uses_new_descriptors_before_cache_is_visible(self):
+        font = {"analysis": {"specimen": "sample.png", "text": "ABC"}, "license": {"analysis": True},
+                "sourceHash": "a" * 64, "coverage": []}
+        registry = {"version": "catalog", "fonts": {"example": font}}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            private = root / "private"
+            private.mkdir()
+            Image.new("L", (24, 24), 255).save(private / "sample.png")
+            read_bytes = Path.read_bytes
+
+            def cache_still_missing(path):
+                if path.name.endswith(".features.json"):
+                    raise FileNotFoundError(path)
+                return read_bytes(path)
+
+            with patch.object(Path, "read_bytes", cache_still_missing):
+                cold = index_catalog(root, registry)
+            self.assertEqual(index_catalog(root, registry), cold)
+            self.assertEqual(len(list(private.glob("*.features.json"))), 1)
+            self.assertIn("general", cold["example"])
+
+    def test_ranking_disables_non_ascii_specimens_without_raqm(self):
+        font = {"scripts": ["Latn"], "coverage": [[65, 255]]}
+        vector = {"general": [0.2]}
+        fonts, index = {"example": font}, {"example": vector}
+        with patch("recognize.features.check_feature", return_value=False):
+            self.assertEqual(list(compatible_fonts(fonts, index, "AV")), [("example", font, vector)])
+            self.assertEqual(list(compatible_fonts(fonts, index, "ÉTÉ")), [])
+        with patch("recognize.features.check_feature", return_value=True):
+            self.assertEqual(list(compatible_fonts(fonts, index, "ÉTÉ")), [("example", font, vector)])
+
+    def test_shortlist_limits_family_variants_and_keeps_distance_order(self):
+        nearest_family = [(variant / 1000, f"family-a.{variant}", {"familyId": "family-a"}) for variant in range(30)]
+        other_families = [(1 + family, f"family-{family}.regular", {"familyId": f"family-{family}"})
+                          for family in range(30)]
+        selected = shortlist_candidates(reversed([*nearest_family, *other_families]))
+        self.assertEqual(selected, nearest_family[:2] + other_families[:22])
+
     def test_faint_title_on_gradient_has_original_bounds(self):
         from PIL import ImageDraw, ImageFont
         from recognize import observed_mask
@@ -86,6 +126,7 @@ class RecognitionTest(unittest.TestCase):
                 with (patch("recognize.tesseract", return_value=[imperfect]),
                       patch("recognize.retry_lines", return_value=[]),
                       patch("recognize.local_contrast", return_value=None),
+                      patch("recognize.recover_title_stripe", return_value=None),
                       patch("recognize.bounded_ocr", side_effect=retry)):
                     lines = detect_lines(image, "eng", "Northline", "Fixture Artist")
                 recovered = [line for line in lines if line.association == "sharpening-recovery"]
@@ -94,6 +135,18 @@ class RecognitionTest(unittest.TestCase):
                     self.assertIs(recovered[0].normalized, image)
                     self.assertEqual(recovered[0].rect, [30, 50, 140, 74])
                     self.assertEqual(recovered[0].text, "NORTHLINE")
+
+    def test_stripe_read_projects_the_title_back_to_source_pixels(self):
+        from recognize import recover_title_stripe
+
+        image = Image.new("RGB", (400, 500), "white")
+        read = ocr_line([("NORTHLINE", 94, (90, 120, 300, 180))])
+        with patch("recognize.bounded_ocr", side_effect=[[], [], [read]]):
+            line = recover_title_stripe(image, "eng", monotonic() + 5, "Northline", "Fixture Artist")
+        self.assertIsNotNone(line)
+        self.assertIs(line.normalized, image)
+        self.assertEqual(line.rect, [30, 185, 100, 205])
+        self.assertEqual(line.association, "stripe-recovery")
 
     def test_shared_credit_line_recovers_title_and_artist_word_bounds(self):
         header = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"
@@ -216,6 +269,93 @@ class RecognitionTest(unittest.TestCase):
             self.assertTrue(all(entry["role"] == "album-title" and entry["association"] == "title-fragment"
                                 and entry["match"] is None and not entry["candidates"] for entry in result["regions"]))
             rank.assert_not_called()
+
+    def test_secondary_ocr_requires_one_exact_title_and_leaves_identity_unverified(self):
+        from recognize import analyze
+
+        image = Image.new("RGB", (300, 300))
+        bounds = [30, 20, 270, 55]
+        title_read = ("REVIEWED TITLE", .98, bounds)
+        rival_read = ("ANOTHER TITLE", .99, bounds)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "registry.json").write_text('{"version":"fixture","fonts":{}}')
+            with (patch.dict("os.environ", {"TYPOGRAPHY_TESSDATA_DIR": "fixture"}),
+                  patch("recognize.approved_artwork", return_value=image),
+                  patch("recognize.detect_lines", return_value=[]) as primary,
+                  patch("recognize.read_secondary_regions", return_value=[rival_read, title_read]) as secondary,
+                  patch("recognize.observed_mask", return_value=Image.new("L", (120, 24), 255)),
+                  patch("recognize.rank_candidates", return_value=[]),
+                  patch("recognize.select_match", return_value="fixture.regular") as match):
+                result = analyze({"sha256": "fixture"}, root, root, "Reviewed Title", "Fixture Artist")
+                [region] = result["regions"]
+                self.assertEqual(region["association"], "secondary-ocr")
+                self.assertEqual(region["text"], "REVIEWED TITLE")
+                self.assertIsNone(region["match"])
+                match.assert_not_called()
+
+                secondary.return_value = [title_read, title_read]
+                ambiguous = analyze({"sha256": "fixture"}, root, root, "Reviewed Title", "Fixture Artist")
+                self.assertEqual(ambiguous["regions"], [])
+
+                secondary.reset_mock()
+                match.return_value = None
+                primary.return_value = [DetectedLine("REVIEWED TITLE", .98, bounds, image)]
+                original = analyze({"sha256": "fixture"}, root, root, "Reviewed Title", "Fixture Artist")
+                self.assertEqual(original["regions"][0]["text"], "REVIEWED TITLE")
+                secondary.assert_not_called()
+
+                weak = DetectedLine("REVIEWED TITLE", .58, bounds, image)
+                primary.return_value = [weak]
+                secondary.return_value = [rival_read, title_read]
+                recovered = analyze({"sha256": "fixture"}, root, root, "Reviewed Title", "Fixture Artist")
+                [region] = recovered["regions"]
+                self.assertEqual(region["association"], "secondary-ocr")
+                self.assertEqual(region["ocrConfidence"], .98)
+                self.assertIsNone(region["match"])
+
+                secondary.return_value = [rival_read]
+                unsupported = analyze({"sha256": "fixture"}, root, root, "Reviewed Title", "Fixture Artist")
+                [region] = unsupported["regions"]
+                self.assertEqual(region["ocrConfidence"], .58)
+                self.assertFalse(region["candidates"])
+
+    def test_secondary_fragments_use_recovered_bounds_without_guessing_one_font(self):
+        from recognize import analyze
+
+        image = Image.new("RGB", (300, 300))
+        readings = [
+            [],
+            [("FIELD NOTES", .97, [72, 108, 443, 216]), ("AT DAWN", .98, [540, 108, 972, 216])],
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "registry.json").write_text('{"version":"fixture","fonts":{}}')
+            with (patch.dict("os.environ", {"TYPOGRAPHY_TESSDATA_DIR": "fixture"}),
+                  patch("recognize.approved_artwork", return_value=image),
+                  patch("recognize.detect_lines", return_value=[]),
+                  patch("recognize.read_secondary_regions", side_effect=readings),
+                  patch("recognize.rank_candidates") as rank):
+                result = analyze({"sha256": "fixture"}, root, root, "Field Notes at Dawn", "Fixture Artist")
+        regions = {region["text"]: region for region in result["regions"]}
+        self.assertEqual(set(regions), {"FIELD NOTES", "AT DAWN"})
+        self.assertEqual(regions["AT DAWN"]["bounds"], [0.5, 0.1, 0.9, 0.2])
+        for region in regions.values():
+            self.assertEqual(region["role"], "album-title")
+            self.assertEqual(region["association"], "secondary-ocr")
+            self.assertEqual(region["classification"], "unresolved-lettering")
+            self.assertIsNone(region["match"])
+        rank.assert_not_called()
+
+    def test_secondary_layout_keeps_exact_bilingual_reads_and_rejects_competing_boxes(self):
+        image = Image.new("RGB", (300, 300))
+        upper = DetectedLine("Afternoon Light", .99, [50, 25, 250, 78], image)
+        lower = DetectedLine("Golau Prynhawn", .99, [45, 74, 245, 130], image)
+        title = "Golau Prynhawn / Afternoon Light"
+        self.assertEqual(title_fragments([upper, lower], title, "Fixture Artist", secondary=True), {0, 1})
+        self.assertEqual(title_fragments([upper, lower], title, upper.text, secondary=True), set())
+        duplicate = DetectedLine(lower.text, .98, [45, 170, 245, 223], image)
+        self.assertEqual(title_fragments([upper, lower, duplicate], title, "Fixture Artist", secondary=True), set())
 
     def test_artist_scoped_analysis_keeps_artist_font_evidence_without_title_regions(self):
         from recognize import analyze

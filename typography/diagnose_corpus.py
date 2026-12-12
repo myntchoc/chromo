@@ -2,12 +2,17 @@
 
 import argparse
 import json
+import math
 from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
 from catalog import canonical, write_atomic
-from recognize import MIN_MARGIN, MIN_MATCH, analyze, detect_lines, original_bounds, role_of, text_key
+from evaluate_corpus import SPLITS, summarize_scope, validate_cases
+from recognize import (
+    MIN_MARGIN, MIN_MATCH, analyze, approved_artwork, detect_lines, index_catalog, observed_mask,
+    original_bounds, rank_candidates, role_of, text_key,
+)
 
 
 def title_stage(regions):
@@ -17,7 +22,10 @@ def title_stage(regions):
         return "accepted"
     if any(region["candidates"] for region in regions):
         return "withheld-after-ranking"
-    if all(region.get("association") in ("title-fragment", "title-fragment-crop") for region in regions):
+    split_secondary_title = len(regions) in (2, 3) and all(
+        region.get("association") == "secondary-ocr" and region["classification"] == "unresolved-lettering"
+        for region in regions)
+    if split_secondary_title or all(region.get("association") in ("title-fragment", "title-fragment-crop") for region in regions):
         return "fragment-only"
     if all(region["ocrConfidence"] < .80 or len(text_key(region["text"])) < 3 for region in regions):
         return "ranking-ineligible"
@@ -33,6 +41,8 @@ def candidate_evidence(region):
     reasons = []
     if region["classification"] == "connected-lettering":
         reasons.append("connected-lettering-guard")
+    if region.get("association") == "secondary-ocr":
+        reasons.append("secondary-ocr-cannot-confirm-typeface")
     if first["similarity"] < MIN_MATCH:
         reasons.append("similarity-below-acceptance")
     if other is None:
@@ -62,7 +72,26 @@ def trace_case(case, artwork, registry, roles):
     return {"regionsReproduced": replay["regions"] == case["regions"], "retainedOcrLines": retained}
 
 
-def build_evidence(report, artwork=None, registry=None):
+def rank_annotated_title(case, artwork, registry, fonts, descriptors):
+    image = approved_artwork(case["artwork"], artwork)
+    [(left, top, right, bottom)] = case["titleBounds"]
+    box = [math.floor(left * image.width), math.floor(top * image.height),
+           math.ceil(right * image.width), math.ceil(bottom * image.height)]
+    mask = observed_mask(image, box)
+    candidates = rank_candidates(registry, fonts, descriptors, case["printedTitle"], mask) if mask is not None else []
+    return {"maskAccepted": mask is not None, "candidates": candidates}
+
+
+def build_evidence(report, artwork=None, registry=None, *, annotated_titles=False):
+    if annotated_titles:
+        if artwork is None or registry is None or "album-title" not in report["roles"]:
+            raise ValueError("Annotated title replay needs artwork, a registry, and an album-title benchmark")
+        validate_cases(report["cases"])
+        catalog = json.loads((registry / "registry.json").read_bytes())
+        if catalog["version"] != report["catalogVersion"]:
+            raise ValueError("Annotated title replay requires the evaluated catalog")
+        fonts = catalog["fonts"]
+        descriptors = index_catalog(registry, catalog)
     metrics = {}
     predictions = []
     for case in report["cases"]:
@@ -77,8 +106,12 @@ def build_evidence(report, artwork=None, registry=None):
             "titleStage": stage,
             "titleCandidateEvidence": [candidate_evidence(region) for region in titles],
         }
-        if artwork is not None and case["split"] in ("development", "calibration") and stage == "no-associated-title":
+        is_tuning_case = case["split"] in ("development", "calibration")
+        if not annotated_titles and artwork is not None and is_tuning_case and stage == "no-associated-title":
             prediction["tuningReplay"] = trace_case(case, artwork, registry, report["roles"])
+        if (annotated_titles and is_tuning_case and case["titleExpectation"] == "printed"
+                and len(case.get("titleBounds", ())) == 1 and len(text_key(case["printedTitle"])) >= 3):
+            prediction["annotatedTitleReplay"] = rank_annotated_title(case, artwork, registry, fonts, descriptors)
         predictions.append(prediction)
     return {
         **{key: report[key] for key in ("model", "catalogVersion", "manifestSha256", "roles", "splits", "pooledDescriptive")},
@@ -88,16 +121,47 @@ def build_evidence(report, artwork=None, registry=None):
     }
 
 
+def compare_reports(baseline, candidate):
+    for key in ("manifestSha256", "componentSha256", "roles"):
+        if baseline.get(key) != candidate.get(key):
+            raise ValueError(f"Matched comparison requires the same {key}")
+    initial, current = baseline["cases"], candidate["cases"]
+    validate_cases(initial)
+    validate_cases(current)
+
+    def inputs(cases):
+        return {case["id"]: {key: value for key, value in case.items() if key not in ("regions", "durationMs")}
+                for case in cases}
+
+    if inputs(initial) != inputs(current):
+        raise ValueError("Matched comparison requires identical case inputs and labels")
+
+    def metrics(report):
+        cases, roles = report["cases"], report["roles"]
+        return {"model": report["model"], "catalogVersion": report["catalogVersion"],
+                "pooled": summarize_scope(cases, roles),
+                "splits": {split: summarize_scope([case for case in cases if case["split"] == split], roles) for split in SPLITS}}
+
+    prior = {case["id"]: case["regions"] for case in initial}
+    return {"caseCount": len(current), "baseline": metrics(baseline), "candidate": metrics(candidate),
+            "changedCases": sorted(case["id"] for case in current if case["regions"] != prior[case["id"]])}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--artwork", type=Path)
     parser.add_argument("--registry", type=Path)
+    parser.add_argument("--baseline", type=Path, help="Compare against a report from the same audited cases and roles")
+    parser.add_argument("--annotated-titles", action="store_true", help="Rank independently annotated single title boxes on tuning splits")
     args = parser.parse_args()
     if (args.artwork is None) != (args.registry is None):
         parser.error("Provide artwork and registry together to trace tuning cases")
-    evidence = build_evidence(json.loads(args.report.read_bytes()), args.artwork, args.registry)
+    report = json.loads(args.report.read_bytes())
+    evidence = build_evidence(report, args.artwork, args.registry, annotated_titles=args.annotated_titles)
+    if args.baseline:
+        evidence["comparison"] = compare_reports(json.loads(args.baseline.read_bytes()), report)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     write_atomic(args.output, canonical(evidence))
 

@@ -3,13 +3,44 @@ import { describe, expect, it, vi } from "vitest";
 import { importApplePlaylist } from "../server/apple-playlists";
 import { importSpotifyPlaylist, spotifyAuthorization, spotifyRedirect } from "../server/spotify-playlists";
 import { importYoutubePlaylist } from "../server/youtube-playlists";
+import { playlistTypographyReference } from "../shared/playlist-typography";
 import { consumeSpotifyImport, prepareSpotifyImport, rememberSpotifyImport, spotifyRefreshSnapshot, trustedSpotifyAuthorization } from "../src/studio/spotify-authorization";
-import { playlistImportResult, type PlaylistImportResult, parsePlaylistExport, parsePlaylistLink, playlistEntryUrl, playlistOriginUrl } from "../shared/playlists";
+import { applePlaylistAlbumReference, playlistImportResult, type PlaylistImportResult, parsePlaylistExport, parsePlaylistLink, playlistEntryUrl, playlistOriginUrl } from "../shared/playlists";
 import { readSessionToken } from "../src/session-token";
 import { matchesExportDuration } from "../src/studio/local-audio-duration";
 
 const id = "PL0123456789_abcdef";
 const youtube = `https://music.youtube.com/playlist?list=${id}`;
+
+it("recovers the exact Apple album from a legacy track link without accepting a mismatched track", () => {
+  const track = "https://music.apple.com/us/album/brat/1739079974?i=1739079976";
+  expect(applePlaylistAlbumReference(track, "1739079976")).toEqual({ provider: "apple", id: "1739079974", storefront: "us" });
+  expect(applePlaylistAlbumReference(track, "1739079976", "jp")).toBeUndefined();
+  expect(applePlaylistAlbumReference(track, "1750468119")).toBeUndefined();
+  expect(applePlaylistAlbumReference(`${track}&i=1739079976`, "1739079976")).toBeUndefined();
+  expect(applePlaylistAlbumReference("https://music.apple.com/us/song/360/1739079976", "1739079976")).toBeUndefined();
+});
+
+it("prefers the original source album and rejects contradictory edition references", () => {
+  const apple = {
+    source: "apple", id: "1739079976", title: "360", availability: "listed",
+    appleMusicUrl: "https://music.apple.com/us/album/brat/1739079974?i=1739079976",
+  } as const;
+  const album = { provider: "apple", id: "1739079974", storefront: "us" } as const;
+  expect(playlistTypographyReference(apple)).toEqual({ provider: "apple", id: album.id });
+  expect(playlistTypographyReference({ ...apple, albumReference: album })).toEqual({ provider: "apple", id: album.id });
+  expect(playlistTypographyReference({ ...apple, albumReference: { ...album, id: "1739079975" } })).toBeUndefined();
+  expect(playlistTypographyReference({ ...apple, albumReference: { ...album, storefront: "jp" } })).toBeUndefined();
+
+  const spotify = { provider: "spotify", id: "2lIZef4lzdvZkiiCzvPKj7" } as const;
+  expect(playlistTypographyReference({ ...apple, albumReference: spotify })).toBeUndefined();
+  expect(playlistTypographyReference({
+    source: "spotify", id: "a".repeat(22), title: "360", availability: "listed", albumReference: spotify,
+  })).toEqual(spotify);
+  const video = { source: "youtube", id: "M7lc1UVf-VE", title: "Sample", availability: "listed" } as const;
+  expect(playlistTypographyReference(video)).toEqual({ provider: "youtube", id: video.id });
+  expect(playlistTypographyReference({ ...video, availability: "unavailable" })).toBeUndefined();
+});
 
 describe("playlist URLs and exports", () => {
   it("recognizes Spotify, YouTube and both Apple collection types", () => {
@@ -330,6 +361,19 @@ describe("Spotify authorization transaction", () => {
     expect(() => consumeSpotifyImport(callback, "sess_fixture", browser)).toThrow(/no longer active/);
   });
 
+  it("keeps a public album link through Spotify authorization without private playlist scopes", async () => {
+    const albumUrl = "https://open.spotify.com/album/2lIZef4lzdvZkiiCzvPKj7";
+    const album = parsePlaylistLink(`${albumUrl}?si=reference`);
+    expect(album).toEqual({ provider: "spotify", id: "2lIZef4lzdvZkiiCzvPKj7", resource: "album" });
+    const { transaction, challenge } = await prepareSpotifyImport(album.id, "sess_fixture", undefined, "album");
+    const url = spotifyAuthorization(client, `${origin}/import/spotify`, transaction.state, challenge, "album");
+    expect(trustedSpotifyAuthorization({ url }, transaction.state, challenge).searchParams.has("scope")).toBe(false);
+    const browser = tabStorage();
+    rememberSpotifyImport(transaction, browser);
+    const callback = new URLSearchParams({ state: transaction.state, code: "fixture-code" });
+    expect(consumeSpotifyImport(callback, "sess_fixture", browser).url).toBe(albumUrl);
+  });
+
   it("binds authorization to the started session, state, and expiry and rejects an unexpected destination", async () => {
     const { transaction, challenge } = await prepareSpotifyImport(id, "sess_fixture");
     const browser = tabStorage();
@@ -403,6 +447,34 @@ describe("Spotify playlist metadata adapter", () => {
     expect(String(transport.mock.calls[3]?.[0])).toContain("offset=4");
     expect(transport.mock.calls[3]?.[1]).toMatchObject({ headers: { authorization: "Bearer fixture-access-token" }, redirect: "error" });
     expect(JSON.stringify(result)).not.toContain("fixture-access-token");
+  });
+
+  it("imports album tracks in order and keeps the exact source edition for typography", async () => {
+    const albumId = "2lIZef4lzdvZkiiCzvPKj7";
+    const path = `https://api.spotify.com/v1/albums/${albumId}`;
+    const transport = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(token))
+      .mockResolvedValueOnce(Response.json({ id: albumId, name: "BRAT", tracks: {
+        offset: 0, next: `${path}/tracks?offset=2`, items: [entry.item, null],
+      } }))
+      .mockResolvedValueOnce(Response.json({ offset: 2, next: null,
+        items: [{ ...entry.item, id: "second-track", name: "Second track" }],
+      }));
+    const result = await importSpotifyPlaylist(albumId, client, redirect, grant, transport, undefined, undefined, "album");
+    expect(result).toMatchObject({ kind: "imported", completion: "complete", playlist: {
+      origin: { provider: "spotify", id: albumId, resource: "album" },
+      entries: [
+        { id: "track-1", album: "BRAT", albumReference: { provider: "spotify", id: albumId } },
+        { id: `${albumId}:1`, availability: "unavailable", albumReference: undefined },
+        { id: "second-track", albumReference: { provider: "spotify", id: albumId } },
+      ],
+    } });
+    expect(String(transport.mock.calls[1]?.[0])).toBe(path);
+    expect(String(transport.mock.calls[2]?.[0])).toBe(`${path}/tracks?limit=50&offset=2`);
+    if (result.kind !== "imported") throw new Error("Expected album import");
+    for (const recording of result.playlist.entries.filter((track) => track.availability === "listed")) {
+      expect(playlistTypographyReference(recording)).toEqual({ provider: "spotify", id: albumId });
+    }
   });
 
   it("returns distinct expired authorization and inaccessible playlist results", async () => {

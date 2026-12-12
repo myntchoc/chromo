@@ -345,7 +345,10 @@ configuration and live adapter verification remain open.
 ## Operator MusicBrainz lookup
 
 The `lookup-musicbrainz` command searches releases for a stored edition with
-one reviewed barcode. It checks the returned barcode, album title, and
+one distinct reviewed or observed barcode. A later trusted observation with
+the same primary exact release ID can add public barcode evidence to an
+existing edition. Multiple distinct barcodes block lookup, including reuse
+of a cached proposal. It checks the returned barcode, album title, and
 credited artist. One candidate is a proposal. Multiple matching releases or
 an incomplete result set remain ambiguous. The command prints the provider,
 edition key, candidates, and check time. It stores the latest proposal or
@@ -988,8 +991,9 @@ the gate calculation. The independent knowledge label set is still empty.
 
 ## What scales with the available evidence
 
-The real-cover benchmark now targets 100 distinct rights-qualified
-covers, down from 500. The 98% verified-attribution gate still uses the
+The completed real-cover cohort contains 100 distinct rights-qualified
+covers. The planned 500-cover evaluation requires a larger cohort with
+independent labels and artwork permissions. The 98% verified-attribution gate uses the
 unrounded edition-level Wilson lower bound. Even 100 correct accepted
 editions out of 100 would give a lower bound of 96.30%. The smallest
 zero-error sample that clears the gate contains 189 distinct editions.
@@ -1051,3 +1055,68 @@ The targeted Chromium and WebKit rerun passed all 32 playback cases
 with profile fixtures, including the cue-boundary upgrade and both
 album revisit paths. The independent 98% precision gate and held-out
 perceptual fidelity remain open. [Playback verification](implementation.md#resolver-replay-isolation)
+
+### Dense microtext on a new cover
+
+The pinned worker was exercised on the digital cover for Ben Wendel’s
+[*High Heart*](https://music.apple.com/us/album/high-heart/1527425008).
+[Edition Records](https://editionrecords.com/releases/ben-wendel-high-heart/)
+credits Oli Bentley at Split for the artwork and gives no typeface name.
+The operator enrolled the album with no authored typography claims.
+The acquisition CLI downloaded the
+[licensed Commons JPEG](https://commons.wikimedia.org/w/index.php?title=File:High_Heart_Ben_Wendel_Album_Cover.jpg&oldid=1126245219)
+and verified SHA-256 `316adb437ddd5b606c527c5b31333c45122650147747ea09532eff6de891000f`.
+
+On the full cover V21 returned zero credited lettering regions in
+44.658 seconds and the resolver chose a neutral album title. The album
+title is printed in the opening code tag in very small type. A manual
+upscaled crop of that line let the pinned English Tesseract pack read
+the words, with word confidences of 92.74 for the token containing
+“High” and 14.71 for the token containing “Heart” and adjacent markup.
+This is a detection and transcription probe. It supplies no font label
+or evidence for relaxing the title association threshold.
+
+The pinned PP-OCR pass on the same artwork detected no qualifying rows
+at the worker’s 960 px resolution. On the original 1500 px image it
+returned a line containing the title at 0.983 confidence in 140.1
+seconds. On an operator-selected, full-width 28 px strip enlarged 3× it
+returned a line containing the title at 0.984 confidence in 4.2 seconds.
+Those scores refer to the entire code line. The crop is a diagnostic
+for region detection and is outside the automatic worker.
+
+Chromium at 1440 px and WebKit at 390 px resolved the same edition by
+the verified artwork hash through the local player. The cover palette
+applied and the title rendered in DM Sans without horizontal overflow.
+The typography inspector labeled the local visual direction
+“Artwork-inspired.” The profile supplied no typeface or variable axes.
+This was a visual smoke check with local test audio, outside the locked
+100-cover benchmark.
+
+### Listening check with independently published timed lyrics
+
+[Cairn's SAVE STATE release](https://listenhere.ai/cairn/save_state) supplies
+CC BY 4.0 cover art and an original SVG. The SHA-256-verified SVG declares
+an Arial Black–first fallback stack at weight 900 for the title. The stack
+does not establish which face was present when the publisher rasterized
+the cover. The raster entered the worker under its own verified hash
+without an authored font claim and resolved to a neutral title.
+
+The [title track](https://listenhere.ai/tracks/trk_b0262bd9710a939f48d15b60ffd1b7d7)
+also publishes the original MP3 and author-supplied timed lyrics under
+CC BY 4.0. Both files matched the publisher's hashes. The local smoke
+check reserialized the 56 cues into Chromo JSON using the original
+whitespace and every original line and word timestamp. One Play click
+advanced the real audio clock and displayed the first three word-synced
+cues in Chromium and WebKit. Both used the exact released cover and its
+palette in the listening player. This exercises a local-file session
+outside the benchmark.
+
+The separate dev preview check reached the import form in a
+Cloudflare Access session. Chromo’s account page verified the
+account connection. The same tab reported Spotify and YouTube
+import unavailable for that session. Cloudflare reports the preview
+origin and provider binding names on the active deployment. The
+encrypted values are redacted, so this check could not verify the
+playlist test-user binding or Spotify app ID. The import stopped
+before provider consent and the Birken Hearted playback run remains
+unverified.

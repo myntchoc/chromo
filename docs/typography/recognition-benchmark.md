@@ -207,3 +207,99 @@ abstentions. No scorer result establishes perceptual fidelity. The
 observed miss rate supports prioritizing OCR and role association in
 future development evidence. It does not justify relaxing the match
 threshold on this cohort.
+
+## Matched recognition and resolution replay
+
+A, B, and C used the same 100 original cover files, eight manifest components,
+and release-group assignments. B and C shared the exact 4,201-face catalog.
+D ran the same cases through the application worker and profile endpoint
+with the C catalog and recognition model.
+
+Compare two saved recognition reports with the same audited inputs.
+The diagnostic checks the manifest, artwork locks, roles, and scoring
+labels, then recomputes metrics by split and lists changed cases.
+
+```sh
+python typography/diagnose_corpus.py /tmp/candidate.json /tmp/comparison.json \
+  --baseline /tmp/baseline.json
+```
+
+| Configuration | Associated printed titles | Printed titles with candidates | Accepted exact title matches |
+| --- | ---: | ---: | ---: |
+| A. V13 with 21 faces | 11/45 | 7/45 | 0/100 |
+| B. V13 with 4,201 faces | 11/45 | 7/45 | 0/100 |
+| C. V21 with 4,201 faces | 27/45 | 10/45 | 0/100 |
+| C. V22 with 4,201 faces | 27/45 | 11/45 | 0/100 |
+
+The held-out split contained 16 confirmed printed titles. V21 and V22
+both associated 6 of them and returned candidates for 2. The V22 replay
+raised confident association from 25/45 to 26/45 overall. Neither run
+associated a title on either of the two known title-absent covers. The corpus still has no
+independently labeled in-catalog title face, so it cannot establish
+recognition precision or top-five accuracy.
+
+D resolved all 100 profiles with V21. Of the album-title roles, 70 used the neutral
+fallback, 28 used cover-inspired styling, and 2 used a licensed visual
+substitute. The endpoint returned four distinct WOFF2 files totaling
+297,392 bytes across the checked roles. Each asset passed its SHA-256
+check. The first pass completed 96 jobs and the other four completed on
+their second attempts using the updated 75-second recognition budget.
+
+After recognition completed, local first profile reads had a median of
+13 ms and a p95 of 28 ms. Repeated reads had a median of 11 ms and a p95
+of 21 ms. These are PGlite endpoint measurements. The four-worker
+recognition replay had a median of 29.524 s and a p95 of 49.873 s.
+The V22 recognition-only replay had a median of 16.218 s and a p95 of
+25.099 s. The runs were collected separately. These measurements do not
+isolate the effect of the recognition change on latency.
+
+The fresh V22 resolver replay used the same 100 artwork hashes and
+catalog version as C. Four local consumers used the application’s
+normal claim, recognition, and publication functions. All 100 jobs
+completed on attempt one and returned stable profiles. The album-title
+methods moved from 70 to 68 neutral, from 28 to 30 cover-inspired,
+and held at 2 visual substitutes. The same four distinct WOFF2 assets
+passed endpoint MIME and SHA-256 checks, totaling 297,392 bytes.
+Post-recognition local first reads measured 15 ms median and 30 ms p95.
+Repeated reads measured 13 ms median and 23 ms p95. These are local
+PGlite endpoint measurements.
+
+The documentary gate remains inconclusive. Two accepted development
+editions agreed with independent labels, giving a 34.24% lower endpoint
+of the 95% Wilson interval. There were zero eligible accepted editions
+in the independent held-out score. The replay did not measure human-rated
+perceptual fidelity.
+
+### V22 replay of low-confidence primary reads
+
+V21 treated a weak exact text match as sufficient to suppress its second
+OCR engine, even when that read was ineligible for font ranking. V22 lets
+the existing pinned second engine retry those titles. A unique accepted
+secondary result replaces the weak exact reads. Strong primary results
+and existing multi-line associations keep their priority.
+
+The targeted replay reused the same bytes, release metadata, language
+packs, and 4,201-face catalog for all five covers whose retained V21
+results included an album-title read below 0.80 confidence.
+
+| Cover | Best V21 title confidence | Best V22 title confidence | Candidates V21 → V22 |
+| --- | ---: | ---: | ---: |
+| *Ave Maria* | 0.026 | 0.939 | 0 → 0 |
+| *Newfoundland Vinyl* | 0.580 | 0.998 | 0 → 12 |
+| *@.com* | 0.911 | 0.911 | 12 → 12 |
+| *Y Gorwel Porffor* | 0.803 | 0.803 | 12 → 12 |
+| *Yn Fyw / Live* | 0.594 | 0.594 | 0 → 0 |
+
+The full replay also differed from the stored V21 output on two
+unreviewed cases, *@.com* and *Soprano*. A fresh V21 control reproduced
+the V22 regions for both covers. Those differences are not counted as
+improvements from the new retry logic.
+
+The two recoveries are development cases. *Yn Fyw / Live* is held out
+and its result was unchanged. None of the five produced an exact
+typeface match. Both recovered cases changed from neutral rendering to
+cover-inspired uppercase in fresh local profiles. Paired V21 and V22
+captures in Chromium (1440 px) and WebKit (390 px) verified that both
+titles changed from metadata case to uppercase with the same default
+font. All eight renders fit their viewport. The browser comparison used
+local test audio. Confidence values are OCR engine scores.

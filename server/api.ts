@@ -133,7 +133,7 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
         if (!redirect) return error(400, "spotify_redirect_unavailable");
         const start = spotifyAuthorizationRequest.safeParse(body);
         if (!start.success) return error(400, "invalid_spotify_authorization");
-        return json({ url: spotifyAuthorization(config.spotifyClientId, redirect, start.data.state, start.data.challenge) });
+        return json({ url: spotifyAuthorization(config.spotifyClientId, redirect, start.data.state, start.data.challenge, start.data.resource) });
       }
       const payload = playlistImportRequest.safeParse(body);
       if (!payload.success) return error(400, "invalid_playlist");
@@ -163,7 +163,7 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
       }
       if (link.provider === "spotify" && config.spotifyClientId) {
         if (!redirect) return error(400, "spotify_redirect_unavailable");
-        if (grant && continuation) return error(400, "invalid_playlist");
+        if (continuation && (grant || link.resource === "album")) return error(400, "invalid_playlist");
         const database = parseDatabaseEnv(env);
         const binding = { namespace: "spotify-import-v1", owner, playlistId: link.id } as const;
         const saveCursor = database.success ? (state: SpotifyImportState) =>
@@ -175,7 +175,7 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
           result = await readSpotifyPlaylistBatch(link.id, state, api.playlistFetch, signal, saveCursor);
         } else {
           if (!grant) return error(400, "spotify_reauthorize");
-          result = await importSpotifyPlaylist(link.id, config.spotifyClientId, redirect, grant, api.playlistFetch, signal, saveCursor);
+          result = await importSpotifyPlaylist(link.id, config.spotifyClientId, redirect, grant, api.playlistFetch, signal, saveCursor, link.resource);
         }
       } else if (link.provider === "youtube" && (youtubeGrant || youtubeCursor)) {
         if (!config.youtubeOAuth) return error(503, "provider_not_configured");

@@ -35,7 +35,7 @@ const server = createServer(async (request, response) => {
   const client = new Client({ connectionString, connectionTimeoutMillis: 10_000 });
   try {
     await client.connect();
-    await consumeTypography(drizzle({ client }), catalog, catalogVersion, artwork, 1);
+    await consumeTypography(drizzle({ client }), catalog, catalogVersion, artwork, 1, fetch, "remote");
     return respond(204);
   } catch {
     console.error(JSON.stringify({ event: "typography_worker_invocation_failed" }));

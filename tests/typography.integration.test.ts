@@ -932,6 +932,9 @@ it("deduplicates jobs, restricts unapproved art, and recovers an expired lease",
     });
     await db.update(typographyJobs).set({ availableAt: sql`now() - interval '1 minute'` })
       .where(eq(typographyJobs.editionKey, queueKey));
+    await claimTypography(db, catalog, "remote");
+    const [local] = await db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, queueKey));
+    expect(local).toMatchObject({ status: "pending", attempts: 0, lease: null });
     const working = await claimTypography(db, catalog);
     if (!working) throw new Error("The queue fixture should be claimable");
     expect(working.editionKey).toBe(queueKey);
@@ -942,6 +945,13 @@ it("deduplicates jobs, restricts unapproved art, and recovers an expired lease",
     expect(recovered?.id).toBe(working?.id);
     expect(recovered?.lease).not.toBe(working?.lease);
     expect(recovered?.attempts).toBe(2);
+    await db.update(typographyJobs).set({ attempts: 3, availableAt: new Date(0) }).where(eq(typographyJobs.id, working.id));
+    await claimTypography(db, catalog, "remote");
+    const [exhausted] = await db.select().from(typographyJobs).where(eq(typographyJobs.id, working.id));
+    expect(exhausted).toMatchObject({ status: "processing", attempts: 3, lease: recovered?.lease });
+    await claimTypography(db, catalog);
+    const [failed] = await db.select().from(typographyJobs).where(eq(typographyJobs.id, working.id));
+    expect(failed).toMatchObject({ status: "failed", attempts: 3, lease: null });
   } finally {
     await db.delete(typographyEditions).where(eq(typographyEditions.key, queueKey));
   }
@@ -1213,7 +1223,7 @@ process.stdout.write(JSON.stringify({ model: "${typographyModelVersion}", catalo
     expect(offline).toHaveBeenCalledTimes(3);
     await retryNow();
     process.env.TYPOGRAPHY_PYTHON = worker;
-    await consumeTypography(db, root, catalog, join(root, "missing-artwork-mount"), 1, image);
+    await consumeTypography(db, root, catalog, join(root, "missing-artwork-mount"), 1, image, "remote");
     expect(await queued).toMatchObject([{ status: "completed", attempts: 1 }]);
     expect(image).toHaveBeenCalledTimes(3);
     expect(await repo.profile(receipt.reference)).toMatchObject({

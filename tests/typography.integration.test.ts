@@ -1196,10 +1196,16 @@ process.stdout.write(JSON.stringify({ model: "${typographyModelVersion}", catalo
     const queued = db.select().from(typographyJobs).where(sameEdition);
     expect(await queued).toHaveLength(1);
     const retryNow = () => db.update(typographyJobs).set({ availableAt: new Date(0) }).where(sameEdition);
-    const offline = vi.fn<typeof fetch>(async () => new Response(null, { status: 503 }));
+    const retryAfterSeconds = 1_200;
+    const offline = vi.fn<typeof fetch>(async () => new Response(null, {
+      status: 503, headers: { "retry-after": String(retryAfterSeconds) },
+    }));
     for (let attempt = 0; attempt < 3; attempt += 1) {
       await retryNow();
+      const earliestRetry = Date.now() + retryAfterSeconds * 1_000;
       await consumeTypography(db, root, catalog, join(root, "missing-artwork-mount"), 1, offline);
+      const [scheduled] = await queued;
+      expect(scheduled?.availableAt.getTime()).toBeGreaterThanOrEqual(earliestRetry);
     }
     expect(await queued).toMatchObject([{ status: "retryable", attempts: 0 }]);
     expect(offline).toHaveBeenCalledTimes(3);
@@ -1219,6 +1225,46 @@ process.stdout.write(JSON.stringify({ model: "${typographyModelVersion}", catalo
     else process.env.TYPOGRAPHY_PYTHON = priorPython;
     if (editionKey) await db.delete(typographyEditions).where(eq(typographyEditions.key, editionKey));
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+it.each([
+  { reason: "missing cover", replies: [() => new Response(null, { status: 404 })] },
+  { reason: "different bytes", replies: [() => new Response("unexpected bytes", { headers: { "content-type": "image/png" } })] },
+  { reason: "unexpected archive redirect", replies: [
+    () => Response.redirect("https://ia123.us.archive.org/0/items/fixture-album/cover.png"),
+    () => Response.redirect("https://example.org/cover.png"),
+  ] },
+])("keeps a remote rejection terminal across profile and scheduled requeue ($reason)", async ({ replies }) => {
+  const cover = await readFile("tests/browser/fixtures/typography-wordmark.png");
+  const artwork = {
+    reference: { provider: "musicbrainz-release", id: "4201eeb2-d1b2-4a99-8ff4-95cad3349170" },
+    title: "Remote Rejection", artist: "Fixture Artist", license: "CC0-1.0",
+    url: "https://archive.org/download/fixture-album/cover.png", source: "https://archive.org/details/fixture-album",
+    sha1: createHash("sha1").update(cover).digest("hex"),
+  } as const;
+  const receipt = await repo.registerOpenArtwork(artwork, AbortSignal.timeout(3_000), async () =>
+    new Response(new Uint8Array(cover), { headers: { "content-type": "image/png" } }));
+  if (!receipt) throw new Error("Missing artwork receipt");
+  const editionKey = `open-album-${receipt.reference.id}`;
+  const sameEdition = eq(typographyJobs.editionKey, editionKey);
+  try {
+    expect(await repo.profile(receipt.reference)).toMatchObject({ recognitionPending: true });
+    await db.update(typographyJobs).set({ availableAt: new Date(0) }).where(sameEdition);
+    const rejected = vi.fn<typeof fetch>(async () => { throw new Error("Unexpected remote image request"); });
+    for (const response of replies) rejected.mockImplementationOnce(async () => response());
+    await consumeTypography(db, tmpdir(), catalog, tmpdir(), 1, rejected);
+    const terminal = { status: "unsupported", attempts: 1, lease: null, result: null };
+    const queued = db.select().from(typographyJobs).where(sameEdition);
+    expect(await queued).toMatchObject([terminal]);
+    expect((await repo.profile(receipt.reference))?.recognitionPending).toBeUndefined();
+    expect(await queued).toMatchObject([terminal]);
+    await enqueueTypography(db, catalog);
+    expect(await queued).toMatchObject([terminal]);
+    expect(rejected).toHaveBeenCalledTimes(replies.length);
+    expect(rejected.mock.calls.every(([, init]) => init?.redirect === "manual")).toBe(true);
+  } finally {
+    await db.delete(typographyEditions).where(eq(typographyEditions.key, editionKey));
   }
 });
 

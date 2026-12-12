@@ -796,12 +796,15 @@ export async function consumeTypography(
         continue;
       }
       const { release, artwork_grant: artwork } = input.data;
-      const bytes = "remote" in artwork
+      const remote = "remote" in artwork;
+      const bytes = remote
         ? await readOpenAlbumImage(artwork.remote, AbortSignal.timeout(8_000), fetcher)
           .then((image) => image && new Uint8Array(image.bytes))
         : await readLocal(artworkRoot, artwork.file, 16 * 1024 * 1024);
       if (!bytes || digest(bytes) !== job.artworkHash) {
-        await db.update(typographyJobs).set({ status: "restricted", lease: null, updatedAt: new Date() }).where(lease);
+        // A remote file that fails validation cannot be used for this verified artwork identity.
+        const status = remote ? "unsupported" : "restricted";
+        await db.update(typographyJobs).set({ status, lease: null, updatedAt: new Date() }).where(lease);
         continue;
       }
       temporary = await mkdtemp(join(tmpdir(), "chromo-analysis-"));
@@ -847,7 +850,8 @@ export async function consumeTypography(
       const timedOut = stage === "recognition" && error instanceof Error &&
         "killed" in error && error.killed === true && "signal" in error && error.signal === "SIGTERM" &&
         "code" in error && error.code === null;
-      const retryDelay = cooledDown ? 15 * 60_000 : 60_000 * 2 ** (job.attempts - 1);
+      const workerDelay = cooledDown ? 15 * 60_000 : 60_000 * 2 ** (job.attempts - 1);
+      const retryDelay = sourceUnavailable ? Math.max(workerDelay, error.retryAfter * 1_000) : workerDelay;
       await db.update(typographyJobs).set({ status, lease: null, updatedAt: new Date(),
         ...(cooledDown && { attempts: 0 }), availableAt: new Date(Date.now() + retryDelay) }).where(lease);
       log({ event: "typography_analysis_error", job: job.id, status, attempt: job.attempts, stage,

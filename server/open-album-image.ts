@@ -19,17 +19,17 @@ export async function readCoverBytes(url: string, signal: AbortSignal, fetcher =
   const source = new URL(url);
   const path = source.pathname.slice("/download/".length);
   if (archive && source.href !== `https://archive.org/download/${path}`) return;
-  const init = { signal, credentials: "omit", referrerPolicy: "no-referrer" } as const;
-  const load = (target: URL, redirect: RequestRedirect) => fetcher(target, { ...init, redirect })
+  const init = { signal, credentials: "omit", referrerPolicy: "no-referrer", redirect: "manual" } as const;
+  const load = (target: URL) => fetcher(target, init)
     .catch((cause: unknown) => { throw new OpenArtworkSourceUnavailable("Artwork connection failed", { cause }); });
-  let response = await load(source, archive ? "manual" : "error");
+  let response = await load(source);
   if (archive && response.status >= 300 && response.status < 400) {
     const target = URL.parse(response.headers.get("location") ?? "", source);
     await response.body?.cancel();
     if (target?.protocol !== "https:" || target.port || target.username || target.password ||
         target.search || target.hash || !/^[a-z0-9]+\.[a-z0-9]+\.archive\.org$/.test(target.hostname) ||
         !/^\/\d+\/items\//.test(target.pathname) || target.pathname.replace(/^\/\d+\/items\//, "") !== path) return;
-    response = await load(target, "error");
+    response = await load(target);
   }
   if (response.status === 408 || response.status === 429 || response.status >= 500) {
     await response.body?.cancel();

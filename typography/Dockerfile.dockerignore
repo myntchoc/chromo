@@ -12,6 +12,7 @@ typography/**
 !scripts
 scripts/**
 !scripts/typography.ts
+!scripts/typography-worker-http.ts
 !server
 server/**
 !server/env.ts

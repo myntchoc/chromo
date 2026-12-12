@@ -111,7 +111,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const evenPresentation = useYouTubePresentation(retainPublishedArtwork, evenRow ? currentVideoReference : nextVideoReference);
   const oddPresentation = useYouTubePresentation(retainPublishedArtwork, evenRow ? nextVideoReference : currentVideoReference);
   const presentation = albumPresentation.profile ? albumPresentation : evenRow ? evenPresentation : oddPresentation;
-  const openArt = useOpenAlbumArtwork(youtubePlayback?.publisherAlbumUrl, getToken);
+  const openArt = useOpenAlbumArtwork(youtubePlayback?.publisherAlbumUrl, nextYoutube?.publisherAlbumUrl, getToken);
   const openProfile = useTypographyProfile(presentation.artwork ? undefined : openArt?.typographyReference);
   const demo = youtubeRoute ? undefined : trackId ? demoTracks.find((sample) => sample.id === trackId) : demoTracks[0];
   const paired = useMemo(() => Object.values(library?.files ?? {}), [library?.files]);

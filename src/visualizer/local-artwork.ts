@@ -117,7 +117,6 @@ async function fetchOpenAlbumCover(link: string, getToken: () => Promise<string 
 }
 
 type OpenAlbumPresentation = {
-  link: string;
   album: NonNullable<Awaited<ReturnType<typeof fetchOpenAlbumCover>>>["album"];
   palette?: NonNullable<ReturnType<typeof artworkProfile>>;
   aspectRatio?: number;
@@ -125,29 +124,67 @@ type OpenAlbumPresentation = {
   typographyReference?: NonNullable<Awaited<ReturnType<typeof fetchOpenAlbumCover>>>["typographyReference"];
 };
 
-export function useOpenAlbumArtwork(link: string | undefined, getToken?: () => Promise<string | null>) {
-  const [loaded, setLoaded] = useState<OpenAlbumPresentation>();
+export function useOpenAlbumArtwork(link: string | undefined, nextLink: string | undefined, getToken?: () => Promise<string | null>) {
+  const requests = useRef(new Map<string, { controller: AbortController; ready: Promise<void>; prefetched: boolean }>());
+  const [loaded, setLoaded] = useState(() => new Map<string, OpenAlbumPresentation>());
   useEffect(() => {
-    setLoaded(undefined);
-    if (!link || !getToken) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    const lookup = AbortSignal.any([signal, AbortSignal.timeout(24_000)]);
-    void fetchOpenAlbumCover(link, getToken, lookup).then((cover) => {
-      if (!cover || lookup.aborted) return;
-      setLoaded({ link, album: cover.album, typographyReference: cover.typographyReference });
-      if (!cover.file) return;
-      void sampleArtwork(cover.file, previewSize, () => !signal.aborted).then((sample) => {
-        if (!sample || signal.aborted) return;
-        setLoaded((previous) => previous?.link === link ? {
-          ...previous, palette: sample.profile, aspectRatio: sample.aspectRatio,
+    const active = requests.current;
+    const wanted = new Set(getToken ? [link, nextLink] : []);
+    for (const [url, request] of active) {
+      if (wanted.has(url)) continue;
+      request.controller.abort();
+      active.delete(url);
+    }
+    setLoaded((previous) => new Map([...previous].filter(([url]) => wanted.has(url))));
+    const token = getToken;
+    if (!token) return;
+
+    const start = (url: string, prefetched = false) => {
+      const existing = active.get(url);
+      if (existing) return existing.ready;
+      const controller = new AbortController();
+      const { signal } = controller;
+      const lookup = AbortSignal.any([signal, AbortSignal.timeout(24_000)]);
+      const publish = (presentation: OpenAlbumPresentation) => {
+        if (!signal.aborted) setLoaded((previous) => new Map(previous).set(url, presentation));
+      };
+      const ready = fetchOpenAlbumCover(url, token, lookup).catch(() => undefined).then(async (cover) => {
+        if (!cover || lookup.aborted) {
+          if (active.get(url)?.controller === controller) active.delete(url);
+          return;
+        }
+        const presentation = { album: cover.album, typographyReference: cover.typographyReference };
+        publish(presentation);
+        if (!cover.file) return;
+        const sample = await sampleArtwork(cover.file, previewSize, () => !signal.aborted);
+        if (sample) publish({
+          ...presentation, palette: sample.profile, aspectRatio: sample.aspectRatio,
           direction: artworkDirection(sample.composition),
-        } : previous);
+        });
       }).catch(() => undefined);
-    }).catch(() => undefined);
-    return () => controller.abort();
-  }, [link, getToken]);
-  return link && loaded?.link === link ? loaded : undefined;
+      active.set(url, { controller, ready, prefetched });
+      return ready;
+    };
+
+    const promoted = link && active.get(link)?.prefetched;
+    const selected = link ? start(link) : Promise.resolve();
+    let current = true;
+    void selected.then(async () => {
+      if (!current) return;
+      if (link && promoted && !active.has(link)) await start(link);
+      // Give the selected release priority over the next track's provider requests.
+      if (current && nextLink && nextLink !== link) void start(nextLink, true);
+    });
+    return () => { current = false; };
+  }, [link, nextLink, getToken]);
+  useEffect(() => {
+    const active = requests.current;
+    return () => {
+      for (const request of active.values()) request.controller.abort();
+      active.clear();
+    };
+  }, []);
+  return link && getToken ? loaded.get(link) : undefined;
 }
 
 async function scanCoverLettering(cover: Blob, signal: AbortSignal): Promise<Scan> {

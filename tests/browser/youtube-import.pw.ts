@@ -622,6 +622,7 @@ test("applies eligible remote art across a release and clears it on the next rel
   let lookups = 0;
   let exactProfileRequests = 0;
   let pixelsReadable = true;
+  let delayedUnavailable: Promise<void> | undefined;
   await page.route(coverUrl, (route) => route.fulfill({
     contentType: "image/png", body: cover, headers: {
       "cache-control": "no-store", "access-control-allow-origin": pixelsReadable ? "*" : "https://unrelated.example",
@@ -653,9 +654,15 @@ test("applies eligible remote art across a release and clears it on the next rel
       })),
     },
   } }));
-  await page.route("**/api/playlists/open-artwork", (route) => {
+  await page.route("**/api/playlists/open-artwork", async (route) => {
     lookups += 1;
     expect(route.request().postDataJSON()).toBe(publisher);
+    if (delayedUnavailable) {
+      const release = delayedUnavailable;
+      delayedUnavailable = undefined;
+      await release;
+      return route.fulfill({ status: 503 });
+    }
     return route.fulfill({ json: {
       artwork: {
         title: "Exact remote edition", artist: "Fixture artist", url: coverUrl, sha1,
@@ -670,7 +677,17 @@ test("applies eligible remote art across a release and clears it on the next rel
   await page.getByLabel("Playlist URL").fill(`https://www.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
-  await page.getByRole("link", { name: "Play First movement, entry 1" }).click();
+  await page.getByRole("link", { name: "Play Next album, entry 4" }).click();
+  await page.evaluate(() => { Math.random = () => 0.999999; });
+  const shuffle = page.getByRole("button", { name: "Shuffle" });
+  const preloadedCover = page.waitForResponse((response) => response.url() === coverUrl &&
+    response.request().resourceType() === "fetch" && response.ok(), { timeout: 5000 });
+  await shuffle.click();
+  await preloadedCover;
+  await expect(page.locator(".studio-youtube-layout .demo-cover img")).toHaveCount(0);
+  await page.getByRole("button", { name: "Next playlist track" }).click();
+  await shuffle.click();
+  await expect(page.getByRole("heading", { name: "First movement", exact: true })).toBeVisible();
   const sleeve = page.locator(".demo-sleeve[data-artwork-palette]");
   await expect(sleeve.locator(".demo-cover img")).toHaveAttribute("src", coverUrl);
   await expect(sleeve).toHaveAttribute("data-theme", /paper-sun|blue-hour|afterimage/);
@@ -726,7 +743,6 @@ test("applies eligible remote art across a release and clears it on the next rel
     expect(fallback[surface], surface).not.toBe(adapted[surface]);
   }
 
-  const shuffle = page.getByRole("button", { name: "Shuffle" });
   await expect(shuffle).toHaveAttribute("aria-pressed", "false");
   await shuffle.click();
   await expect(shuffle).toHaveAttribute("aria-pressed", "true");
@@ -753,4 +769,22 @@ test("applies eligible remote art across a release and clears it on the next rel
   await expect(player).toHaveAttribute("data-album-theme", "default");
   await expect(player).toHaveAttribute("data-album-recognition", "processed");
   await expect(page.getByRole("link", { name: "Cover from Internet Archive (CC0)" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  pixelsReadable = true;
+  let releaseLookup = () => {};
+  delayedUnavailable = new Promise<void>((resolve) => { releaseLookup = resolve; });
+  const previousLookups = lookups;
+  await page.getByRole("link", { name: "Play Next album, entry 4" }).click();
+  const startedLookup = page.waitForRequest((request) => request.url().endsWith("/api/playlists/open-artwork"));
+  try {
+    await shuffle.click();
+    await startedLookup;
+    await page.getByRole("button", { name: "Next playlist track" }).click();
+    await expect(page.getByRole("heading", { name: "First movement", exact: true })).toBeVisible();
+  } finally {
+    releaseLookup();
+  }
+  await expect(player).toHaveAttribute("data-album-theme", "artwork");
+  expect(lookups - previousLookups).toBe(2);
 });

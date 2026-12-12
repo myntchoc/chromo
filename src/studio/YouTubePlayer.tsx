@@ -104,7 +104,6 @@ export function youtubePlaybackFor(imported: ImportedLibrary | null, index: numb
     publisherAlbumUrl: item.youtubeVideo.publisherAlbumUrl, typographyReference: playlistTypographyReference(item), recording };
 }
 
-type TimedLyrics = Extract<Lyrics, { kind: "timed" }>;
 const noLyrics: Lyrics = { kind: "none" };
 
 function createFrame(src: string, title: string) {
@@ -167,7 +166,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
     accent: Boolean(appearance?.accentLight), family: titleFont.family, style: titleFont.style });
   const host = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const [lyrics, setLyrics] = useState<TimedLyrics>();
+  const [lyrics, setLyrics] = useState<Exclude<Lyrics, { kind: "none" }>>();
   const [position, setPosition] = useState<number>();
   const [duration, setDuration] = useState(0);
   const [state, setState] = useState(-1);
@@ -187,8 +186,10 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const canLookUp = sourceSettingsReady && !preferences.disabledLyricProviders.includes("lrclib") &&
     typeof access === "object" && access.lrclib;
   const durationMs = recording?.durationMs;
-  const timedStage = useMemo(() => lyrics && durationMs !== undefined ? lyricsWithDisplayEnds(lyrics, durationMs) : lyrics,
-    [lyrics, durationMs]);
+  const timedStage = useMemo(() => {
+    if (lyrics?.kind !== "timed") return undefined;
+    return durationMs === undefined ? lyrics : lyricsWithDisplayEnds(lyrics, durationMs);
+  }, [lyrics, durationMs]);
   const readingStyle = useReadingFonts(lyrics ?? noLyrics, title);
   const roleFonts = useLyricRoleFonts(lyrics ?? noLyrics, profile, preferences.preferReadingFont);
   const visual = useMemo(() => ({ selected, family, track, trackFamily, roleFonts }), [selected, family, track, trackFamily, roleFonts]);
@@ -423,7 +424,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
       }
       const result = lrclibLookupResponse.parse(await response.json());
       signal.throwIfAborted();
-      if (result.kind === "match" && result.lyrics.kind === "timed") {
+      if (result.kind === "match") {
         setLyrics(result.lyrics);
         setFeedback("");
       } else if (result.kind === "rate_limited") {
@@ -431,7 +432,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
       } else if (result.kind === "unavailable" || result.kind === "timeout") {
         setFeedback("LRCLIB lookup is temporarily unavailable.");
       } else {
-        setFeedback("No timed lyrics were found for this recording.");
+        setFeedback("No lyrics were found for this recording.");
       }
     } catch {
       if (!controller.signal.aborted) setFeedback("LRCLIB lookup is temporarily unavailable.");
@@ -445,6 +446,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   }, [lyricsEnabled, findLyrics]);
 
   const synced = timedStage && position !== undefined;
+  const stageLyrics = synced ? timedStage : lyrics?.kind === "plain" ? lyrics : noLyrics;
   const heading = profile || openCover?.direction ? <TypographyTitle text={title} direction={shown.track.direction}
     face={shown.track.font} family={shown.trackFamily} axes={shown.track.axes} accessible={contrast} /> : title;
   const artistHeading = artistStyle.font && artistFamily ? <TypographyTitle text={artist} direction={artistStyle.direction}
@@ -471,9 +473,9 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
               <TypographyTitle text={album} direction={shown.selected.direction} face={shown.selected.font} family={shown.family}
                 accessible={contrast}
                 axes={shown.selected.axes} lettering={shown.selected.lettering} /> : album}</span>
-            <span className="demo-badge">{synced ? tierLabels[lyricsTier(timedStage)] : "Lyrics"}</span>
+            <span className="demo-badge">{stageLyrics.kind === "none" ? "Lyrics" : tierLabels[lyricsTier(stageLyrics)]}</span>
           </header>
-          <LyricStage lyrics={synced ? timedStage : noLyrics} positionMs={(position ?? 0) + offsetMs}
+          <LyricStage lyrics={stageLyrics} positionMs={(position ?? 0) + offsetMs}
             title={title} recordingId={id} fullscreen={false} playing={playing} seekCount={seekCount}
             titlePresentation={profile || openCover?.direction ? heading : undefined} typographyMotion={shown.track.direction.motion}
             reducedMotion={reducedMotion} readingFont={readingFont}
@@ -510,7 +512,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
           } : undefined} />}
         {canRetryTiming && <button type="button" onClick={() => retryTiming.current?.()}>Retry player connection</button>}
       </div>
-      {lyrics && <>
+      {lyrics?.kind === "timed" && <>
         <div className="studio-youtube-offset">
           <label htmlFor="youtube-lyric-offset">Track timing offset</label>
           <output htmlFor="youtube-lyric-offset">{offsetMs > 0 ? "+" : ""}{offsetMs} ms</output>

@@ -243,17 +243,22 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   const playlistId = "OLAK5uy_kR0kJaYefJVo2FW9_EEqdAexfYuwiWw4A";
   const album = "you seem pretty sad for a girl so in love";
   const videoId = "y_KdWNd7O88";
+  const plainVideo = "A1b2C3d4E5m";
+  const plainTitle = "Untimed recording";
   let lookups = 0;
   let allowed = false;
   let sdkRequests = 0;
   let embeds = 0;
+  let releaseOldLookup = () => {};
+  const delayedLookup = new Promise<void>((resolve) => { releaseOldLookup = resolve; });
   const requestedReadingFonts: string[] = [];
   const requestedProfiles: string[] = [];
   await page.clock.install();
 
   await context.route(/^https?:/, async (route) => {
     const url = new URL(route.request().url());
-    if (url.origin === "https://www.youtube-nocookie.com" && url.pathname === `/embed/${videoId}`) {
+    if (url.origin === "https://www.youtube-nocookie.com" &&
+        [videoId, plainVideo].some((id) => url.pathname === `/embed/${id}`)) {
       embeds += 1;
       expect(url.searchParams.get("enablejsapi")).toBe("1");
       expect(url.searchParams.get("origin")).toBe(origin);
@@ -271,7 +276,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
             playVideo() {}
             pauseVideo() {}
             constructor(frame, { events }) {
-              if (frame.title !== "drop dead") throw new Error("Wrong recording");
+              if (!["drop dead", ${JSON.stringify(plainTitle)}].includes(frame.title)) throw new Error("Wrong recording");
               window.addEventListener("fixture-video-time", updateTime);
               this.frame = frame;
               this.fail = (event) => { state = -1; events.onError({ data: event.detail ?? 5 }); };
@@ -303,6 +308,9 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
       title: album, origin: { provider: "youtube", id: playlistId }, entries: [{
         source: "youtube", id: videoId, title: "drop dead", channel: "Olivia Rodrigo - Topic", durationMs: 225_000,
         availability: "listed", youtubeVideo: { embedAllowed: true },
+      }, {
+        source: "youtube", id: plainVideo, title: plainTitle, channel: "Olivia Rodrigo - Topic", durationMs: 225_000,
+        availability: "listed", youtubeVideo: { embedAllowed: true },
       }],
     } } });
     if (url.pathname === "/api/lyrics/capabilities") {
@@ -312,8 +320,14 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
     if (url.pathname === "/api/lyrics/lookup") {
       expect(url.searchParams.get("source")).toBe("youtube");
       expect(await route.request().headerValue("authorization")).toBe("Bearer fixture-clerk-session");
-      expect(route.request().postDataJSON()).toEqual({ title: "drop dead", artist: "Olivia Rodrigo", album, durationMs: 225_000 });
+      const { title } = route.request().postDataJSON();
+      expect(route.request().postDataJSON()).toEqual({ title, artist: "Olivia Rodrigo", album, durationMs: 225_000 });
+      if (title === plainTitle) return route.fulfill({ json: { kind: "match", id: 2, lyrics: {
+        kind: "plain", lines: [{ id: "plain-verse", text: "Untimed test verse" }],
+      } } });
+      expect(title).toBe("drop dead");
       lookups += 1;
+      if (lookups > 1) await delayedLookup;
       return route.fulfill({ json: { kind: "match", id: 1, lyrics: { kind: "timed", lines: [
         { kind: "line", id: "earlier", startMs: 1500, text: "Earlier test cue" },
         { kind: "words", id: "later", startMs: 7000, words: [
@@ -419,6 +433,27 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await expect(page.getByText(/YouTube does not allow this recording to play here/)).toBeVisible();
   await expect(retry).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Open on YouTube (new tab)" })).toBeVisible();
+  await page.getByRole("button", { name: "Next playlist track" }).click();
+  await expect(page.getByRole("heading", { name: plainTitle })).toBeVisible();
+  await expect(page.getByText("Plain text", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Untimed lyrics" })).toHaveText("Untimed test verse");
+  await expect(offset).toHaveCount(0);
+  await expect(transcript).toHaveCount(0);
+  await expect(page.getByText("Later test cue", { exact: true })).toHaveCount(0);
+  const oldLookup = (request: import("@playwright/test").Request) =>
+    new URL(request.url()).pathname === "/api/lyrics/lookup" && request.postDataJSON()?.title === "drop dead";
+  const started = page.waitForEvent("request", oldLookup);
+  const aborted = page.waitForEvent("requestfailed", oldLookup);
+  try {
+    await page.getByRole("button", { name: "Previous playlist track" }).click();
+    await started;
+    await page.getByRole("button", { name: "Next playlist track" }).click();
+    await aborted;
+  } finally {
+    releaseOldLookup();
+  }
+  await expect(page.getByRole("region", { name: "Untimed lyrics" })).toHaveText("Untimed test verse");
+  await expect(page.getByText("Later test cue", { exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(lyrics).toHaveCount(0);
 });

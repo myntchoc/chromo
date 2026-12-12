@@ -51,10 +51,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        include:
+          - shard: 1
+            browser: chromium
+            first_project: chromium-desktop
+            second_project: chromium-compact
+          - shard: 2
+            browser: chromium
+            first_project: chromium-tablet
+            second_project: chromium-mobile
+          - shard: 3
+            browser: webkit
+            first_project: webkit-desktop
+            second_project: webkit-compact
+          - shard: 4
+            browser: webkit
+            first_project: webkit-tablet
+            second_project: webkit-mobile
     outputs:
       shard_1: ${{ steps.passed.outputs.shard_1 }}
       shard_2: ${{ steps.passed.outputs.shard_2 }}
+      shard_3: ${{ steps.passed.outputs.shard_3 }}
+      shard_4: ${{ steps.passed.outputs.shard_4 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,12 +82,15 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      - name: Install Chromium and WebKit
-        run: ./node_modules/.bin/playwright install --with-deps chromium webkit
-      - name: Verify browser behavior
-        run: npm run test:browser -- --reporter=dot --shard="$SHARD"
+      - name: Install the shard browser
+        run: ./node_modules/.bin/playwright install --with-deps "$BROWSER"
         env:
-          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          BROWSER: ${{ matrix.browser }}
+      - name: Verify browser behavior
+        run: npm run test:browser -- --reporter=dot --project="$FIRST_PROJECT" --project="$SECOND_PROJECT"
+        env:
+          FIRST_PROJECT: ${{ matrix.first_project }}
+          SECOND_PROJECT: ${{ matrix.second_project }}
       - name: Record shard success
         id: passed
         run: printf 'shard_%s=success\n' "$SHARD_INDEX" >> "$GITHUB_OUTPUT"
@@ -92,11 +113,12 @@ jobs:
     steps:
       - name: Require successful checks and browser shards
         run: |
-          printf 'Checks: %s\nBrowser job: %s\nShard 1: %s\nShard 2: %s\n' \
-            "$CHECKS_RESULT" "$BROWSER_RESULT" "$SHARD_1_RESULT" "$SHARD_2_RESULT"
+          printf 'Checks: %s\nBrowser job: %s\nShard 1: %s\nShard 2: %s\nShard 3: %s\nShard 4: %s\n' \
+            "$CHECKS_RESULT" "$BROWSER_RESULT" "$SHARD_1_RESULT" "$SHARD_2_RESULT" "$SHARD_3_RESULT" "$SHARD_4_RESULT"
           # Require evidence from each shard even if the matrix reports success.
           if [[ "$CHECKS_RESULT" != success || "$BROWSER_RESULT" != success ||
-                "$SHARD_1_RESULT" != success || "$SHARD_2_RESULT" != success ]]; then
+                "$SHARD_1_RESULT" != success || "$SHARD_2_RESULT" != success ||
+                "$SHARD_3_RESULT" != success || "$SHARD_4_RESULT" != success ]]; then
             exit 1
           fi
         env:
@@ -104,6 +126,8 @@ jobs:
           BROWSER_RESULT: ${{ needs.browser.result }}
           SHARD_1_RESULT: ${{ needs.browser.outputs.shard_1 }}
           SHARD_2_RESULT: ${{ needs.browser.outputs.shard_2 }}
+          SHARD_3_RESULT: ${{ needs.browser.outputs.shard_3 }}
+          SHARD_4_RESULT: ${{ needs.browser.outputs.shard_4 }}
 
   repo-security:
     runs-on: ubuntu-latest

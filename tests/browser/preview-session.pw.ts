@@ -437,7 +437,8 @@ test("protected preview loads settings and plays overlapping LRCLIB lyrics", asy
   await expect(page.locator(".lyric-active")).toHaveText("Closing phrase");
   await expect(page.locator(".lyric-parallel")).toHaveCount(0);
   await seek(8);
-  await expect(page.locator(".lyric-active")).toHaveText("Fixture title");
+  await expect(page.locator(".lyric-active")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Fixture title", exact: true })).toBeVisible();
   await expect(page.locator(".lyric-nearby")).toHaveText(["Closing phrase", /^\s*$/]);
   await seek(3.1);
   await expect(page.locator('.lyric-parallel [data-active="true"]')).toHaveText("melody");

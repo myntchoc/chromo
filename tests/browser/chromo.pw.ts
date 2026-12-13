@@ -1318,14 +1318,13 @@ test("local artwork changes the album theme and keeps the title readable", async
   expect(colors.size).toBe(3);
 });
 
-test("the on-device cover reader reports lettering without claiming a typeface or changing the palette", async ({ page }) => {
-  const examples = [
-    { face: "bold 66px Georgia, serif", lettering: "FIELD NOTES", height: 1024, baseline: 160, },
-    { face: "66px Arial, sans-serif", lettering: "STILL WATER", height: 512, baseline: 292, },
-    { face: "66px Courier New, monospace", lettering: "FIELD NOTES", height: 512, baseline: 292, },
-  ];
-  const audio = Buffer.from(await demoAudio(50).arrayBuffer());
-  for (const { face, lettering, height, baseline } of examples) {
+for (const { face, lettering, height, baseline } of [
+  { face: "bold 66px Georgia, serif", lettering: "FIELD NOTES", height: 1024, baseline: 160 },
+  { face: "66px Arial, sans-serif", lettering: "STILL WATER", height: 512, baseline: 292 },
+  { face: "66px Courier New, monospace", lettering: "FIELD NOTES", height: 512, baseline: 292 },
+]) {
+  test(`the on-device cover reader reports lettering without claiming a typeface or changing the palette (${face})`, async ({ page }) => {
+    const audio = Buffer.from(await demoAudio(50).arrayBuffer());
     await page.goto("/local-audio");
     const cover = await page.evaluate(({ face, lettering, height, baseline }) => {
       const canvas = document.createElement("canvas");
@@ -1359,8 +1358,8 @@ test("the on-device cover reader reports lettering without claiming a typeface o
     await page.getByRole("button", { name: "Back to lyrics", exact: true }).filter({ visible: true }).click();
     await expect.poll(() => stage.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(palette);
     await expect.poll(() => stage.evaluate((element) => getComputedStyle(element).getPropertyValue("--display-style"))).toBe("normal");
-  }
-});
+  });
+}
 
 test("local cover and palette stay usable while cover lettering is unavailable", async ({ page }) => {
   const matcher = /\/assets\/cover-ocr-[^/]+\.js$/;

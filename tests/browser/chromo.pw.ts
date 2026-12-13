@@ -251,6 +251,7 @@ test("timed lyrics glide upward across a late frame and settle immediately on se
   const measureGlide = strip.evaluate((element) => new Promise<number[]>((resolve) => {
     const media = document.querySelector("audio");
     let delayed = false;
+    let deadline = 0;
     const observer = new MutationObserver(() => {
       if (!delayed || element.querySelector(".lyric-active")?.textContent !== "Blue drifts across the lawn") return;
       observer.disconnect();
@@ -270,20 +271,21 @@ test("timed lyrics glide upward across a late frame and settle immediately on se
       animation.currentTime = duration * 0.5;
       resolve(positions);
     });
-    const deadline = setTimeout(() => {
-      observer.disconnect();
-      resolve([]);
-    }, 6_000);
     observer.observe(element, { attributes: true, childList: true, subtree: true });
     media?.addEventListener("playing", () => {
       const frameMayResume = performance.now() + 1_000;
       while (performance.now() < frameMayResume) { /* Keep the media clock running between renders. */ }
       delayed = true;
+      deadline = window.setTimeout(() => {
+        observer.disconnect();
+        resolve([]);
+      }, 6_000);
     }, { once: true });
     element.setAttribute("data-glide-test-ready", "true");
   }));
   await expect(strip).toHaveAttribute("data-glide-test-ready", "true");
-  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   const samples = await measureGlide;
   expect(samples).toHaveLength(5);
   expect((samples[0] ?? 0) - (samples.at(-1) ?? 0)).toBeGreaterThan(12);
@@ -295,7 +297,8 @@ test("timed lyrics glide upward across a late frame and settle immediately on se
   });
   expect(visibleReversal).toBe(false);
 
-  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.getByRole("button", { name: "Pause", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
   await seek(1.3);
   await expect(strip.locator(".lyric-active")).toHaveText("Leave the porch light on");
   expect(await strip.evaluate((element) => element.getAnimations().length)).toBe(0);

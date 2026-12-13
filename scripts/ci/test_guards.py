@@ -3,6 +3,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import control
 from guards import (
@@ -12,6 +13,16 @@ from guards import (
 
 
 class Guards(unittest.TestCase):
+    def test_controller_budget(self):
+        with patch("control.time.monotonic", return_value=1), patch("control.time.sleep") as wait:
+            budget = control.HostBudget()
+            budget.enforce(0.125, 256 * MIB)
+            wait.assert_called_once_with(1)
+            with self.assertRaisesRegex(ValueError, "CPU reserve"):
+                budget.enforce(1.25, 256 * MIB)
+            with self.assertRaisesRegex(ValueError, "memory reserve"):
+                budget.enforce(0.125, 256 * MIB + 1)
+
     def test_policy(self):
         validate_policy(control.POLICY)
         for mutation in ("overspend", "memory", "ceiling", "concurrency", "invalid"):
@@ -37,6 +48,7 @@ class Guards(unittest.TestCase):
             source.replace(b"chromo-ci-", b"ubuntu-latest-", 1),
             source.replace(b"preview.pages.dev", b"invalid.example") + b"# changed deployment\n",
             source.replace(b"contents: read", b"contents: write"),
+            source.replace(b"contents: read", b"contents: read\n  actions: write"),
             source.replace(b'      - run: npm run lint', b'      - run: echo ${{ secrets.SOMETHING }}'),
         ]:
             with self.assertRaises(ValueError):
@@ -77,7 +89,7 @@ class Guards(unittest.TestCase):
         slot = control.POLICY["profiles"]["single"][0]
         memory = slot["memoryMiB"] * MIB
         host = {
-            "NanoCpus": 1_000_000_000, "Memory": memory, "MemorySwap": memory,
+            "CpusetCpus": "0-1", "NanoCpus": 1_000_000_000, "Memory": memory, "MemorySwap": memory,
             "PidsLimit": 384, "ShmSize": 128 * MIB, "ReadonlyRootfs": True,
             "Privileged": False, "CapDrop": ["ALL"], "SecurityOpt": ["no-new-privileges"],
             "CgroupnsMode": "private", "NetworkMode": "bridge", "RestartPolicy": {"Name": "no"},
@@ -85,13 +97,13 @@ class Guards(unittest.TestCase):
         }
         image = "sha256:example"
         info = {"HostConfig": host, "Image": image, "Mounts": [],
-                "Config": {"User": "10001:10001", "Labels": {OWNER_LABEL: "1"}}}
+                "Config": {"Env": ["LP_NUM_THREADS=1"], "User": "10001:10001", "Labels": {OWNER_LABEL: "1"}}}
         validate_container(info, slot, image)
         for key, value in {
             "Privileged": True, "Binds": ["/var/run/docker.sock:/var/run/docker.sock"],
             "RestartPolicy": {"Name": "always"}, "MemorySwap": -1,
             "ReadonlyRootfs": False, "Tmpfs": {}, "LogConfig": {"Type": "json-file"},
-            "NanoCpus": 3_000_000_000, "PidsLimit": -1,
+            "CpusetCpus": "", "NanoCpus": 3_000_000_000, "PidsLimit": -1,
         }.items():
             with self.subTest(key=key), self.assertRaises(ValueError):
                 validate_container(dict(info, HostConfig=dict(host, **{key: value})), slot, image)

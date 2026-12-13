@@ -17,6 +17,7 @@ def summarize(path):
     jobs = [event for event in events if event["event"] == "job-complete"]
     samples = [event for event in events if event["event"] == "sample"]
     stops = [event for event in events if event["event"] == "runner-stop"]
+    controller = [event for event in events if event["event"] == "controller"]
     latest = {}
     memory_seconds = peak = peak_scratch = 0
     for sample in samples:
@@ -65,6 +66,8 @@ def summarize(path):
         "activeSessionSeconds": round(events[-1]["time"] - start["time"], 1),
         "criticalPathJobSeconds": max(max(mains, default=0) + durations.get("verify", 0),
                                       durations.get("repo-security", 0)),
+        "controllerCpuSeconds": controller[-1]["cpuSeconds"] if controller else None,
+        "controllerPeakEstimateBytes": max((x["memoryEstimateBytes"] for x in controller), default=None),
         "cpuSecondsSampled": round(sum(runner["cpu.stat"]["usage_usec"] for _, runner in latest.values()) / 1e6, 2),
         "throttledSecondsSampled": round(sum(runner["cpu.stat"].get("throttled_usec", 0)
                                               for _, runner in latest.values()) / 1e6, 2),

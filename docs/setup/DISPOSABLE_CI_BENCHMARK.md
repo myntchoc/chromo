@@ -44,3 +44,29 @@ The prebuilt image occupied 2.858 GB of logical image size and 734 MB of compres
 The on-demand probe at 1.625 vCPU also passed both tests. Installing both browsers took 25 seconds and used 563 MiB of runner scratch. The probe used 120.82 CPU-seconds and peaked at 2.562 GiB, versus 97.89 CPU-seconds and 2.010 GiB with prebuilt browsers. This trades approximately 235 MB of compressed image content for lower per-job setup and memory use.
 
 During [the first full-profile run](https://github.com/myntchoc/chromo/actions/runs/49082019231), both Chromium shards and the non-browser checks passed. The security scan ran for 51 seconds alongside the first Chromium shard and passed. The first WebKit shard exposed two fixture races involving a recording ending during the reduced-motion assertion and playback starting after the glide sample deadline. The tests now leave the last tone playing, wait for seekable audio, activate playback from the keyboard, and start the late-frame measurement deadline once playback starts. The assertions and browser projects are preserved. A focused run at the same cap passed both tests on Chromium desktop and WebKit desktop, and passed the glide test on WebKit compact, where the audio-band test already skips.
+
+## Browser contention and worker count
+
+[The next WebKit run](https://github.com/myntchoc/chromo/actions/runs/49087676465/job/150996849947) passed both revised fixtures. It also revealed that the delayed cover could arrive after the 3.5-second lyric cue and that a single test performing three independent playlist imports could exceed 30 seconds. The cover test now seeks just past a 10-second cue in the same 16-second recording. The three player scenarios get independent contexts, with the original assertions and a 30-second limit per test.
+
+Before splitting those cases, I repeated the two affected WebKit desktop tests twice per configuration at `88ff9247`. Both configurations used the same 1.625 vCPU and 3 GiB limits, one Playwright worker, and fresh npm directories.
+
+| Schedulable VM CPUs | Results | Browser time | npm setup | CPU including setup | Throttled time | Peak memory |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| All 10, default renderer | 3/4 | 1.5 min | 42 s | 190.60 s | 150.18 s | 2,142,478,336 B |
+| CPUs 0–1, one Mesa thread | 4/4 | 1.4 min | 27 s | 160.77 s | 15.56 s | 2,164,629,504 B |
+
+The two-CPU affinity and `LP_NUM_THREADS=1` are applied together. The probe cannot attribute the difference to either setting alone. The two player timings in the second probe were 27.8 and 24.9 seconds. That narrow margin motivated the fixture split. The CPU figures include setup, whose duration varied across runs. Throttled time is the cgroup counter across threads and can exceed elapsed time.
+
+At `91f1d4ca`, the next probe ran the delayed-cover case and all three native-player scenarios on Chromium desktop, WebKit desktop and WebKit compact. To reproduce, use a fresh archive of that commit in the prebuilt image at 1.625 vCPU and 3 GiB with the two-CPU affinity and one Mesa thread. Install locked dependencies as in the workflow, then run the command below with each worker count.
+
+```sh
+npm run test:browser -- --workers=1 --reporter=list --project=chromium-desktop --project=webkit-desktop --project=webkit-compact --grep 'late artwork keeps|only plays an eligible YouTube video|retrying a failed YouTube|YouTube recordings with a shared cover'
+```
+
+| Workers | Results | Browser time | Longest test | npm setup | CPU including setup | Throttled time | Peak memory |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 12/12 | 1.8 min | 15.6 s | 42 s | 217.94 s | 19.24 s | 2,071,224,320 B |
+| 2 | 12/12 | 1.8 min | 25.3 s | 27 s | 210.38 s | 36.43 s | 2,596,691,968 B |
+
+One worker leaves more memory and time before the test deadline. Two workers showed no browser throughput gain at Playwright’s reported precision. The faster dependency setup in the two-worker trial precludes attributing the lower total CPU to worker count.

@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import resource
 import secrets
 import signal
 import subprocess
@@ -202,6 +203,44 @@ def preflight(slots):
             "Mac memory pressure is too high for this profile")
 
 
+class HostBudget:
+    """Charge the Mac controller and CLI processes to the reserved slot."""
+    def __init__(self):
+        self.previous = time.monotonic()
+        self.cpu = 0.0
+        self.parent = os.getppid()
+
+    def enforce(self, cpu, memory):
+        reserve = POLICY["controllerReserve"]
+        require(memory <= reserve["memoryMiB"] * MIB, "Controller memory reserve exceeded")
+        now = time.monotonic()
+        # Charge one interval at a time. Idle periods cannot bank future CPU.
+        delay = (cpu - self.cpu) * 1000 / reserve["cpuMillis"] - (now - self.previous)
+        require(delay <= SAMPLE_SECONDS, "Controller CPU reserve exceeded")
+        if delay > 0:
+            time.sleep(delay)
+        self.previous = time.monotonic()
+        self.cpu = cpu
+
+    def check(self, active, evidence):
+        # Synchronous helpers run one at a time. Count their high-water RSS
+        # alongside the controller, npm launcher and still-attached Docker CLIs.
+        pids = [self.parent, *(runner["proc"].pid for runner in active.values())]
+        rows = command(["/bin/ps", "-o", "pid=,rss=,time=,comm=", "-p", ",".join(map(str, pids))])
+        usage = [resource.getrusage(who) for who in (resource.RUSAGE_SELF, resource.RUSAGE_CHILDREN)]
+        cpu = sum(item.ru_utime + item.ru_stime for item in usage)
+        memory = sum(item.ru_maxrss for item in usage)  # Darwin reports bytes.
+        for row in rows.splitlines():
+            pid, rss, elapsed, name = row.split(None, 3)
+            if int(pid) == self.parent and not name.startswith("npm "):
+                continue
+            minutes, seconds = elapsed.split(":")
+            cpu += int(minutes) * 60 + float(seconds)
+            memory += int(rss) * 1024
+        evidence.write("controller", cpuSeconds=round(cpu, 4), memoryEstimateBytes=memory)
+        self.enforce(cpu, memory)
+
+
 class Evidence:
     def __init__(self, key):
         self.path = STATE / f"{key}.jsonl"
@@ -235,7 +274,7 @@ def create_runner(job, slot, image, args, run, evidence):
         "--user", "10001:10001", "--read-only", "--cap-drop=ALL",
         "--security-opt=no-new-privileges", "--network=bridge", "--cgroupns=private",
         "--restart=no", "--log-driver=none", "--pids-limit=384", "--shm-size=128m",
-        "--cpus", str(slot["cpuMillis"] / 1000),
+        "--cpus", str(slot["cpuMillis"] / 1000), "--cpuset-cpus=0-1", "--env", "LP_NUM_THREADS=1",
         "--memory", f'{slot["memoryMiB"]}m', "--memory-swap", f'{slot["memoryMiB"]}m',
         "--env", f'CHROMO_CI_WORKERS={slot["workers"]}', "--env", f"CHROMO_CI_BROWSER_MODE={mode}",
         "--env", f"CHROMO_RUN={run_id}", "--env", f"CHROMO_ATTEMPT={attempt}",
@@ -326,7 +365,7 @@ def job_record(job):
             } | {"steps": [step_record(step) for step in job["steps"]]}
 
 
-def execute(args, key, slots, image, image_bytes, evidence):
+def execute(args, key, slots, image, image_bytes, evidence, budget):
     path = f"/actions/runs/{args.run_id}"
     run = api(path)
     attempt = run["run_attempt"]
@@ -385,6 +424,7 @@ def execute(args, key, slots, image, image_bytes, evidence):
                 handled[job["id"]] = job
                 evidence.write("job-complete", **job_record(job))
                 print(f'{job["conclusion"]:>10}  {job["name"]}', flush=True)
+        budget.check(active, evidence)
         if not active and (len(handled) == len(JOBS) or current["status"] == "completed"):
             require(len(handled) == len(JOBS) and all(
                 job["conclusion"] == "success" and job["runner_id"] for job in handled.values()
@@ -412,6 +452,7 @@ def execute(args, key, slots, image, image_bytes, evidence):
             if stopping or (STATE / f"{key}.stop").exists():
                 break
             require(len(containers()) == len(active), "Unexpected Chromo runner consumes the shared budget")
+            budget.check(active, evidence)
             active[index] = create_runner(job, slot, image, args, run, evidence)
             issued.setdefault(job["id"], set()).add(active[index]["runner"])
             queued.remove(job)
@@ -423,6 +464,7 @@ def execute(args, key, slots, image, image_bytes, evidence):
 def start(args):
     slots = POLICY["profiles"][args.profile]
     with session_lock():
+        budget = HostBudget()
         preflight(slots)
         check_trust()
         image, image_bytes = image_for(args.mode)
@@ -434,7 +476,8 @@ def start(args):
         print(f"Evidence: {STATE / (key + '.jsonl')}", flush=True)
         try:
             with Evidence(key) as evidence:
-                execute(args, key, slots, image, image_bytes, evidence)
+                budget.check({}, evidence)
+                execute(args, key, slots, image, image_bytes, evidence, budget)
         finally:
             try:
                 for ident in containers():

@@ -62,7 +62,7 @@ def validate_workflow(source):
         re.fullmatch(r"[^\s@]+@[0-9a-f]{40}(?: # .*|)", left or right)
         for left, right in re.findall(r"^    +uses: (.*)$|^    +- uses: (.*)$", text, re.MULTILINE)
     ), "Verification actions must be pinned")
-    require("permissions:\n  contents: read\n" in text and len(re.findall(r"^ *permissions:", text, re.M)) == 1,
+    require(re.findall(r"^ *permissions:.*(?:\n  [^ \n].*)*", text, re.M) == ["permissions:\n  contents: read"],
             "Verification GitHub token permissions changed")
     require(not re.search(r"\bsecrets\s*[.\[]|^ +(?:environment|services|container):", text, re.M),
             "Verification cannot declare secrets, environments, or containers")
@@ -137,6 +137,8 @@ def validate_container(info, slot, image):
     memory = slot["memoryMiB"] * MIB
     require(info["Image"] == image and config["User"] == "10001:10001"
             and config["Labels"].get(OWNER_LABEL) == "1", "Unexpected runner image or user")
+    require(host["CpusetCpus"] == "0-1" and "LP_NUM_THREADS=1" in config["Env"],
+            "Runner CPU affinity or rendering threads changed")
     require(host["NanoCpus"] == slot["cpuMillis"] * 1_000_000 and host["Memory"] == memory
             and host["MemorySwap"] == memory and host["PidsLimit"] == 384
             and host["ShmSize"] == 128 * MIB, "Docker did not apply the resource limits")

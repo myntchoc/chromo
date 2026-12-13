@@ -39,6 +39,7 @@ export interface Env {
   ENABLE_LRCLIB_LOOKUP?: string;
   ENABLE_PUBLIC_YOUTUBE_LYRIC_SYNC?: string;
   ENABLE_UNISON_LOOKUP?: string;
+  LRC_RED_CONTACT_EMAIL?: string;
 }
 
 const isLoopback = (url: URL) => ["localhost", "127.0.0.1"].includes(url.hostname);

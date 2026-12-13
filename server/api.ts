@@ -3,7 +3,7 @@ import { version } from "../package.json";
 import { preferencesPatch, type UserId } from "../shared/contracts";
 import { type LyricCapabilities, lyricLookupRequest, unisonLookupRequest } from "../shared/lyric-lookup";
 import { parsePlaylistLink, type PlaylistCapabilities, playlistImportRequest, playlistLimitHeader, playlistPublisherAlbumHeader, playlistStatusHeader, spotifyAuthorizationRequest } from "../shared/playlists";
-import { publisherAlbumUrl, youtubeAlbumPlaylist } from "../shared/open-album-artwork";
+import { publisherAlbumUrl, youtubeArtworkPlaylist, youtubeArtworkTrackLookup } from "../shared/open-album-artwork";
 import { neonTypographyProviderRateGate } from "./db/typography-provider-state";
 import { resolveOpenAlbumArtwork } from "./open-album-artwork";
 import { resolveYoutubeAlbumArtwork } from "./youtube-album-artwork";
@@ -17,6 +17,7 @@ import { neonRepository, type Repository, type SavedPreferences } from "./db/rep
 import { resendTestMailer, type TestMailer } from "./email";
 import { appleMusicWebToken, type AuthEnv, type Env, type MailEnv, lyricLookupOwner, youtubeLyricLookupOwner, parseAuthEnv, parseDatabaseEnv, parseMailEnv, parsePlaylistImportEnv } from "./env";
 import { lookupLrclib } from "./lrclib";
+import { lookupLrcRed, lrcRedContact } from "./lrc-red";
 import { readBoundedJson } from "./read-json";
 import { consumePlaylistCursor, savePlaylistCursor } from "./playlist-import-cursor";
 import { importSpotifyPlaylist, readSpotifyPlaylistBatch, spotifyAuthorization, type SpotifyImportState, spotifyImportState, spotifyRedirect } from "./spotify-playlists";
@@ -33,6 +34,7 @@ export interface ApiServices {
   openArtworkRateGate?: typeof neonTypographyProviderRateGate;
   lookupLyrics?: typeof lookupLrclib;
   lookupUnison?: typeof lookupUnison;
+  lookupLrcRed?: typeof lookupLrcRed;
 }
 
 const services: ApiServices = {
@@ -124,12 +126,14 @@ export async function handleApi(
       const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
       if (contentType !== "application/json") return error(415, "unsupported_media_type");
       const input = await readBoundedJson(request, 512);
-      const playlist = youtubeAlbumPlaylist.safeParse(input);
+      const playlist = youtubeArtworkPlaylist.safeParse(input);
+      const youtube = youtubeArtworkTrackLookup.safeParse(input).data ?? (playlist.success ? { playlistId: playlist.data } : undefined);
       const database = parseDatabaseEnv(env);
       const lookupSignal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
-      if (playlist.success) {
+      if (youtube) {
         if (!youtubeArtworkEnabled) return error(404, "not_found");
-        const cover = await resolveYoutubeAlbumArtwork(playlist.data, lookupSignal, api.playlistFetch).catch(() => undefined);
+        const cover = await resolveYoutubeAlbumArtwork(youtube, lookupSignal, api.playlistFetch)
+          .catch(() => undefined);
         if (!cover) return json({ artwork: null });
         const typography = database.success ? await (api.typography ?? neonTypographyRepository)(database.data.DATABASE_URL)
           .registerOpenArtwork(cover.artwork, AbortSignal.any([request.signal, AbortSignal.timeout(4_000)]), api.playlistFetch, cover.bytes)
@@ -290,9 +294,12 @@ export async function handleApi(
 
     if (path === "/api/lyrics/capabilities") {
       const youtube = url.searchParams.get("source") === "youtube";
+      const youtubeOwner = youtube ? youtubeLyricLookupOwner(env) : undefined;
       return json({
-        lrclib: (youtube ? youtubeLyricLookupOwner(env) : lyricLookupOwner(env, "lrclib")) === owner,
+        lrclib: (youtube ? youtubeOwner : lyricLookupOwner(env, "lrclib")) === owner,
         unison: !youtube && lyricLookupOwner(env, "unison") === owner,
+        ...(lrcRedContact.safeParse(env.LRC_RED_CONTACT_EMAIL).success &&
+          { "lrc-red": youtubeLyricLookupOwner(env) === owner }),
       } satisfies LyricCapabilities);
     }
 
@@ -319,8 +326,13 @@ export async function handleApi(
       }
       const query = lyricLookupRequest.safeParse(body);
       if (!query.success) return error(400, "invalid_recording");
-      const result = await (api.lookupLyrics ?? lookupLrclib)(query.data,
-        AbortSignal.any([request.signal, AbortSignal.timeout(6000)]));
+      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(6000)]);
+      const useLrcRed = youtube && url.searchParams.get("provider") === "lrc-red";
+      const contact = useLrcRed ? lrcRedContact.safeParse(env.LRC_RED_CONTACT_EMAIL).data : undefined;
+      if (useLrcRed && !contact) return error(503, "provider_not_configured");
+      const result = contact
+        ? await (api.lookupLrcRed ?? lookupLrcRed)(query.data, contact, signal)
+        : await (api.lookupLyrics ?? lookupLrclib)(query.data, signal);
       if (result.kind === "rate_limited") headers.set("retry-after", String(result.retryAfterSeconds));
       return json(result, result.kind === "rate_limited" ? 429 : result.kind === "timeout" ? 504 : 200);
     }

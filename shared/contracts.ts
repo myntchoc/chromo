@@ -4,7 +4,7 @@ export const userId = z.string().regex(/^user_[A-Za-z0-9]+$/).max(128).brand<"Cl
 export type UserId = z.infer<typeof userId>;
 
 export const themeIntensity = z.enum(["auto", "low", "high"]);
-export const lyricProviderId = z.enum(["demo-studio", "demo-line", "lrclib", "unison"]);
+export const lyricProviderId = z.enum(["demo-studio", "demo-line", "lrclib", "unison", "lrc-red"]);
 export type LyricProviderId = z.infer<typeof lyricProviderId>;
 const disabledLyricProviders = z.array(lyricProviderId).max(lyricProviderId.options.length)
   .refine((items) => new Set(items).size === items.length);

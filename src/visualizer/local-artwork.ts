@@ -5,7 +5,7 @@ import { artworkProfile, type ThemeRecipe } from "./palette";
 import { matchesOpenAlbumRecording } from "./open-album-recording";
 import type { LocalTrack } from "./playback";
 import { artworkDirection, hashBytes, typographyAsset } from "./typography";
-import { maxOpenAlbumArtworkBytes, openAlbumArtworkPayload, youtubeAlbumPlaylist } from "../../shared/open-album-artwork";
+import { maxOpenAlbumArtworkBytes, openAlbumArtworkPayload, youtubeArtworkPlaylist, youtubePublicPlaylist } from "../../shared/open-album-artwork";
 import { readSessionToken } from "../session-token";
 import { maxPublishedCoverBytes } from "../../shared/typography";
 
@@ -69,7 +69,7 @@ async function loadPublishedArtwork(hash: string, signal: AbortSignal) {
   return { hash, preview: sample.canvas.toDataURL("image/png"), aspectRatio: sample.aspectRatio, profile: sample.profile };
 }
 
-async function fetchOpenAlbumCover(link: string, getToken: () => Promise<string | null>, signal: AbortSignal) {
+async function fetchOpenAlbumCover(link: string | { playlistId: string; videoId: string }, getToken: () => Promise<string | null>, signal: AbortSignal) {
   const token = await readSessionToken(getToken, signal);
   if (!token) return;
   const response = await fetch("/api/playlists/open-artwork", {
@@ -187,9 +187,11 @@ export function useOpenAlbumArtwork(
   playlistId?: string,
   playbackRevision = 0,
 ) {
-  const fallback = recording ? youtubeAlbumPlaylist.safeParse(playlistId).data : undefined;
+  const fallback = recording ? youtubeArtworkPlaylist.safeParse(playlistId).data : undefined;
   const { id, title, durationMs, publisherAlbumUrl } = recording ?? {};
   const link = publisherAlbumUrl ?? fallback;
+  const trackPlaylist = youtubePublicPlaylist.safeParse(fallback).data;
+  const trackKey = trackPlaylist && id ? `${trackPlaylist}:${id}` : undefined;
   const revision = useRef(playbackRevision);
   const requests = useRef(new Map<string, { controller: AbortController; ready: Promise<OpenAlbumPresentation | undefined>; prefetched: boolean }>());
   const [loaded, setLoaded] = useState(() => new Map<string, OpenAlbumPresentation>());
@@ -201,7 +203,7 @@ export function useOpenAlbumArtwork(
       active.clear();
       setLoaded(new Map());
     }
-    const wanted = new Set(getToken ? [link, fallback, nextLink] : []);
+    const wanted = new Set(getToken ? [link, fallback, nextLink, trackKey] : []);
     for (const [url, request] of active) {
       if (wanted.has(url)) continue;
       request.controller.abort();
@@ -211,7 +213,7 @@ export function useOpenAlbumArtwork(
     const token = getToken;
     if (!token) return;
 
-    const start = (url: string, prefetched = false) => {
+    const start = (url: string, prefetched = false, track?: { playlistId: string; videoId: string }) => {
       const existing = active.get(url);
       if (existing) return existing.ready;
       const controller = new AbortController();
@@ -221,7 +223,7 @@ export function useOpenAlbumArtwork(
         if (!signal.aborted) setLoaded((previous) => new Map(previous).set(url, presentation));
         return presentation;
       };
-      const ready = fetchOpenAlbumCover(url, token, lookup).catch(() => undefined).then(async (cover) => {
+      const ready = fetchOpenAlbumCover(track ?? url, token, lookup).catch(() => undefined).then(async (cover) => {
         if (!cover || lookup.aborted) {
           if (active.get(url)?.controller === controller) active.delete(url);
           return;
@@ -252,15 +254,20 @@ export function useOpenAlbumArtwork(
     void selected.then(async (result) => {
       if (!current) return;
       if (link && promoted && !active.has(link)) result = await start(link);
-      if (current && fallback && fallback !== link && id && title &&
-          !artworkForRecording(result, { id, title, durationMs })?.displayReady) {
-        await start(fallback);
+      if (current && id && title) {
+        const recording = { id, title, durationMs };
+        if (fallback && fallback !== link && !artworkForRecording(result, recording)?.displayReady) {
+          result = await start(fallback);
+        }
+        if (current && trackKey && trackPlaylist && !artworkForRecording(result, recording)?.displayReady) {
+          await start(trackKey, false, { playlistId: trackPlaylist, videoId: id });
+        }
       }
       // Give the selected release priority over the next track's provider requests.
       if (current && nextLink && nextLink !== link) void start(nextLink, true);
     });
     return () => { current = false; };
-  }, [link, fallback, nextLink, getToken, id, title, durationMs, playbackRevision]);
+  }, [link, fallback, trackKey, trackPlaylist, nextLink, getToken, id, title, durationMs, playbackRevision]);
   useEffect(() => {
     const active = requests.current;
     return () => {
@@ -271,7 +278,8 @@ export function useOpenAlbumArtwork(
   if (!getToken) return;
   const primary = artworkForRecording(link ? loaded.get(link) : undefined, recording);
   const alternative = artworkForRecording(fallback ? loaded.get(fallback) : undefined, recording);
-  return primary?.displayReady ? primary : alternative ?? primary;
+  const track = artworkForRecording(trackKey ? loaded.get(trackKey) : undefined, recording);
+  return primary?.displayReady ? primary : alternative?.displayReady ? alternative : track ?? alternative ?? primary;
 }
 
 async function scanCoverLettering(cover: Blob, signal: AbortSignal): Promise<Scan> {

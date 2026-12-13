@@ -145,7 +145,6 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
     if (pendingSync.current.size) void flushPlaylistChanges();
     else setSyncMessage("Playlist changes saved to your Chromo account.");
   }, [getToken]);
-  const [youtubeLyricsLibrary, setYoutubeLyricsLibrary] = useState<string>();
   const [shuffled, setShuffled] = useState<{ key: string; rows: number[] }>();
   const [youtubePositions] = useState(() => new Map<string, number>());
   const [localPositions] = useState(() => new Map<string, number>());
@@ -538,8 +537,6 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
         recognitionStatus={recognitionStatus} getToken={getToken}
         preferences={preferences} sourceSettingsReady={settings.ready}
         positionKey={`${playbackLibrary?.key}:${youtubeRow}:${youtubePlayback.id}`} positions={youtubePositions}
-        lyricsEnabled={youtubeLyricsLibrary === playbackLibrary?.key}
-        enableQueueLyrics={() => setYoutubeLyricsLibrary(playbackLibrary?.key)}
         previous={previousRow === undefined ? undefined : () => commitRoute(youtubePath(previousRow), true, "track")}
         next={nextRow === undefined ? undefined : () => commitRoute(youtubePath(nextRow), true, "track")}
         shuffle={playableRows.length > 1 ? { enabled: queue === shuffledRows, toggle: toggleShuffle } : undefined}

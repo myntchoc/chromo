@@ -15,40 +15,37 @@ concurrency:
 
 jobs:
   checks:
-    runs-on: >-
-      ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 37 && github.event.pull_request.head.repo.full_name == 'myntchoc/chromo' && github.head_ref == 'audit/agent-context' && 'chromo-pr37-arm64-b934' || 'ubuntu-latest' }}
+    runs-on: chromo-ci-${{ github.run_id }}-${{ github.run_attempt }}-checks
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version-file: .node-version
-          cache: npm
-      - run: npm ci
+      - name: Verify runner Node version
+        run: test "$(node -p 'process.versions.node.split(".")[0]')" = "$(cat .node-version)"
+      - name: Install locked npm dependencies
+        run: |
+          npm ci --no-audit --no-fund --cache "$RUNNER_TEMP/chromo-npm"
+          rm -rf -- "$RUNNER_TEMP/chromo-npm"
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run db:check
-      - run: npm test ${{ runner.name == 'chromo-pr37-arm64-b934' && '-- --maxWorkers=2 --hookTimeout=60000 --testTimeout=30000' || '' }}
+      - run: npm test -- --maxWorkers="$CHROMO_CI_WORKERS" --hookTimeout=60000 --testTimeout=30000
       - run: npm run test:pages
       - run: npm run test:pages -- --preview
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
-      - name: Install Tesseract
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+      - run: python -B -m unittest discover -s scripts/ci
       - name: Test typography catalog, recognition, and scoring
         run: |
-          python -m pip install --only-binary=:all: -r typography/requirements.txt pytest==9.0.2
-          python -m pytest typography
+          python -m venv "$RUNNER_TEMP/typography-venv"
+          "$RUNNER_TEMP/typography-venv/bin/python" -m pip install --no-cache-dir --only-binary=:all: -r typography/requirements.txt pytest==9.0.2
+          "$RUNNER_TEMP/typography-venv/bin/python" -m pytest typography
 
   browser:
     name: Browser tests (shard ${{ matrix.shard }}/${{ strategy.job-total }})
-    runs-on: >-
-      ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 37 && github.event.pull_request.head.repo.full_name == 'myntchoc/chromo' && github.head_ref == 'audit/agent-context' && 'chromo-pr37-arm64-b934' || 'ubuntu-latest' }}
+    runs-on: chromo-ci-${{ github.run_id }}-${{ github.run_attempt }}-browser-${{ matrix.shard }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -79,18 +76,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version-file: .node-version
-          cache: npm
-      - run: npm ci
+      - name: Verify runner Node version
+        run: test "$(node -p 'process.versions.node.split(".")[0]')" = "$(cat .node-version)"
+      - name: Install locked npm dependencies
+        run: |
+          npm ci --no-audit --no-fund --cache "$RUNNER_TEMP/chromo-npm"
+          rm -rf -- "$RUNNER_TEMP/chromo-npm"
       # Both Chromium jobs and the production smoke use the default headless shell.
       - name: Install the shard browser
-        run: ./node_modules/.bin/playwright install --with-deps --only-shell "$BROWSER"
+        run: |
+          if [[ "$CHROMO_CI_BROWSER_MODE" == download ]]; then
+            ./node_modules/.bin/playwright install --only-shell "$BROWSER"
+          else
+            test "$(node -p 'require("playwright-core/package.json").version')" = \
+              "$(node -p 'require("/opt/playwright/package.json").version')"
+          fi
         env:
           BROWSER: ${{ matrix.browser }}
       - name: Verify browser behavior
-        run: npm run test:browser -- --reporter=dot,github --project="$FIRST_PROJECT" --project="$SECOND_PROJECT"
+        run: npm run test:browser -- --reporter=dot,github --workers="$CHROMO_CI_WORKERS" --project="$FIRST_PROJECT" --project="$SECOND_PROJECT"
         env:
           FIRST_PROJECT: ${{ matrix.first_project }}
           SECOND_PROJECT: ${{ matrix.second_project }}
@@ -111,8 +115,7 @@ jobs:
   verify:
     if: ${{ always() }}
     needs: [checks, browser]
-    runs-on: >-
-      ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 37 && github.event.pull_request.head.repo.full_name == 'myntchoc/chromo' && github.head_ref == 'audit/agent-context' && 'chromo-pr37-arm64-b934' || 'ubuntu-latest' }}
+    runs-on: chromo-ci-${{ github.run_id }}-${{ github.run_attempt }}-verify
     timeout-minutes: 5
     steps:
       - name: Require successful checks and browser shards
@@ -134,8 +137,7 @@ jobs:
           SHARD_4_RESULT: ${{ needs.browser.outputs.shard_4 }}
 
   repo-security:
-    runs-on: >-
-      ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 37 && github.event.pull_request.head.repo.full_name == 'myntchoc/chromo' && github.head_ref == 'audit/agent-context' && 'chromo-pr37-arm64-b934' || 'ubuntu-latest' }}
+    runs-on: chromo-ci-${{ github.run_id }}-${{ github.run_attempt }}-repo-security
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -148,22 +150,14 @@ jobs:
           scanner="${RUNNER_TEMP}/chromo-gitleaks"
           mkdir -p "$scanner"
           archive="$scanner/gitleaks.tar.gz"
-          arch=x64
-          checksum=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-          if [[ "$RUNNER_ARCH" == ARM64 ]]; then
-            arch=arm64
-            checksum=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
-          fi
           curl --fail --silent --show-error --location --proto '=https' \
-            "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_${arch}.tar.gz" \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_arm64.tar.gz \
             --output "$archive"
-          echo "$checksum  $archive" | sha256sum --check
+          echo "e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080  $archive" | sha256sum --check
           tar -xzf "$archive" -C "$scanner" gitleaks
           "$scanner/gitleaks" git --redact=100 --no-banner --log-opts="--all --full-history"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
+      - name: Verify runner Node version
+        run: test "$(node -p 'process.versions.node.split(".")[0]')" = "$(cat .node-version)"
       - name: Audit locked dependencies
         run: npm audit --audit-level=high
 

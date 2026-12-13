@@ -442,8 +442,6 @@ test("a catalog typography upgrade after the worker budget waits for the next ly
     expect((await (await response).json()).profile.recognitionPending).toBe(true);
     expect(requests).toBe(attempt);
   }
-  await page.clock.fastForward(12_000);
-  await expect.poll(() => requests).toBe(8);
   await page.getByRole("button", { name: "Play", exact: true }).click();
   const audio = page.locator("audio");
   const line = sleeve(page).locator(".lyric-active");
@@ -456,6 +454,8 @@ test("a catalog typography upgrade after the worker budget waits for the next ly
   await expect(line.getByRole("img")).toHaveCount(0);
   const before = await audio.evaluate((element: HTMLAudioElement) => element.currentTime);
   releaseProfile?.();
+  await page.clock.fastForward(12_000);
+  await expect.poll(() => requests).toBe(8);
   await expect.poll(() => page.evaluate((name) =>
     Array.from(document.fonts).some((face) => face.family === name && face.status === "loaded"), family)).toBe(true);
   await expect(line).toHaveText("First phrase");

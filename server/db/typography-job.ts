@@ -17,7 +17,10 @@ export function retainsArtworkRecognition(artworkHash: SQL) {
   return sql`coalesce(
     e.active and e.release->>'artworkHash' = ${artworkHash}
       and e.artwork_grant->>'sha256' = ${artworkHash}
-      and e.artwork_grant->>'source' in ('owned', 'licensed')
+      and (e.artwork_grant->>'source' in ('owned', 'licensed')
+        or (e.artwork_grant->>'source' = 'youtube-music'
+          and e.artwork_grant->'remote'->'reference'->>'provider' = 'youtube'
+          and e.artwork_grant->'publishEvidence' = 'false'::jsonb))
       and e.artwork_grant->'analyze' = 'true'::jsonb
       and e.artwork_grant->'retainDerived' = 'true'::jsonb,
     false

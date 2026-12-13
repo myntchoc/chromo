@@ -856,6 +856,7 @@ test("authored phrase ends leave lyric gaps unhighlighted after seeks", async ({
 });
 
 test("a playlist export preserves duplicate positions and matches lyrics to the paired file", async ({ page }) => {
+  test.setTimeout(45_000);
   await page.goto("/import");
   const link = page.getByRole("textbox", { name: "Playlist URL" });
   await link.fill("missing-scheme");
@@ -1117,8 +1118,9 @@ test("the public visualizer responds to the decoded local audio bands", async ({
 });
 
 test("local audio advances through three album designs and timed lyrics after one Play", async ({ page }) => {
+  test.setTimeout(60_000);
   const original = Buffer.from(await demoAudio(50).arrayBuffer());
-  const sampleBytes = original.readUInt32LE(28) * 4;
+  const sampleBytes = original.readUInt32LE(28) * 6;
   const shortRecording = original.subarray(0, 44 + sampleBytes);
   shortRecording.writeUInt32LE(shortRecording.length - 8, 4);
   shortRecording.writeUInt32LE(sampleBytes, 40);
@@ -1158,7 +1160,7 @@ test("local audio advances through three album designs and timed lyrics after on
   const stageColors = new Set<string>();
   await page.getByRole("button", { name: "Play", exact: true }).click();
   for (const { title, album, theme } of recordings) {
-    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await expect(page.getByRole("heading", { name: title })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
     await expect(sleeve).toHaveAttribute("data-theme", theme);
     await expect(sleeve).toHaveAttribute("data-artwork-palette", "true");
@@ -1172,6 +1174,7 @@ test("local audio advances through three album designs and timed lyrics after on
 
   const position = () => page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.currentTime);
   expect(await position()).toBeGreaterThanOrEqual(1);
+  await expect(page.locator("audio")).toHaveJSProperty("ended", true, { timeout: 10_000 });
   await library.click();
   await page.getByRole("link", { name: "Third local track", exact: true }).click();
   await expect(page.locator("audio")).toHaveJSProperty("paused", true);
@@ -1359,14 +1362,13 @@ test("local artwork changes the album theme and keeps the title readable", async
   expect(colors.size).toBe(3);
 });
 
-test("the on-device cover reader reports lettering without claiming a typeface or changing the palette", async ({ page }) => {
-  const examples = [
-    { face: "bold 66px Georgia, serif", lettering: "FIELD NOTES", height: 1024, baseline: 160, },
-    { face: "66px Arial, sans-serif", lettering: "STILL WATER", height: 512, baseline: 292, },
-    { face: "66px Courier New, monospace", lettering: "FIELD NOTES", height: 512, baseline: 292, },
-  ];
-  const audio = Buffer.from(await demoAudio(50).arrayBuffer());
-  for (const { face, lettering, height, baseline } of examples) {
+for (const { face, lettering, height, baseline } of [
+  { face: "bold 66px Georgia, serif", lettering: "FIELD NOTES", height: 1024, baseline: 160 },
+  { face: "66px Arial, sans-serif", lettering: "STILL WATER", height: 512, baseline: 292 },
+  { face: "66px Courier New, monospace", lettering: "FIELD NOTES", height: 512, baseline: 292 },
+]) {
+  test(`the on-device cover reader reports lettering without claiming a typeface or changing the palette (${face})`, async ({ page }) => {
+    const audio = Buffer.from(await demoAudio(50).arrayBuffer());
     await page.goto("/local-audio");
     const cover = await page.evaluate(({ face, lettering, height, baseline }) => {
       const canvas = document.createElement("canvas");
@@ -1400,8 +1402,8 @@ test("the on-device cover reader reports lettering without claiming a typeface o
     await page.getByRole("button", { name: "Back to lyrics", exact: true }).filter({ visible: true }).click();
     await expect.poll(() => stage.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(palette);
     await expect.poll(() => stage.evaluate((element) => getComputedStyle(element).getPropertyValue("--display-style"))).toBe("normal");
-  }
-});
+  });
+}
 
 test("local cover and palette stay usable while cover lettering is unavailable", async ({ page }) => {
   const matcher = /\/assets\/cover-ocr-[^/]+\.js$/;

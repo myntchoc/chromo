@@ -29,6 +29,7 @@ describe("typography release configuration", () => {
     const active = { TYPOGRAPHY_MUSICBRAINZ_ACCESS: { type: "plain_text", value: "commercial-approved" } };
     const configured = {
       ENABLE_SPOTIFY_PLAYLIST_IMPORT: { type: "plain_text", value: "true" },
+      ENABLE_YOUTUBE_ALBUM_ARTWORK: { type: "plain_text", value: "true" },
       TYPOGRAPHY_MUSICBRAINZ_ACCESS: { type: "plain_text", value: "noncommercial" },
       TYPOGRAPHY_MUSICBRAINZ_CONTACT: { type: "plain_text", value: "https://chromo.live/" },
       UNRELATED: { type: "plain_text", value: "true" },

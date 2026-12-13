@@ -37,8 +37,9 @@ const grant = z.object({
   languages: z.string().regex(/^[a-z0-9_]+(?:\+[a-z0-9_]+){0,3}$/).default("eng"),
 });
 const workerGrant = z.union([grant.omit({ file: true }).extend({
-  remote: openAlbumArtwork,
-}), grant]);
+  source: z.enum(["owned", "licensed", "youtube-music"]), remote: openAlbumArtwork,
+}).refine(({ source, remote, publishEvidence }) =>
+  source === "youtube-music" ? remote.license === null && !publishEvidence : remote.license !== null), grant]);
 const operatorRelease = z.object({
   release: edition, artwork: grant.optional(),
   cover: publishedCover.extend({
@@ -733,9 +734,7 @@ export async function enqueueTypography(db: Db, catalogVersion: string, delivery
       insert into typography_jobs (id, edition_key, artwork_hash, catalog_version, model_version, role_scope, status)
       select ${typographyJobId(catalogVersion, roles)}, e.key, e.release->>'artworkHash', ${catalogVersion},
         ${modelVersion}, ${scopeSql},
-        case when artwork_grant->>'analyze' = 'true' and artwork_grant->>'retainDerived' = 'true'
-          and artwork_grant->>'sha256' = release->>'artworkHash'
-          and artwork_grant->>'source' in ('owned', 'licensed') then 'pending' else 'restricted' end
+        case when ${retainsArtworkRecognition(sql`e.release->>'artworkHash'`)} then 'pending' else 'restricted' end
       from typography_editions e where e.active and e.release->>'artworkHash' is not null
         and e.key in (select jsonb_array_elements_text(${JSON.stringify(editionKeys)}::jsonb))
       on conflict (id) do update set status = excluded.status, attempts = 0, result = null, lease = null,

@@ -10,6 +10,7 @@ const providerLabels: Record<LyricProviderId, string> = {
   "demo-studio": "Chromo demo lyrics",
   "demo-line": "Chromo demo line edition",
   ...onlineLyricProviders,
+  "lrc-red": "lrc.red",
 };
 
 const switchOn = localAsset("chromo-setting-switch-on.svg");

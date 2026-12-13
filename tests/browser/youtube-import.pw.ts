@@ -499,9 +499,10 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await expect(open).toBeVisible();
   allowed = true;
+  const firstLookup = page.waitForResponse((response) => response.url().includes("/api/lyrics/lookup?source=youtube"));
   await open.click();
-  expect(lookups).toBe(0);
-  await page.getByRole("button", { name: "Look up synced lyrics" }).click();
+  await firstLookup;
+  expect(lookups).toBe(1);
 
   const lyrics = page.getByRole("region", { name: "Synced lyrics" });
   const current = lyrics.locator(".lyric-active");
@@ -687,10 +688,60 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await expect(lyrics).toHaveCount(0);
 });
 
-test("public YouTube lookup stays hidden while loading an account's saved LRCLIB opt-out", async ({ page, context }) => {
+test("public YouTube lookup automatically upgrades line lyrics to word timing", async ({ page }) => {
+  const fixture = "http://127.0.0.1:4188/tests/browser/fixtures/playlist-import.html";
+  const playlistId = "OLAK5uy_kR0kJaYefJVo2FW9_EEqdAexfYuwiWw4A";
+  await page.route("**/api/preferences?*", (route) => route.fulfill({
+    json: { ...defaultPreferences, preferencesVersion: 0, updatedAt: null },
+  }));
+  await page.route("**/api/playlists/capabilities", (route) => route.fulfill({ json: {
+    youtubePublic: true, youtubePrivate: false, spotify: false, appleCatalog: false, appleLibrary: false,
+  } }));
+  await page.route("**/api/playlists/import", (route) => route.fulfill({ json: { completion: "complete", playlist: {
+    title: "Album - Fixture album", origin: { provider: "youtube", id: playlistId }, entries: [{
+      source: "youtube", id: "A1b2C3d4E5f", title: "Fixture recording", channel: "Fixture artist - Topic",
+      durationMs: 200_000, availability: "listed", youtubeVideo: { embedAllowed: true },
+    }],
+  } } }));
+  await page.route("**/api/lyrics/capabilities?source=youtube", (route) => route.fulfill({
+    json: { lrclib: true, unison: false, "lrc-red": true },
+  }));
+  await page.route("**/api/lyrics/lookup?source=youtube", (route) => route.fulfill({
+    json: { kind: "match", id: 1, lyrics: {
+      kind: "timed", lines: [{ kind: "line", id: "line", startMs: 1000, text: "Line only" }],
+    } },
+  }));
+  let releaseWords = () => {};
+  const wordResponse = new Promise<void>((resolve) => { releaseWords = resolve; });
+  await page.route("**/api/lyrics/lookup?source=youtube&provider=lrc-red", async (route) => {
+    await wordResponse;
+    return route.fulfill({ json: { kind: "match", lyrics: { kind: "timed", lines: [
+      { kind: "words", id: "words", startMs: 1000, words: [{ text: "Word ", startMs: 1000 }, { text: "timing", startMs: 1500 }] },
+    ] } } });
+  });
+  await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ body: "" }));
+  await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({
+    body: "<button>Play video</button>", contentType: "text/html",
+  }));
+  try {
+    await page.goto(fixture);
+    await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${playlistId}`);
+    await page.getByRole("button", { name: "Import playlist", exact: true }).click();
+    await page.getByRole("link", { name: "Open library" }).click();
+    await page.getByRole("link", { name: /^Play .*entry 1$/ }).click();
+    await expect(page.getByRole("link", { name: "Lyrics from LRCLIB" })).toBeVisible();
+  } finally {
+    releaseWords();
+  }
+  await expect(page.getByRole("link", { name: "Lyrics from lrc.red" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Lyrics from LRCLIB" })).toHaveCount(0);
+});
+
+test("public YouTube lookup waits for an account's saved LRCLIB opt-out", async ({ page, context }) => {
   const origin = "http://127.0.0.1:4188";
   const playlistId = "OLAK5uy_lRMI-ecNLxZFTEbLvAGi3nYBOnR_RXP18";
   const videoId = "A1b2C3d4E5f";
+  let lookups = 0;
   let releaseSettings = () => {};
   const pendingSettings = new Promise<void>((resolve) => { releaseSettings = resolve; });
   await context.route(/^https?:/, async (route) => {
@@ -715,6 +766,10 @@ test("public YouTube lookup stays hidden while loading an account's saved LRCLIB
       }],
     } } });
     if (url.pathname === "/api/lyrics/capabilities") return route.fulfill({ json: { lrclib: true, unison: false } });
+    if (url.pathname === "/api/lyrics/lookup") {
+      lookups += 1;
+      return route.fulfill({ status: 503 });
+    }
     return route.continue();
   });
 
@@ -726,15 +781,16 @@ test("public YouTube lookup stays hidden while loading an account's saved LRCLIB
   await page.getByRole("link", { name: /^Play .*entry 1$/ }).click();
   await capability;
   await expect(page.frameLocator('iframe[title="Fixture recording"]').getByRole("button", { name: "Play video" })).toBeVisible();
-  const lookup = page.getByRole("button", { name: "Look up synced lyrics" });
+  const retry = page.getByRole("button", { name: "Retry synced lyric lookup" });
   try {
-    await expect(lookup).toHaveCount(0);
+    expect(lookups).toBe(0);
   } finally {
     const settings = page.waitForResponse((response) => response.url().includes("/api/preferences?view=studio"));
     releaseSettings();
     await settings;
   }
-  await expect(lookup).toHaveCount(0);
+  await expect(retry).toHaveCount(0);
+  expect(lookups).toBe(0);
 });
 
 test("private YouTube playlists use a fresh consent code and preserve metadata when refresh is denied", async ({ page, context }) => {

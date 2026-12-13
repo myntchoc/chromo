@@ -17,6 +17,7 @@ import { neonRepository, type Repository, type SavedPreferences } from "./db/rep
 import { resendTestMailer, type TestMailer } from "./email";
 import { appleMusicWebToken, type AuthEnv, type Env, type MailEnv, lyricLookupOwner, youtubeLyricLookupOwner, parseAuthEnv, parseDatabaseEnv, parseMailEnv, parsePlaylistImportEnv } from "./env";
 import { lookupLrclib } from "./lrclib";
+import { lookupLrcRed, lrcRedContact } from "./lrc-red";
 import { readBoundedJson } from "./read-json";
 import { consumePlaylistCursor, savePlaylistCursor } from "./playlist-import-cursor";
 import { importSpotifyPlaylist, readSpotifyPlaylistBatch, spotifyAuthorization, type SpotifyImportState, spotifyImportState, spotifyRedirect } from "./spotify-playlists";
@@ -33,6 +34,7 @@ export interface ApiServices {
   openArtworkRateGate?: typeof neonTypographyProviderRateGate;
   lookupLyrics?: typeof lookupLrclib;
   lookupUnison?: typeof lookupUnison;
+  lookupLrcRed?: typeof lookupLrcRed;
 }
 
 const services: ApiServices = {
@@ -292,9 +294,11 @@ export async function handleApi(
 
     if (path === "/api/lyrics/capabilities") {
       const youtube = url.searchParams.get("source") === "youtube";
+      const youtubeOwner = youtube ? youtubeLyricLookupOwner(env) : undefined;
       return json({
-        lrclib: (youtube ? youtubeLyricLookupOwner(env) : lyricLookupOwner(env, "lrclib")) === owner,
+        lrclib: (youtube ? youtubeOwner : lyricLookupOwner(env, "lrclib")) === owner,
         unison: !youtube && lyricLookupOwner(env, "unison") === owner,
+        ...(youtube && lrcRedContact.safeParse(env.LRC_RED_CONTACT_EMAIL).success && { "lrc-red": youtubeOwner === owner }),
       } satisfies LyricCapabilities);
     }
 
@@ -321,8 +325,13 @@ export async function handleApi(
       }
       const query = lyricLookupRequest.safeParse(body);
       if (!query.success) return error(400, "invalid_recording");
-      const result = await (api.lookupLyrics ?? lookupLrclib)(query.data,
-        AbortSignal.any([request.signal, AbortSignal.timeout(6000)]));
+      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(6000)]);
+      const useLrcRed = youtube && url.searchParams.get("provider") === "lrc-red";
+      const contact = useLrcRed ? lrcRedContact.safeParse(env.LRC_RED_CONTACT_EMAIL).data : undefined;
+      if (useLrcRed && !contact) return error(503, "provider_not_configured");
+      const result = contact
+        ? await (api.lookupLrcRed ?? lookupLrcRed)(query.data, contact, signal)
+        : await (api.lookupLyrics ?? lookupLrclib)(query.data, signal);
       if (result.kind === "rate_limited") headers.set("retry-after", String(result.retryAfterSeconds));
       return json(result, result.kind === "rate_limited" ? 429 : result.kind === "timeout" ? 504 : 200);
     }

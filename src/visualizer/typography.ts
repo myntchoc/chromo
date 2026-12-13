@@ -7,6 +7,8 @@ import {
 } from "../../shared/typography";
 import { lineText, type Lyrics } from "../../shared/lyric-timeline";
 import { readSessionToken } from "../session-token";
+import { albumFonts } from "./album-fonts";
+import type { CoverTypeface } from "./cover-typeface";
 import type { CoverComposition } from "./cover-composition";
 import { lyricLanguage } from "./lyric-layout";
 
@@ -260,6 +262,7 @@ export function artworkDirection(composition: CoverComposition): TypographyDirec
 export function typographyPresentation(
   profile: AlbumTypographyProfile | null | undefined, role: TypographyRole,
   provisional: TypographyDirection | undefined, preference: TypographyOverride | null | undefined, font: RenderingFont | undefined,
+  bundled?: { font: keyof typeof albumFonts; observed?: CoverTypeface },
 ) {
   const roleProfile = profile?.roles[role];
   const automatic = roleProfile?.method === "neutral-fallback" && provisional ? "procedural" :
@@ -268,16 +271,21 @@ export function typographyPresentation(
   const base = roleProfile?.direction ?? profile?.edition.direction ?? provisional ?? neutralDirection;
   const albumTitle = role === "track-title" && !preference && !roleProfile?.font && !roleProfile?.lettering &&
       (!roleProfile || roleProfile.method === "neutral-fallback") ? profile?.roles["album-title"] : undefined;
-  // Apply the album's visual approximation as display styling without transferring its attribution or lettering.
-  const coverStyle = albumTitle?.font && (albumTitle.method === "visual-match" || albumTitle.method === "visual-substitute")
-    ? albumTitle : undefined;
+  // Use the album face for an otherwise unstyled track title without transferring the album attribution or lettering.
+  const coverStyle = albumTitle?.font && albumTitle.method !== "procedural" ? albumTitle : undefined;
+  const coverStyleLabel = coverStyle && (coverStyle.method === "visual-match" || coverStyle.method === "visual-substitute"
+    ? typographyLabels["visual-substitute"] : "Album display typeface");
   const displayFont = personal && font ? font : roleProfile?.font ?? coverStyle?.font;
-  const observedCase = roleProfile?.observedLetterCase;
+  const fallback = bundled && !displayFont && !roleProfile?.lettering && !preference?.fontId ? bundled : undefined;
+  const observedCase = roleProfile?.observedLetterCase ?? (role !== "track-title" ? fallback?.observed?.letterCase : undefined);
   const sample = role === "album-title" ? profile?.edition.title : role === "artist-name" ? profile?.edition.artist : undefined;
   const transformed = observedCase === "uppercase" ? sample?.toUpperCase() : sample?.toLowerCase();
   const letterCase = observedCase && (!displayFont || (transformed && fontCovers(displayFont, transformed))) ? observedCase : base.letterCase;
   return {
-    label: typographyLabels[personal ? "manual" : coverStyle ? "visual-substitute" : automatic],
+    label: fallback && !personal ? fallback.observed ? "Cover lettering approximation"
+      : provisional ? typographyLabels.procedural : "Generated display type"
+      : coverStyleLabel ?? typographyLabels[personal ? "manual" : automatic],
+    bundledFont: fallback && albumFonts[fallback.observed?.font ?? fallback.font],
     direction: {
       ...base, material: personal?.material ?? base.material,
       texture: personal?.texture ?? base.texture,

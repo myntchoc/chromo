@@ -12,7 +12,7 @@ import type { AlbumTypographyProfile, ReleaseReference } from "../../shared/typo
 import { readSessionToken } from "../session-token";
 import { Cover, PlaybackMascot } from "../visualizer/Artwork";
 import { albumFonts, recipeFonts } from "../visualizer/album-fonts";
-import type { useOpenAlbumArtwork, usePublishedArtwork } from "../visualizer/local-artwork";
+import { useCoverTypography, type useOpenAlbumArtwork, type usePublishedArtwork } from "../visualizer/local-artwork";
 import { restingBands } from "../visualizer/audio-bands";
 import { artworkLighting, generatedPalette, listeningColors, sleeveColors, type ArtworkProfile } from "../visualizer/palette";
 import type { reviewedAlbumPresentation } from "./reviewed-album-presentation";
@@ -167,12 +167,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const preference = useTypographyPreference(profile?.edition.key, "album-title", getToken);
   const font = useSelectedFont(preference.value?.fontId);
   const album = openCover?.album.title ?? profile?.edition.title ?? playback.album ?? reviewedStyle?.title ?? "";
-  const selected = useMemo(() => typographyPresentation(profile, "album-title", undefined, preference.value, font),
-    [font, preference.value, profile]);
-  const { family } = useTypographyFont(selected.font, album);
   const [showTypography, setShowTypography] = useState(false);
-  const track = useMemo(() => typographyPresentation(profile, "track-title", openCover?.direction, null, undefined),
-    [profile, openCover?.direction]);
   const artist = playback.artist ?? openCover?.album.artist ?? profile?.edition.artist ?? "YouTube Music";
   const albumName = normalizeAlbumMetadata(playback.album ?? openCover?.album.title ?? profile?.edition.title);
   const albumArtist = normalizeAlbumMetadata(playback.artist ?? openCover?.album.artist ?? profile?.edition.artist);
@@ -191,7 +186,19 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const lighting = accentLight ?? dominant;
   const colors = useMemo(() => listeningColors(recipe, palette, lighting, dominant), [recipe, palette, lighting, dominant]);
   const generatedLabel = themeSource === "generated-album" ? "Generated album theme" : "Generated recording theme";
-  const artistStyle = useMemo(() => typographyPresentation(profile, "artist-name", undefined, null, undefined), [profile]);
+  const { scan } = useCoverTypography(artwork?.file ?? openCover?.file, album, artist, artwork?.hash ?? openCover?.album.sha1);
+  const coverMatch = scan?.kind === "found" ? scan : undefined;
+  const hasReviewedTypeface = Boolean(reviewedStyle &&
+    (!profile?.roles["album-title"] || profile.roles["album-title"].method === "neutral-fallback"));
+  const bundled = useMemo(() => hasReviewedTypeface ? undefined
+    : { font: recipeFonts[recipe], observed: coverMatch?.album }, [coverMatch?.album, hasReviewedTypeface, recipe]);
+  const selected = useMemo(() => typographyPresentation(profile, "album-title", openCover?.direction, preference.value, font, bundled),
+    [bundled, font, openCover?.direction, preference.value, profile]);
+  const { family } = useTypographyFont(selected.font, album);
+  const track = useMemo(() => typographyPresentation(profile, "track-title", openCover?.direction, null, undefined, bundled),
+    [bundled, profile, openCover?.direction]);
+  const artistStyle = useMemo(() => typographyPresentation(profile, "artist-name", undefined, null, undefined,
+    coverMatch?.artist ? { font: "sans", observed: coverMatch.artist } : undefined), [coverMatch?.artist, profile]);
   const artistFamily = useTypographyFont(artistStyle.font, artist).family;
   const trackFamily = useTypographyFont(track.font, title).family;
   const [offsetOverride, setOffsetOverride] = useState<number>();
@@ -563,10 +570,10 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
 
   const synced = timedStage && position !== undefined;
   const stageLyrics = synced ? timedStage : lyrics?.kind === "plain" ? lyrics : noLyrics;
-  const heading = profile || openCover?.direction ? <TypographyTitle text={title} direction={shown.track.direction}
-    face={shown.track.font} family={shown.trackFamily} axes={shown.track.axes} accessible={contrast} /> : title;
-  const artistHeading = artistStyle.font && artistFamily ? <TypographyTitle text={artist} direction={artistStyle.direction}
-    face={artistStyle.font} family={artistFamily} axes={artistStyle.axes} accessible={contrast} /> : artist;
+  const heading = profile || openCover?.direction || shown.track.bundledFont ? <TypographyTitle text={title} direction={shown.track.direction}
+    face={shown.track.font} bundledFont={shown.track.bundledFont} family={shown.trackFamily} axes={shown.track.axes} accessible={contrast} /> : title;
+  const artistHeading = artistFamily || artistStyle.bundledFont ? <TypographyTitle text={artist} direction={artistStyle.direction}
+    face={artistStyle.font} bundledFont={artistStyle.bundledFont} family={artistFamily} axes={artistStyle.axes} accessible={contrast} /> : artist;
   const stage = useStageView(stageSettings);
   const [videoExpanded, setVideoExpanded] = useState(false);
   useStageChrome(player, playing && !miniature && !reducedMotion);
@@ -597,15 +604,15 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
         {stage.view === "queue" && <StageQueue items={queueItems} current={positionKey} />}
         <section className="demo-lyric-column" data-lyrics={lyricsTier(stageLyrics)} aria-label={synced ? "Synced lyrics" : "Lyrics"}>
           <header className="demo-stage-heading">
-            <span dir="auto" style={reviewedTitle ? { fontFamily: titleFont.family } : undefined}>{profile && album ?
-              <TypographyTitle text={album} direction={shown.selected.direction} face={shown.selected.font} family={shown.family}
+            <span dir="auto" style={reviewedTitle ? { fontFamily: titleFont.family } : undefined}>{album && (profile || shown.selected.bundledFont) ?
+              <TypographyTitle text={album} direction={shown.selected.direction} face={shown.selected.font} bundledFont={shown.selected.bundledFont} family={shown.family}
                 accessible={contrast}
                 axes={shown.selected.axes} lettering={shown.selected.lettering} /> : album}</span>
             {stageLyrics.kind !== "none" && <span className="demo-badge">{tierLabels[lyricsTier(stageLyrics)]}</span>}
           </header>
           <LyricStage lyrics={stageLyrics} positionMs={(position ?? 0) + offsetMs}
             title={title} recordingId={id} fullscreen={false} playing={playing} seekCount={seekCount}
-            titlePresentation={profile || openCover?.direction ? heading : undefined} typographyMotion={shown.track.direction.motion}
+            titlePresentation={profile || openCover?.direction || shown.track.bundledFont ? heading : undefined} typographyMotion={shown.track.direction.motion}
             reducedMotion={reducedMotion} readingFont={readingFont}
             empty={{ heading: instrumental ? "Instrumental" : !synced && timedStage ? "Waiting for playback" : "Lyrics unavailable" }} />
           <footer>
@@ -683,11 +690,11 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
             : themeSource === "generated-album" ? albumId ? "Palette generated from the YouTube album link."
               : "Palette generated from album metadata."
             : "Palette generated from recording identity."}</p>
-          {!shown.trackFamily && !reviewedTitle && <p>Display type chosen by Chromo for the track title · {defaultTitleFont.name}</p>}
+          {!shown.trackFamily && !reviewedTitle && <p>{shown.track.label} for the track title · {shown.track.bundledFont?.name ?? defaultTitleFont.name}</p>}
           {recognitionStatus && <p role="status">{recognitionStatus === "pending"
             ? "Cover lettering analysis in progress" : "Cover lettering analyzed"}</p>}
-          {album && (profile || reviewedTitle) && <TypographyInspector text={album} profile={profile}
-            reviewedTitle={reviewedTitle} preference={preference} getToken={getToken} />}
+          {album && <TypographyInspector text={album} profile={profile}
+            bundled={bundled} provisional={openCover?.direction} reviewedTitle={reviewedTitle} preference={preference} getToken={getToken} />}
         </>}
       </section>
       <div className="studio-actions">

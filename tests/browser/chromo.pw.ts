@@ -1017,17 +1017,24 @@ test("the public visualizer responds to the decoded local audio bands", async ({
   test.skip((viewport?.width ?? 0) < 961, "The audio levels are shown on desktop.");
   const wav = Buffer.from(await demoAudio(50).arrayBuffer());
   const rate = wav.readUInt32LE(24);
-  const samplesPerBand = rate * 2;
-  const frequencies = [80, 650, 3500];
-  const samples = samplesPerBand * frequencies.length;
+  const bands = [
+    { frequency: 80, seconds: 2 },
+    { frequency: 650, seconds: 2 },
+    { frequency: 3500, seconds: 8 },
+  ];
+  // Keep the last tone playing through the reduced-motion and playback assertions.
+  const samples = rate * bands.reduce((seconds, band) => seconds + band.seconds, 0);
   const recording = wav.subarray(0, 44 + samples * 2);
   recording.writeUInt32LE(recording.length - 8, 4);
   recording.writeUInt32LE(samples * 2, 40);
-  for (const [band, frequency] of frequencies.entries()) {
-    for (let sample = 0; sample < samplesPerBand; sample++) {
+  let offset = 0;
+  for (const { frequency, seconds } of bands) {
+    const count = rate * seconds;
+    for (let sample = 0; sample < count; sample++) {
       const value = Math.round(Math.sin(2 * Math.PI * frequency * sample / rate) * 6500);
-      recording.writeInt16LE(value, 44 + (band * samplesPerBand + sample) * 2);
+      recording.writeInt16LE(value, 44 + (offset + sample) * 2);
     }
+    offset += count;
   }
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/local-audio");
@@ -1042,7 +1049,7 @@ test("the public visualizer responds to the decoded local audio bands", async ({
     bars.map((bar) => bar.getBoundingClientRect().height));
   const resting = await barHeights();
   await page.getByRole("button", { name: "Play", exact: true }).click();
-  for (const index of frequencies.keys()) {
+  for (const index of bands.keys()) {
     await expect.poll(async () => {
       const heights = await barHeights();
       const current = heights[index] ?? 0;

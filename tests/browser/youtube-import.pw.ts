@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { expect, test, type BrowserContext } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { defaultPreferences } from "../../shared/contracts";
 import { youtubeReadScope } from "../../shared/playlists";
 import { neutralDirection } from "../../shared/typography";
@@ -822,7 +822,7 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
   expect(await theme()).toEqual(officialGemini);
 });
 
-test("applies eligible remote art across a release and clears it on the next release", async ({ page }) => {
+async function mockRemoteArtwork(page: Page, includeRelated: boolean) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const origin = "http://127.0.0.1:4188";
   const playlistId = "PL0123456789_abcdef";
@@ -843,23 +843,20 @@ test("applies eligible remote art across a release and clears it on the next rel
   };
   const exactRelease = { provider: "musicbrainz-release", id: "d4743d77-47b2-4c85-b294-f44977d6aa6d" };
   const exactCover = { provider: "open-album-artwork", id: "1".repeat(64) };
-  let lookups = 0;
-  let exactProfileRequests = 0;
-  let pixelsReadable = true;
-  let withAttribution = false;
-  let includeRelated = false;
-  let sameCuratedEdition = false;
-  let remoteFailure: "unreachable" | "corrupt" | "image" | undefined;
-  let recognitionPending = false;
-  let allowRuntimeCover: Promise<void> | undefined;
-  let delayedUnavailable: Promise<void> | undefined;
+  const state = {
+    lookups: 0, exactProfileRequests: 0, pixelsReadable: true, withAttribution: includeRelated,
+    sameCuratedEdition: false, recognitionPending: false,
+    remoteFailure: undefined as "unreachable" | "corrupt" | "image" | undefined,
+    allowRuntimeCover: undefined as Promise<void> | undefined,
+    delayedUnavailable: undefined as Promise<void> | undefined,
+  };
   await page.route((url) => [coverUrl, attributedCoverUrl].includes(url.href), (route) => {
-    if (remoteFailure === "unreachable" || (remoteFailure === "image" && route.request().resourceType() === "image")) {
+    if (state.remoteFailure === "unreachable" || (state.remoteFailure === "image" && route.request().resourceType() === "image")) {
       return route.abort();
     }
     return route.fulfill({
-      contentType: "image/png", body: remoteFailure === "corrupt" ? unreadable : cover, headers: {
-        "cache-control": "no-store", "access-control-allow-origin": pixelsReadable ? "*" : "https://unrelated.example",
+      contentType: "image/png", body: state.remoteFailure === "corrupt" ? unreadable : cover, headers: {
+        "cache-control": "no-store", "access-control-allow-origin": state.pixelsReadable ? "*" : "https://unrelated.example",
       },
     });
   });
@@ -872,7 +869,7 @@ test("applies eligible remote art across a release and clears it on the next rel
   await page.route("**/api/typography/override?*", (route) => {
     const release = new URL(route.request().url()).searchParams.get("release");
     return route.fulfill({ json: { version: 1,
-      value: sameCuratedEdition && release === "fixture.reviewed-cover" ? { material: "chrome" } : null,
+      value: state.sameCuratedEdition && release === "fixture.reviewed-cover" ? { material: "chrome" } : null,
     } });
   });
   await page.route("**/api/typography/profile?*", (route) => {
@@ -882,23 +879,23 @@ test("applies eligible remote art across a release and clears it on the next rel
       id: "reviewed-cover-profile", schemaVersion: 1, status: "resolved", resolverVersion: "fixture",
       resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: null, modelVersion: null,
       edition: { key: "fixture.reviewed-cover", title: "Reviewed cover", artist: "Fixture artist",
-        edition: "Original", artworkHash: sameCuratedEdition ? sha256 : null,
+        edition: "Original", artworkHash: state.sameCuratedEdition ? sha256 : null,
         references: [{ provider: "youtube", id }, exactRelease], evidence: "Browser fixture." },
       cover: { hash: sha256, source: "https://example.com/approved", rightsHolder: "Fixture creator", license: "Fixture license" },
-      direction: neutralDirection, recognition: null, roles: sameCuratedEdition ? {
+      direction: neutralDirection, recognition: null, roles: state.sameCuratedEdition ? {
         "track-title": { method: "verified-original", alternatives: [], font: inferredTitleFont },
       } : {},
     } } });
-    if (exact && ++exactProfileRequests === 1) return route.fulfill({ status: 503 });
+    if (exact && ++state.exactProfileRequests === 1 && !includeRelated) return route.fulfill({ status: 503 });
     return route.fulfill({ json: { profile: exact ? {
-      id: "verified-cover-profile", schemaVersion: 1, status: recognitionPending ? "provisional" : "resolved", resolverVersion: "fixture",
-      resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: null, modelVersion: recognitionPending ? null : "worker",
-      ...(recognitionPending && { recognitionPending: true }),
+      id: "verified-cover-profile", schemaVersion: 1, status: state.recognitionPending ? "provisional" : "resolved", resolverVersion: "fixture",
+      resolvedAt: "2026-12-11T00:00:00Z", catalogVersion: null, modelVersion: state.recognitionPending ? null : "worker",
+      ...(state.recognitionPending && { recognitionPending: true }),
       edition: { key: "fixture.exact-cover", title: "Exact remote edition", artist: "Fixture artist",
-        edition: "Original", artworkHash: remoteFailure === "corrupt" ? unreadableSha256 : sha256,
+        edition: "Original", artworkHash: state.remoteFailure === "corrupt" ? unreadableSha256 : sha256,
         references: [exactCover, exactRelease], evidence: "Browser fixture." },
       direction: neutralDirection, recognition: null, roles: {
-        "album-title": sameCuratedEdition ? { method: "neutral-fallback", alternatives: [] }
+        "album-title": state.sameCuratedEdition ? { method: "neutral-fallback", alternatives: [] }
           : { method: "visual-match", alternatives: [], font: inferredTitleFont },
         "track-title": { method: "neutral-fallback", alternatives: [] },
       },
@@ -925,29 +922,34 @@ test("applies eligible remote art across a release and clears it on the next rel
     },
   } }));
   await page.route("**/api/playlists/open-artwork", async (route) => {
-    lookups += 1;
+    state.lookups += 1;
     expect(route.request().postDataJSON()).toBe(publisher);
-    await allowRuntimeCover;
-    if (delayedUnavailable) {
-      const release = delayedUnavailable;
-      delayedUnavailable = undefined;
+    await state.allowRuntimeCover;
+    if (state.delayedUnavailable) {
+      const release = state.delayedUnavailable;
+      state.delayedUnavailable = undefined;
       await release;
       return route.fulfill({ status: 503 });
     }
     return route.fulfill({ json: {
       artwork: {
         title: "Exact remote edition", artist: "Fixture artist", url: coverUrl,
-        sha1: remoteFailure === "corrupt" ? unreadableSha1 : sha1,
-        ...(withAttribution ? { source: "https://commons.wikimedia.org/wiki/File:Remote-art.png",
+        sha1: state.remoteFailure === "corrupt" ? unreadableSha1 : sha1,
+        ...(state.withAttribution ? { source: "https://commons.wikimedia.org/wiki/File:Remote-art.png",
           license: "CC-BY-4.0", attribution: "Fixture cover artist", url: attributedCoverUrl }
           : { source: "https://archive.org/details/remote-art", license: "CC0-1.0" }),
         reference: exactRelease,
       },
       program: [{ title: "First movement", durationMs: 180000 }, { title: "Second movement", durationMs: 210000 }],
-      typography: { reference: exactCover, sha256: remoteFailure === "corrupt" ? unreadableSha256 : sha256 },
+      typography: { reference: exactCover, sha256: state.remoteFailure === "corrupt" ? unreadableSha256 : sha256 },
     } });
   });
 
+  return { origin, playlistId, coverUrl, attributedCoverUrl, fontHash, state };
+}
+
+test("applies eligible remote art across a release and clears it on the next release", async ({ page }) => {
+  const { origin, playlistId, coverUrl, attributedCoverUrl, fontHash, state } = await mockRemoteArtwork(page, false);
   await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
   await page.getByLabel("Playlist URL").pressSequentially(`https://www.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
@@ -1011,7 +1013,7 @@ test("applies eligible remote art across a release and clears it on the next rel
   expect(await surfaceStyles()).toEqual(adapted);
   await expect(levels.locator("[data-band]").first()).toHaveCSS("background-color", levelColor);
   await expect(player).toHaveAttribute("data-album-recognition", "processed");
-  expect(lookups).toBe(1);
+  expect(state.lookups).toBe(1);
   await page.getByRole("button", { name: "Next playlist track" }).click();
   await expect(page.getByRole("heading", { name: "Next album" })).toBeVisible();
   await expect(player.locator("#track-title .album-typography-title")).toHaveCount(0);
@@ -1040,7 +1042,7 @@ test("applies eligible remote art across a release and clears it on the next rel
   await expect(page.getByRole("button", { name: "Next playlist track" })).toBeVisible();
 
   await page.getByRole("link", { name: "Library", exact: true }).click();
-  pixelsReadable = false;
+  state.pixelsReadable = false;
   const blockedPixels = page.waitForEvent("requestfailed", (request) =>
     request.url() === coverUrl && request.resourceType() === "fetch");
   await page.getByRole("link", { name: "Play First movement, entry 1" }).click();
@@ -1053,11 +1055,11 @@ test("applies eligible remote art across a release and clears it on the next rel
   await expect(page.getByRole("link", { name: "Cover from Internet Archive (CC0)" })).toBeVisible();
 
   await page.getByRole("link", { name: "Library", exact: true }).click();
-  pixelsReadable = true;
-  withAttribution = true;
+  state.pixelsReadable = true;
+  state.withAttribution = true;
   let releaseLookup = () => {};
-  delayedUnavailable = new Promise<void>((resolve) => { releaseLookup = resolve; });
-  const previousLookups = lookups;
+  state.delayedUnavailable = new Promise<void>((resolve) => { releaseLookup = resolve; });
+  const previousLookups = state.lookups;
   await page.getByRole("link", { name: "Play Next album, entry 4" }).click();
   const startedLookup = page.waitForRequest((request) => request.url().endsWith("/api/playlists/open-artwork"));
   try {
@@ -1069,34 +1071,38 @@ test("applies eligible remote art across a release and clears it on the next rel
     releaseLookup();
   }
   await expect(player).toHaveAttribute("data-album-theme", "artwork");
-  expect(lookups - previousLookups).toBe(2);
+  expect(state.lookups - previousLookups).toBe(2);
   await expect(player.locator(".demo-cover img")).toHaveAttribute("src", attributedCoverUrl);
   await expect(page.getByRole("link", { name: "Cover by Fixture cover artist" }))
     .toHaveAttribute("href", "https://commons.wikimedia.org/wiki/File:Remote-art.png");
   await expect(page.getByRole("link", { name: "CC BY 4.0", exact: true }))
     .toHaveAttribute("href", "https://creativecommons.org/licenses/by/4.0/");
+});
 
-  includeRelated = true;
+test("remote art respects related recordings and falls back to curated covers on failure", async ({ page }) => {
+  const { origin, playlistId, attributedCoverUrl, fontHash, state } = await mockRemoteArtwork(page, true);
+  const player = page.locator(".studio-youtube-layout");
+  const inferredFamily = new RegExp(`Chromo-${fontHash}`);
   let releaseRuntime = () => {};
-  allowRuntimeCover = new Promise<void>((resolve) => { releaseRuntime = resolve; });
+  state.allowRuntimeCover = new Promise<void>((resolve) => { releaseRuntime = resolve; });
   await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
   await page.getByLabel("Playlist URL").pressSequentially(`https://www.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
-  const lastLookup = lookups;
-  const beforeFallback = exactProfileRequests;
+  const lastLookup = state.lookups;
+  const beforeFallback = state.exactProfileRequests;
   try {
     await page.getByRole("link", { name: "Play First movement, entry 1" }).click();
     await expect(player.locator(".demo-cover img")).toHaveAttribute("src", /^data:image\/png/);
-    expect(exactProfileRequests).toBe(beforeFallback);
+    expect(state.exactProfileRequests).toBe(beforeFallback);
   } finally {
     releaseRuntime();
   }
   await expect(player.locator(".demo-cover img")).toHaveAttribute("src", attributedCoverUrl);
   await expect(player).toHaveAttribute("data-album-recognition", "processed");
-  expect(exactProfileRequests).toBeGreaterThan(beforeFallback);
+  expect(state.exactProfileRequests).toBeGreaterThan(beforeFallback);
 
-  const beforeRejected = exactProfileRequests;
+  const beforeRejected = state.exactProfileRequests;
   for (const id of ["rFR8YOEE0C8", "FHipuHxYfjU"]) {
     await page.getByRole("button", { name: "Next playlist track" }).click();
     await expect(player.locator("iframe")).toHaveAttribute("src", new RegExp(id));
@@ -1104,17 +1110,17 @@ test("applies eligible remote art across a release and clears it on the next rel
     await expect(player).toHaveAttribute("data-album-theme", "generated-recording");
     await expect(player).not.toHaveAttribute("data-album-recognition", /.+/);
   }
-  expect(exactProfileRequests).toBe(beforeRejected);
+  expect(state.exactProfileRequests).toBe(beforeRejected);
 
   await page.getByRole("button", { name: "Next playlist track" }).click();
   await expect(page.getByRole("heading", { name: "Second movement" })).toBeVisible();
   await expect(player.locator(".demo-cover img")).toHaveAttribute("src", attributedCoverUrl);
   await expect(player).toHaveAttribute("data-album-recognition", "processed");
-  expect(lookups - lastLookup).toBe(1);
+  expect(state.lookups - lastLookup).toBe(1);
 
-  sameCuratedEdition = true;
-  remoteFailure = "unreachable";
-  recognitionPending = true;
+  state.sameCuratedEdition = true;
+  state.remoteFailure = "unreachable";
+  state.recognitionPending = true;
   await page.clock.install();
   const failedDisplay = page.waitForEvent("requestfailed", (request) =>
     request.url() === attributedCoverUrl && request.resourceType() === "image");
@@ -1130,7 +1136,7 @@ test("applies eligible remote art across a release and clears it on the next rel
   await expect(title).toHaveCSS("font-family", inferredFamily);
   await expect(page.locator(".album-typography-preview [data-material=chrome]")).toBeVisible();
 
-  recognitionPending = false;
+  state.recognitionPending = false;
   await page.clock.fastForward(12_000);
   await expect(player).toHaveAttribute("data-album-recognition", "processed");
   await expect(page.getByText("Cover lettering analyzed", { exact: true })).toBeVisible();
@@ -1138,16 +1144,16 @@ test("applies eligible remote art across a release and clears it on the next rel
   await expect(title).toHaveCSS("font-family", inferredFamily);
   await expect(page.locator(".album-typography-preview [data-material=chrome]")).toBeVisible();
 
-  remoteFailure = "corrupt";
-  recognitionPending = true;
+  state.remoteFailure = "corrupt";
+  state.recognitionPending = true;
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await page.getByRole("link", { name: "Play First movement, entry 1" }).click();
   await expect(player).toHaveAttribute("data-album-recognition", "pending");
   await expect(player.locator(".demo-cover img")).toHaveAttribute("src", /^data:image\/png/);
   await expect(player).toHaveAttribute("data-album-theme", "artwork");
 
-  remoteFailure = "image";
-  recognitionPending = false;
+  state.remoteFailure = "image";
+  state.recognitionPending = false;
   const failedDirectImage = page.waitForEvent("requestfailed", (request) =>
     request.url() === attributedCoverUrl && request.resourceType() === "image");
   await page.getByRole("link", { name: "Library", exact: true }).click();

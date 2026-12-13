@@ -929,6 +929,7 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
         sha1: createHash("sha1").update(cover).digest("hex"),
       } : null,
       videoIds: (mixed ? entries.slice(2, 3) : entries.slice(0, 2)).map(({ id }) => id),
+      ...(copied && { artworkOnlyVideoIds: entries.slice(3).map(({ id }) => id) }),
     } });
   });
   await page.route(coverUrl, (route) => route.fulfill({
@@ -1015,7 +1016,11 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
     "https://music.youtube.com/browse/MPREapolloFixture");
   await next.click();
   await expect(page.getByRole("heading", { name: "Unknown recording", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Cover from YouTube Music" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Cover from YouTube Music" })).toHaveAttribute("href",
+    "https://music.youtube.com/browse/MPREfixture01");
+  expect(await theme()).toMatchObject({
+    background: artworkTheme.background, sleeve: artworkTheme.sleeve, controls: artworkTheme.controls,
+  });
 });
 
 async function mockRemoteArtwork(page: Page, includeRelated: boolean) {

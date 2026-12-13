@@ -210,13 +210,15 @@ class HostBudget:
         self.cpu = 0.0
         self.parent = os.getppid()
 
-    def enforce(self, cpu, memory):
+    def enforce(self, cpu, memory, *, provisioning=False):
         reserve = POLICY["controllerReserve"]
         require(memory <= reserve["memoryMiB"] * MIB, "Controller memory reserve exceeded")
         now = time.monotonic()
         # Charge one interval at a time. Idle periods cannot bank future CPU.
         delay = (cpu - self.cpu) * 1000 / reserve["cpuMillis"] - (now - self.previous)
-        require(delay <= SAMPLE_SECONDS, "Controller CPU reserve exceeded")
+        # A cold npm and Docker startup can take more than one poll's CPU.
+        # Settle the entire charge before admitting the first runner.
+        require(delay <= (30 if provisioning else SAMPLE_SECONDS), "Controller CPU reserve exceeded")
         if delay > 0:
             time.sleep(delay)
         self.previous = time.monotonic()
@@ -238,7 +240,7 @@ class HostBudget:
             cpu += int(minutes) * 60 + float(seconds)
             memory += int(rss) * 1024
         evidence.write("controller", cpuSeconds=round(cpu, 4), memoryEstimateBytes=memory)
-        self.enforce(cpu, memory)
+        self.enforce(cpu, memory, provisioning=not active)
 
 
 class Evidence:

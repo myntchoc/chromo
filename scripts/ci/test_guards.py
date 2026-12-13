@@ -23,6 +23,14 @@ class Guards(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "memory reserve"):
                 budget.enforce(0.125, 256 * MIB + 1)
 
+    def test_cold_start_pays_cpu_debt_before_admission(self):
+        with patch("control.time.monotonic", return_value=1), patch("control.time.sleep") as wait:
+            budget = control.HostBudget()
+            budget.enforce(2.125, 180 * MIB, provisioning=True)
+            wait.assert_called_once_with(17)
+            with self.assertRaisesRegex(ValueError, "CPU reserve"):
+                budget.enforce(6.125, 180 * MIB, provisioning=True)
+
     def test_policy(self):
         validate_policy(control.POLICY)
         for mutation in ("overspend", "memory", "ceiling", "concurrency", "invalid"):

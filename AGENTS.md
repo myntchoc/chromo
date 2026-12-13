@@ -1,6 +1,7 @@
 # Chromo
 
 - Use Node as pinned by `.node-version`. Run `npm run dev` for Pages and API behavior or `npm run dev:ui` for UI-only work. Select relevant checks from [CONTRIBUTING.md](CONTRIBUTING.md), [README verification](README.md#verification) and [CI](.github/workflows/verify.yml). Verify playback and layout changes in the applicable Chromium and WebKit cases.
+- Verification runs on disposable, repository-scoped ARM64 runners started through [the CI runbook](docs/setup/DISPOSABLE_CI.md). Keep verification off GitHub-hosted compute, preserve the 2 vCPU and 4 GiB aggregate ceilings, and require an approved revision and trusted private-repository writers. Deployment jobs retain their existing routing.
 - Keep private APIs on the Pages origin with server-only credentials and authorization from the verified session.
 - Use the root `GLOSSARY.md` if present and the relevant [ADRs](docs/adr/) for domain decisions. Read the [asset policy](docs/ASSETS.md) when handling artwork, lyrics or fonts. Typography attribution, edition identity and delivery rights are separate decisions.
 - Issues and specs live in `myntchoc/chromo`. For issue work, use the [tracker guide](docs/agents/issue-tracker.md) and [triage labels](docs/agents/triage-labels.md).

@@ -114,7 +114,10 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
     if (mail?.success && owner !== mail.data.EMAIL_TEST_USER_ID) return error(403, "forbidden");
 
     if (path === "/api/playlists/open-artwork") {
-      if (owner !== parsePlaylistImportEnv(env)?.owner) return error(403, "forbidden");
+      const config = parsePlaylistImportEnv(env);
+      const allowed = owner === config?.owner;
+      const publicYouTube = artworkPreview && config?.publicYouTubePreview;
+      if (!allowed && !publicYouTube) return error(403, "forbidden");
       const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
       if (contentType !== "application/json") return error(415, "unsupported_media_type");
       const input = await readBoundedJson(request, 512);
@@ -132,6 +135,7 @@ export async function handleApi(request: Request, env: Env, api = services): Pro
           .catch(() => undefined);
         return json({ artwork: cover.artwork, videoIds: cover.videoIds, typography });
       }
+      if (!allowed) return error(403, "forbidden");
       const access = musicBrainzAccess.safeParse({
         mode: env.TYPOGRAPHY_MUSICBRAINZ_ACCESS, contact: env.TYPOGRAPHY_MUSICBRAINZ_CONTACT,
       });

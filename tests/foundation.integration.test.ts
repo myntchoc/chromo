@@ -632,13 +632,25 @@ describe("public YouTube imports on protected dev preview", () => {
     }
   });
 
-  it("keeps the preview artwork resolver owner-only when public import is on", async () => {
+  it("allows only public YouTube album artwork for verified accounts on the opted-in canonical preview", async () => {
     const provider = vi.fn<typeof fetch>(async () => new Response(null, { status: 404 }));
     expect((await call(provider, artworkPath, playlistId, { subject: null })).status).toBe(401);
-    for (const input of [playlistId, "PL0123456789_abcdef", "https://example.bandcamp.com/album/open", url]) {
+    for (const input of ["PL0123456789_abcdef", "https://example.bandcamp.com/album/open", url]) {
       expect((await call(provider, artworkPath, input)).status).toBe(403);
     }
+    for (const options of [
+      { bindings: { ...preview, ENABLE_PUBLIC_YOUTUBE_IMPORT: undefined } },
+      { at: alternate, bindings: { ...preview, APP_URL: alternate } },
+      { at: alternate },
+      { requestOrigin: alternate },
+    ]) {
+      expect((await call(provider, artworkPath, playlistId, options)).status).toBe(403);
+    }
     expect(provider).not.toHaveBeenCalled();
+    const response = await call(provider, artworkPath, playlistId);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ artwork: null });
+    expect(provider).toHaveBeenCalledTimes(1);
   });
 });
 

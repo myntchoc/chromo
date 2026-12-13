@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { expect, test, type BrowserContext } from "@playwright/test";
 import { defaultPreferences } from "../../shared/contracts";
 import { youtubeReadScope } from "../../shared/playlists";
 import { neutralDirection } from "../../shared/typography";
@@ -122,20 +122,19 @@ for (const renewedSessionWorks of [true, false]) {
   });
 }
 
-test("only plays an eligible YouTube video in its visible native player", async ({ page, context }) => {
+const albumPlaylistId = "OLAK5uy_m5n8aTO9Pq_okaD4q_Ww5I2pvg2B3cTOA";
+const mixedPlaylistId = "PL-fixture-mixed-albums";
+
+async function mockNativePlayer(context: BrowserContext, playlistId: string, sharedCover = false) {
   const origin = "http://127.0.0.1:4188";
-  const albumPlaylistId = "OLAK5uy_m5n8aTO9Pq_okaD4q_Ww5I2pvg2B3cTOA";
   const secondVideo = "A1b2C3d4E5m";
-  let playlistId = albumPlaylistId;
   const eligible = { source: "youtube", id: "A1b2C3d4E5f", title: "Embeddable recording", channel: "Fixture artist - Topic",
     durationMs: 225_000, availability: "listed", youtubeVideo: { embedAllowed: true } };
   const embed = `https://www.youtube-nocookie.com/embed/${eligible.id}`;
-  let embedRequests = 0;
+  const requests = { embeds: 0, covers: 0 };
   const typographyLookups: string[] = [];
   const cover = await readFile(new URL("./fixtures/typography-wordmark.png", import.meta.url));
   const coverHash = createHash("sha256").update(cover).digest("hex");
-  let coverRequests = 0;
-  let sharedCover = false;
   await context.route(/^https?:/, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -185,7 +184,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
       ` });
     }
     if (url.origin === "https://www.youtube-nocookie.com") {
-      embedRequests += 1;
+      requests.embeds += 1;
       expect(url.searchParams.get("enablejsapi")).toBe("1");
       expect(await request.headerValue("referer")).toBe(`${origin}/`);
       return route.fulfill({ contentType: "text/html", body: "<button>Play video</button>" });
@@ -204,7 +203,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
       } : null } });
     }
     if (url.pathname === "/api/typography/asset" && url.searchParams.get("hash") === coverHash) {
-      coverRequests += 1;
+      requests.covers += 1;
       return route.fulfill({ body: cover, contentType: "image/png" });
     }
     if (url.pathname === "/api/playlists/capabilities") {
@@ -223,6 +222,12 @@ test("only plays an eligible YouTube video in its visible native player", async 
     } } });
     return route.continue();
   });
+  return { origin, eligible, embed, secondVideo, requests, typographyLookups };
+}
+
+test("only plays an eligible YouTube video in its visible native player", async ({ page, context }) => {
+  const playlistId = albumPlaylistId;
+  const { origin, eligible, embed, secondVideo, requests, typographyLookups } = await mockNativePlayer(context, playlistId);
   await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
   await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
@@ -230,7 +235,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
   const open = page.getByRole("link", { name: "Play Embeddable recording, entry 1" });
   await expect(page.getByRole("link", { name: /^Play .*entry / })).toHaveCount(2);
   await expect(page.getByRole("link", { name: /Open on YouTube\. Blocked recording/ })).toBeVisible();
-  expect(embedRequests).toBe(0);
+  expect(requests.embeds).toBe(0);
   await open.click();
   const player = page.getByRole("region", { name: "Embeddable recording" });
   const iframe = player.locator(".studio-youtube-video iframe");
@@ -280,7 +285,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(page.locator(".demo-now-playing").getByText("Fixture artist", { exact: true })).toBeVisible();
   await expect(page.getByText("Reviewed edition", { exact: true })).toBeVisible();
   expect(typographyLookups).toEqual([playlistId]);
-  expect(coverRequests).toBe(1);
+  expect(requests.covers).toBe(1);
   await expect(page.locator("html")).toHaveAttribute("data-fixture-clock", "Second recording");
   await expect(page.getByRole("button", { name: "Next playlist track" })).toHaveCount(0);
   await page.getByRole("link", { name: "Library", exact: true }).click();
@@ -289,20 +294,26 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(retainedIframe).toBeInViewport();
   await expect(retainedIframe).toHaveAttribute("src", new RegExp(secondVideo));
   await expect(open).toBeVisible();
-  const requestsBeforeReopen = embedRequests;
+  const requestsBeforeReopen = requests.embeds;
   await page.getByRole("link", { name: "Open now playing" }).click();
   await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
-  expect(embedRequests).toBe(requestsBeforeReopen);
+  expect(requests.embeds).toBe(requestsBeforeReopen);
   await expect(page.locator('.demo-sleeve[data-artwork-palette] .demo-cover img')).toBeVisible();
+});
 
-  coverRequests = 0;
-  playlistId = "PL-fixture-mixed-albums";
+test("retrying a failed YouTube player advances to the next album only after playback", async ({ page, context }) => {
+  const playlistId = mixedPlaylistId;
+  const { origin, secondVideo, requests, typographyLookups } = await mockNativePlayer(context, playlistId);
+  const open = page.getByRole("link", { name: "Play Embeddable recording, entry 1" });
+  const player = page.getByRole("region", { name: "Embeddable recording" });
+  const albumCover = player.locator('.demo-sleeve[data-artwork-palette] .demo-cover img');
+  const timeline = player.getByRole("slider", { name: "Playback position" });
   await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
   await page.getByLabel("Playlist URL").pressSequentially(`https://www.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("link", { name: "Open library" }).click();
   await open.click();
-  await expect.poll(() => coverRequests).toBe(1);
+  await expect.poll(() => requests.covers).toBe(1);
   await expect(page.locator("html")).toHaveAttribute("data-fixture-clock", "Embeddable recording");
   await expect(albumCover).toHaveCount(0);
   await expect(page.getByText("Reviewed next album", { exact: true })).toHaveCount(0);
@@ -318,15 +329,18 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
   await expect(page.getByText("Reviewed next album", { exact: true })).toBeVisible();
   await expect(page.locator('.demo-sleeve[data-artwork-palette] .demo-cover img')).toBeVisible();
-  expect(coverRequests).toBe(1);
+  expect(requests.covers).toBe(1);
   expect(typographyLookups.filter((id) => id === secondVideo)).toHaveLength(1);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Recording unavailable" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open library" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Import playlist again" })).toHaveAttribute("href", "/import");
+});
 
-  sharedCover = true;
-  coverRequests = 0;
+test("YouTube recordings with a shared cover reuse the artwork and surface", async ({ page, context }) => {
+  const playlistId = mixedPlaylistId;
+  const { origin, requests } = await mockNativePlayer(context, playlistId, true);
+  const open = page.getByRole("link", { name: "Play Embeddable recording, entry 1" });
   await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
   await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
@@ -341,7 +355,7 @@ test("only plays an eligible YouTube video in its visible native player", async 
   await expect(page.getByRole("heading", { name: "Second recording" })).toBeVisible();
   await expect(activeCover).toBeVisible();
   await expect(artworkSleeve).toHaveCSS("background-color", surface);
-  expect(coverRequests).toBe(1);
+  expect(requests.covers).toBe(1);
 });
 
 

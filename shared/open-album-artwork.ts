@@ -12,7 +12,7 @@ export const commonsArtworkUrl = z.string().max(800).regex(
   /^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/[a-f0-9]\/[a-f0-9]{2}\/(?:[a-zA-Z0-9_.(),-]|%[A-Fa-f0-9]{2})+\.(?:jpe?g|png|webp)$/,
 );
 
-export const openAlbumArtwork = z.strictObject({
+const licensedAlbumArtwork = z.strictObject({
   reference: z.strictObject({ provider: z.literal("musicbrainz-release"), id: z.uuid() }),
   title: z.string().min(1).max(500),
   artist: z.string().min(1).max(500),
@@ -31,6 +31,24 @@ export const openAlbumArtwork = z.strictObject({
   (artwork.attribution && commonsArtworkUrl.safeParse(artwork.url).success &&
     artwork.source.startsWith("https://commons.wikimedia.org/")), { path: ["attribution"] });
 
+export const youtubeAlbumPlaylist = z.string().regex(/^OLAK5uy_[A-Za-z0-9_-]{10,80}$/);
+export const youtubeAlbumVideo = z.string().regex(/^[A-Za-z0-9_-]{11}$/);
+export const youtubeAlbumBrowseId = z.string().regex(/^MPRE[A-Za-z0-9_-]{5,75}$/);
+export const youtubeAlbumArtworkUrl = z.string().max(600).regex(
+  /^https:\/\/yt3\.googleusercontent\.com\/[A-Za-z0-9_-]+=[A-Za-z0-9_-]+$/,
+);
+export const youtubeAlbumArtwork = z.strictObject({
+  reference: z.strictObject({ provider: z.literal("youtube"), id: youtubeAlbumPlaylist }),
+  title: licensedAlbumArtwork.shape.title,
+  artist: licensedAlbumArtwork.shape.artist,
+  source: z.string().regex(/^https:\/\/music\.youtube\.com\/browse\/MPRE[A-Za-z0-9_-]{5,75}$/),
+  url: youtubeAlbumArtworkUrl,
+  license: z.null(),
+  sha1: licensedAlbumArtwork.shape.sha1,
+  lettering: licensedAlbumArtwork.shape.lettering,
+});
+export const openAlbumArtwork = z.union([licensedAlbumArtwork, youtubeAlbumArtwork]);
+
 export const openAlbumTypography = z.strictObject({
   reference: z.strictObject({ provider: z.literal("open-album-artwork"), id: assetHash }),
   sha256: assetHash,
@@ -45,6 +63,7 @@ export const openAlbumProgram = z.array(openAlbumTrack).min(1).max(256);
 export const openAlbumArtworkPayload = z.object({
   artwork: openAlbumArtwork.nullable(),
   program: openAlbumProgram.optional(),
+  videoIds: z.array(youtubeAlbumVideo).min(1).max(100).optional(),
   typography: openAlbumTypography.optional(),
 });
 

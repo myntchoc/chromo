@@ -3,9 +3,10 @@ import { version } from "../package.json";
 import { preferencesPatch, type UserId } from "../shared/contracts";
 import { type LyricCapabilities, lyricLookupRequest, unisonLookupRequest } from "../shared/lyric-lookup";
 import { parsePlaylistLink, type PlaylistCapabilities, playlistImportRequest, playlistLimitHeader, playlistPublisherAlbumHeader, playlistStatusHeader, spotifyAuthorizationRequest } from "../shared/playlists";
-import { publisherAlbumUrl } from "../shared/open-album-artwork";
+import { publisherAlbumUrl, youtubeAlbumPlaylist } from "../shared/open-album-artwork";
 import { neonTypographyProviderRateGate } from "./db/typography-provider-state";
 import { resolveOpenAlbumArtwork } from "./open-album-artwork";
+import { resolveYoutubeAlbumArtwork } from "./youtube-album-artwork";
 import { musicBrainzAccess } from "./typography-musicbrainz";
 import { saveSongOverrides } from "../shared/song-overrides";
 import { importApplePlaylist } from "./apple-playlists";
@@ -67,6 +68,8 @@ export async function handleApi(
   const requestId = crypto.randomUUID();
   const url = new URL(request.url);
   const path = url.pathname;
+  const youtubeArtworkEnabled = env.ENABLE_YOUTUBE_ALBUM_ARTWORK === "true" && url.origin === env.APP_URL &&
+    (env.APP_ENV === "preview" || env.APP_ENV === "production");
   const headers = new Headers({
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
@@ -92,7 +95,7 @@ export async function handleApi(
       return await handleTypography(
         request, (api.typography ?? neonTypographyRepository)(database.data.DATABASE_URL), headers, undefined,
         queue ? async (jobId) => { await queue.send(jobId); } : undefined,
-        env.TAVILY_API_KEY && waitUntil ? { key: env.TAVILY_API_KEY, waitUntil } : undefined,
+        env.TAVILY_API_KEY && waitUntil ? { key: env.TAVILY_API_KEY, waitUntil } : undefined, youtubeArtworkEnabled,
       );
     } catch {
       console.warn(JSON.stringify({ event: "typography_request_failed", requestId, path }));
@@ -114,17 +117,32 @@ export async function handleApi(
     if (mail?.success && owner !== mail.data.EMAIL_TEST_USER_ID) return error(403, "forbidden");
 
     if (path === "/api/playlists/open-artwork") {
-      if (owner !== parsePlaylistImportEnv(env)?.owner) return error(403, "forbidden");
+      const config = parsePlaylistImportEnv(env);
+      const allowed = config?.owner === owner;
+      const publicArtwork = config?.publicYouTubeForAll || config?.publicYouTubePreview;
+      if (!allowed && !(youtubeArtworkEnabled && publicArtwork)) return error(403, "forbidden");
+      const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+      if (contentType !== "application/json") return error(415, "unsupported_media_type");
+      const input = await readBoundedJson(request, 512);
+      const playlist = youtubeAlbumPlaylist.safeParse(input);
+      const database = parseDatabaseEnv(env);
+      const lookupSignal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
+      if (playlist.success) {
+        if (!youtubeArtworkEnabled) return error(404, "not_found");
+        const cover = await resolveYoutubeAlbumArtwork(playlist.data, lookupSignal, api.playlistFetch).catch(() => undefined);
+        if (!cover) return json({ artwork: null });
+        const typography = database.success ? await (api.typography ?? neonTypographyRepository)(database.data.DATABASE_URL)
+          .registerOpenArtwork(cover.artwork, AbortSignal.any([request.signal, AbortSignal.timeout(4_000)]), api.playlistFetch, cover.bytes)
+          .catch(() => undefined) : undefined;
+        return json({ artwork: cover.artwork, videoIds: cover.videoIds, typography });
+      }
+      if (!allowed) return error(403, "forbidden");
       const access = musicBrainzAccess.safeParse({
         mode: env.TYPOGRAPHY_MUSICBRAINZ_ACCESS, contact: env.TYPOGRAPHY_MUSICBRAINZ_CONTACT,
       });
-      const database = parseDatabaseEnv(env);
       if (!access.success || !database.success) return error(503, "provider_not_configured");
-      const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-      if (contentType !== "application/json") return error(415, "unsupported_media_type");
-      const link = publisherAlbumUrl.safeParse(await readBoundedJson(request, 512));
+      const link = publisherAlbumUrl.safeParse(input);
       if (!link.success) return error(400, "invalid_album_link");
-      const lookupSignal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
       const release = await resolveOpenAlbumArtwork(link.data, {
         contact: access.data.contact,
         rateLimitGate: (api.openArtworkRateGate ?? neonTypographyProviderRateGate)(database.data.DATABASE_URL),

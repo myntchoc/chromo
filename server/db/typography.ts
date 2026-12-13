@@ -193,9 +193,12 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
   }
 
   return {
-    async registerOpenArtwork(artwork: z.infer<typeof openAlbumArtwork>, signal: AbortSignal, fetcher = fetch) {
+    async registerOpenArtwork(artwork: z.infer<typeof openAlbumArtwork>, signal: AbortSignal, fetcher = fetch, providerBytes?: ArrayBuffer) {
+      const youtube = artwork.license === null;
+      if (youtube && (!providerBytes || await imageDigest("SHA-1", providerBytes) !== artwork.sha1)) return;
       const identity = await imageDigest("SHA-256", new TextEncoder().encode(
-        JSON.stringify([artwork.reference.id, artwork.sha1, artwork.lettering?.title ?? null, artwork.lettering?.artist ?? null]),
+        JSON.stringify([artwork.reference.id, artwork.sha1, artwork.lettering?.title ?? null, artwork.lettering?.artist ?? null,
+          ...(youtube ? ["youtube-music"] : [])]),
       ).buffer);
       const reference = { provider: "open-album-artwork", id: identity } as const;
       const key = `open-album-${identity}`;
@@ -213,7 +216,8 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       const existing = await readReceipt();
       if (existing) return existing;
 
-      const image = await readOpenAlbumImage(artwork, signal, fetcher).catch(async (error: unknown) => {
+      const image = youtube && providerBytes ? { sha256: await imageDigest("SHA-256", providerBytes) }
+        : await readOpenAlbumImage(artwork, signal, fetcher).catch(async (error: unknown) => {
         if (!(error instanceof OpenArtworkSourceUnavailable) || error.retryAfter > 1 || signal.aborted) throw error;
         await new Promise<void>((resume) => setTimeout(resume, error.retryAfter * 1_000));
         signal.throwIfAborted();
@@ -227,7 +231,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       }).data;
       if (!release) return;
       const grant = {
-        source: "licensed", analyze: true, retainDerived: true, publishEvidence: true,
+        source: youtube ? "youtube-music" : "licensed", analyze: true, retainDerived: true, publishEvidence: !youtube,
         sha256: image.sha256, evidence: artwork.source, languages: "eng", remote: artwork,
       };
 
@@ -249,6 +253,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       corroborating: readonly ReleaseReference[] = [],
       dispatch?: (jobId: string) => Promise<void>,
       sourceDiscovery?: { key: string; waitUntil: (task: Promise<unknown>) => void; fetcher?: typeof fetch },
+      allowYoutubeArtwork = false,
     ) {
       const referenceKeys = [...new Set([reference, ...corroborating].map(({ provider, id }) => `${provider}:${id}`))];
       const matchingEdition = db.select({ key: typographyReferences.editionKey }).from(typographyReferences)
@@ -285,6 +290,8 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
         ));
       if (!record) return null;
       const { release, grant, catalogVersion, claims, lettering } = record;
+      const youtubeArtwork = grant?.source === "youtube-music";
+      if (youtubeArtwork && !allowYoutubeArtwork) return null;
       const resolved = typographyRecognitionRoles.filter((role) =>
         hasReviewedOriginalTypeface(claims, role) || matchingCoverLettering(lettering, release, role));
       const sourcesReady = sourceDiscovery && !resolved.includes("album-title")
@@ -297,7 +304,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       let analysis: Recognition | null = null;
       let recognitionPending = false;
       if (release.artworkHash && catalogVersion && grant?.analyze === true && grant.retainDerived === true &&
-          grant.sha256 === release.artworkHash && (grant.source === "owned" || grant.source === "licensed")) {
+          grant.sha256 === release.artworkHash && (grant.source === "owned" || grant.source === "licensed" || youtubeArtwork)) {
         const currentIds = [undefined, ...typographyRecognitionRoles.map((role) => [role] as const)].map((scope) =>
           sql`(select ${typographyJobId(catalogVersion, scope)} from typography_editions e
             where e.key = ${release.key} and e.active)`);
@@ -327,10 +334,9 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
             insert into typography_jobs (id, edition_key, artwork_hash, catalog_version, model_version, role_scope, status)
             select ${typographyJobId(catalogVersion, missing)}, e.key, e.release->>'artworkHash', ${catalogVersion},
               ${typographyModelVersion}, ${roleArray}, 'pending'
-            from typography_editions e where e.key = ${release.key} and e.active
-              and e.artwork_grant->>'analyze' = 'true' and e.artwork_grant->>'retainDerived' = 'true'
-              and e.artwork_grant->>'source' in ('owned', 'licensed')
-              and e.artwork_grant->>'sha256' = e.release->>'artworkHash'
+            from typography_editions e where e.key = ${release.key}
+              and ${retainsArtworkRecognition(sql`e.release->>'artworkHash'`)}
+              and (${youtubeArtwork} or e.artwork_grant->>'source' <> 'youtube-music')
             on conflict (id) do update set status = 'pending', attempts = 0, result = null, lease = null,
               updated_at = now(), available_at = now()
             where typography_jobs.status in ('restricted', 'stale')
@@ -408,7 +414,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
         }
       }
       const roles: AlbumTypographyProfile["roles"] = {};
-      const typefaceAnalysis = sourceDiscovery ? null : analysis;
+      const typefaceAnalysis = sourceDiscovery && !youtubeArtwork ? null : analysis;
       for (const role of typographyRoles) {
         roles[role] = roleProfile(role, release, catalog, catalogVersion, typefaceAnalysis, claims, lettering, inspired);
       }

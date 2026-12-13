@@ -10,11 +10,13 @@ import { verifyMigrationTarget } from "../scripts/neon-migration-target";
 import { handleApi, type ApiServices } from "../server/api";
 import { authenticate } from "../server/auth";
 import { createRepository } from "../server/db/repository";
+import { typographyRepository } from "../server/db/typography";
 import { spotifyImportCursors } from "../server/db/schema";
 import { resendTestMailer } from "../server/email";
 import { type Env, parseAuthEnv, parseDatabaseEnv, protectedPlaylistPreviewOrigin } from "../server/env";
 import { savePlaylistCursor } from "../server/playlist-import-cursor";
 import { originalPreferencesResponse, readabilityPreferencesResponse, userId } from "../shared/contracts";
+import { openAlbumArtworkPayload } from "../shared/open-album-artwork";
 import { maxLivePlaylistEntries, type PlaylistContinuation, playlistImportResult, playlistLimitHeader, playlistPublisherAlbumHeader, youtubeReadScope } from "../shared/playlists";
 import { accountPreferences, preferenceChanges } from "../src/studio/preferences";
 import { accountSongOverrides } from "../src/studio/account-song-overrides";
@@ -551,6 +553,74 @@ describe("opt-in YouTube playlist import endpoint", () => {
     });
     expect((await call(canonical, preview, { url })).status).toBe(200);
     expect(provider).toHaveBeenCalledTimes(2);
+  });
+
+  it("publishes an official album cover and its verified track IDs to signed-in production listeners", async () => {
+    const canonical = "https://chromo.example.test";
+    const albumPlaylist = "OLAK5uy_fixtureAlbum01";
+    const albumId = "MPREfixture01";
+    const videoId = "A1b2C3d4E5f";
+    const cover = "https://yt3.googleusercontent.com/fixture-art=w544-h544";
+    const production: Env = {
+      ...configured, APP_ENV: "production", APP_URL: canonical, ALLOWED_ORIGINS: canonical,
+      CLERK_PUBLISHABLE_KEY: configured.CLERK_PUBLISHABLE_KEY?.replace("pk_test_", "pk_live_"),
+      CLERK_SECRET_KEY: "sk_live_fixture", ENABLE_PUBLIC_YOUTUBE_IMPORT: "true", ENABLE_YOUTUBE_ALBUM_ARTWORK: "true",
+    };
+    const column = (text: string, browseId?: string) => ({
+      musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{
+        text, ...(browseId && { navigationEndpoint: { browseEndpoint: { browseId } } }),
+      }] } },
+    });
+    const track = { musicResponsiveListItemRenderer: {
+      playlistItemData: { videoId }, flexColumns: [column("Track"), column("Artist"), column("Album", albumId)],
+    } };
+    const artwork = await readFile("tests/browser/fixtures/typography-wordmark.png");
+    let linkedPlaylist = albumPlaylist;
+    const playlistFetch = vi.fn<typeof fetch>(async (target, init) => {
+      if (String(target) === cover) return new Response(new Uint8Array(artwork), { headers: { "content-type": "image/png" } });
+      expect(target).toBe("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false");
+      const { browseId } = JSON.parse(String(init?.body));
+      expect([albumId, `VL${albumPlaylist}`]).toContain(browseId);
+      const album = browseId === albumId;
+      return Response.json({ contents: { twoColumnBrowseResultsRenderer: {
+        tabs: album ? [{ tabRenderer: { content: { sectionListRenderer: { contents: [{
+          musicResponsiveHeaderRenderer: {
+            title: { runs: [{ text: "Album" }] }, straplineTextOne: { runs: [{ text: "Artist" }] },
+            buttons: [{ playNavigationEndpoint: { playlistId: linkedPlaylist } }],
+            thumbnail: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: cover, width: 544 }] } } },
+          },
+        }] } } } }] : [],
+        secondaryContents: { sectionListRenderer: { contents: [{
+          [album ? "musicShelfRenderer" : "musicPlaylistShelfRenderer"]: { contents: [track] },
+        }] } },
+      } } });
+    });
+    const typography = typographyRepository(db);
+    const post = (config = production, endpoint = canonical, signedIn = true, input = albumPlaylist) => {
+      const headers = new Headers(options.headers);
+      if (signedIn) headers.set("authorization", `Bearer ${token("user_bob", { azp: canonical })}`);
+      return handleApi(new Request(`${endpoint}/api/playlists/open-artwork`, { ...options, headers, body: JSON.stringify(input) }),
+        config, { ...services, playlistFetch, typography: () => typography });
+    };
+
+    expect((await post(production, canonical, false)).status).toBe(401);
+    expect((await post({ ...production, ENABLE_YOUTUBE_ALBUM_ARTWORK: undefined })).status).toBe(403);
+    expect((await post(production, "https://preview-id.example.test")).status).toBe(403);
+    expect((await post(production, canonical, true, playlistId)).status).toBe(403);
+    expect(playlistFetch).not.toHaveBeenCalled();
+
+    linkedPlaylist = "OLAK5uy_unrelated01";
+    expect(await (await post()).json()).toEqual({ artwork: null });
+    expect(playlistFetch).toHaveBeenCalledTimes(2);
+    linkedPlaylist = albumPlaylist;
+    const result = openAlbumArtworkPayload.parse(await (await post()).json());
+    expect(result).toMatchObject({ artwork: { title: "Album", url: cover, license: null }, videoIds: [videoId] });
+    expect(playlistFetch).toHaveBeenCalledTimes(5);
+    if (!result.typography) throw new Error("Missing classifier receipt");
+    expect(await typography.profile(result.typography.reference)).toBeNull();
+    expect(await typography.profile(result.typography.reference, [], undefined, undefined, true)).toMatchObject({
+      edition: { title: "Album", artworkHash: result.typography.sha256 }, recognition: null,
+    });
   });
 
   it("imports metadata through the authenticated route without writing to the database", async () => {

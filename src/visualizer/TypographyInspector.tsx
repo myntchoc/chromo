@@ -73,7 +73,8 @@ export function TypographyInspector({ text, profile, titleRole = "album-title", 
       <p><a href={reviewed.source} rel="noreferrer" target="_blank">{reviewed.sourceLabel}</a></p>
       <a href={reviewed.licenseUrl}>Font license</a>
     </> : <p>{loaded.failed ? "Reading fallback" : display.label}
-      {loaded.family && display.font ? ` · ${display.font.family}` : display.bundledFont ? ` · ${display.bundledFont.name}` : ""}
+      {loaded.family && display.font ? ` · ${display.font.family}`
+        : display.bundledFont && display.label !== typographyLabels.manual ? ` · ${display.bundledFont.name}` : ""}
       {loaded.family && display.font && !(display.label === typographyLabels.procedural && display.axes) ? ` ${display.font.variant}` : ""}</p>}
     {display.sameFamilyOriginal && <p>Original typeface: {display.sameFamilyOriginal.family} {display.sameFamilyOriginal.variant}</p>}
     {display.substitute && <>

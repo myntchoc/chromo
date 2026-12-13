@@ -22,6 +22,24 @@ test("listening views share uninterrupted demo playback and fit the viewport", a
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
     page.viewportSize()?.width ?? 0,
   );
+  const targets = [
+    page.getByRole("button", { name: "Previous demo track", exact: true }),
+    page.getByRole("button", { name: "Pause", exact: true }),
+    page.getByRole("button", { name: "Next demo track", exact: true }),
+    page.getByRole("slider", { name: "Playback position" }),
+  ];
+  const boxes = await Promise.all(targets.map((target) => target.boundingBox()));
+  boxes.forEach((box, index) => {
+    if (!box) throw new Error("Missing playback target");
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    for (const other of boxes.slice(index + 1)) {
+      if (!other) throw new Error("Missing playback target");
+      const overlap = box.x < other.x + other.width && other.x < box.x + box.width &&
+        box.y < other.y + other.height && other.y < box.y + box.height;
+      expect(overlap).toBe(false);
+    }
+  });
   await page.screenshot({ path: info.outputPath("chromo-listening.png") });
 });
 

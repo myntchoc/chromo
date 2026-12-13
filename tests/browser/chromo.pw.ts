@@ -1077,8 +1077,9 @@ test("the public visualizer responds to the decoded local audio bands", async ({
 });
 
 test("local audio advances through three album designs and timed lyrics after one Play", async ({ page }) => {
+  test.setTimeout(60_000);
   const original = Buffer.from(await demoAudio(50).arrayBuffer());
-  const sampleBytes = original.readUInt32LE(28) * 4;
+  const sampleBytes = original.readUInt32LE(28) * 6;
   const shortRecording = original.subarray(0, 44 + sampleBytes);
   shortRecording.writeUInt32LE(shortRecording.length - 8, 4);
   shortRecording.writeUInt32LE(sampleBytes, 40);
@@ -1118,7 +1119,7 @@ test("local audio advances through three album designs and timed lyrics after on
   const stageColors = new Set<string>();
   await page.getByRole("button", { name: "Play", exact: true }).click();
   for (const { title, album, theme } of recordings) {
-    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await expect(page.getByRole("heading", { name: title })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
     await expect(sleeve).toHaveAttribute("data-theme", theme);
     await expect(sleeve).toHaveAttribute("data-artwork-palette", "true");
@@ -1132,6 +1133,7 @@ test("local audio advances through three album designs and timed lyrics after on
 
   const position = () => page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.currentTime);
   expect(await position()).toBeGreaterThanOrEqual(1);
+  await expect(page.locator("audio")).toHaveJSProperty("ended", true, { timeout: 10_000 });
   await library.click();
   await page.getByRole("link", { name: "Third local track", exact: true }).click();
   await expect(page.locator("audio")).toHaveJSProperty("paused", true);

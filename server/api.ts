@@ -138,7 +138,7 @@ export async function handleApi(
         const typography = database.success ? await (api.typography ?? neonTypographyRepository)(database.data.DATABASE_URL)
           .registerOpenArtwork(cover.artwork, AbortSignal.any([request.signal, AbortSignal.timeout(4_000)]), api.playlistFetch, cover.bytes)
           .catch(() => undefined) : undefined;
-        return json({ artwork: cover.artwork, videoIds: cover.videoIds, typography });
+        return json({ artwork: cover.artwork, videoIds: cover.videoIds, artworkOnlyVideoIds: cover.artworkOnlyVideoIds, typography });
       }
       if (!allowed) return error(403, "forbidden");
       const access = musicBrainzAccess.safeParse({

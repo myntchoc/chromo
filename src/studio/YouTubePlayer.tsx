@@ -148,7 +148,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
 }) {
   const { id, title, sourceUrl, live } = playback;
   const openCover = artwork ? undefined : openArt;
-  const verifiedAlbum = openArt?.album.license === null ? openArt.album : undefined;
+  const verifiedAlbum = openArt?.album.license === null && !openArt.artworkOnly ? openArt.album : undefined;
   const recording = useMemo(() => {
     if (playback.recording || !playback.publicRecording || !verifiedAlbum) return playback.recording;
     const prefix = `${verifiedAlbum.artist} - `;

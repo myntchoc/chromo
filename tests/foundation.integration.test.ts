@@ -655,7 +655,7 @@ describe("opt-in YouTube playlist import endpoint", () => {
       artwork: { reference: { id: albumPlaylist }, url: cover }, videoIds: [videoId, otherId, variantId],
     });
     variantArtist = "UCanotherArtist";
-    expect(await lookupCopy()).toMatchObject({ videoIds: [videoId, otherId] });
+    expect(await lookupCopy()).toMatchObject({ videoIds: [videoId, otherId], artworkOnlyVideoIds: [variantId] });
     secondCopiedId = "E1b2C3d4E5f";
     expect(await lookupCopy()).toEqual({ artwork: null });
     mixed = true;

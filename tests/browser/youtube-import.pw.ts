@@ -834,6 +834,10 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
   const fixture = "http://127.0.0.1:4188/tests/browser/fixtures/playlist-import.html";
   const playlistId = "PL0123456789_abcdef";
   const albumPlaylistId = "OLAK5uy_k_FKSK_ztWrxLAieS2Q9m7Mkbw5UhclWw";
+  const coverUrl = "https://yt3.googleusercontent.com/fixture-cover=w544-h544";
+  const cover = await readFile(new URL("./fixtures/typography-wordmark.png", import.meta.url));
+  let matchedCover = false;
+  let mixedCover = false;
   const entries = [
     { id: "A1b2C3d4E50", title: "Static", artist: "Steve Lacy", album: "Gemini Rights" },
     { id: "A1b2C3d4E51", title: "Helmet", artist: "steve lacy", album: "gemini rights" },
@@ -856,6 +860,23 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
     } } });
   });
   await page.route("**/api/typography/profile?*", (route) => route.fulfill({ json: { profile: null } }));
+  await page.route("**/api/playlists/open-artwork", (route) => {
+    const input = route.request().postDataJSON();
+    const copied = matchedCover && input === playlistId;
+    const mixed = mixedCover && input?.playlistId === playlistId && input?.videoId === entries[2]?.id;
+    return route.fulfill({ json: {
+      artwork: copied || mixed ? {
+        reference: { provider: "youtube", id: mixed ? "OLAK5uy_apolloFixture" : albumPlaylistId },
+        title: mixed ? "Apollo XXI" : "Gemini Rights", artist: "Steve Lacy",
+        source: `https://music.youtube.com/browse/${mixed ? "MPREapolloFixture" : "MPREfixture01"}`, url: coverUrl, license: null,
+        sha1: createHash("sha1").update(cover).digest("hex"),
+      } : null,
+      videoIds: (mixed ? entries.slice(2, 3) : entries.slice(0, 2)).map(({ id }) => id),
+    } });
+  });
+  await page.route(coverUrl, (route) => route.fulfill({
+    body: cover, contentType: "image/png", headers: { "access-control-allow-origin": "*" },
+  }));
   await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ body: "" }));
   await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ body: "<button>Play video</button>", contentType: "text/html" }));
 
@@ -919,6 +940,25 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
   await expect(page.getByRole("heading", { name: "Helmet", exact: true })).toBeVisible();
   await expect(page.getByText("Generated album theme", { exact: true })).toBeVisible();
   expect(await theme()).toEqual(officialGemini);
+
+  matchedCover = true;
+  await openStatic();
+  await expect(page.getByRole("link", { name: "Cover from YouTube Music" })).toBeVisible();
+  await expect(page.locator(".demo-sleeve")).toHaveAttribute("data-artwork-palette", "true");
+  const artworkTheme = await theme();
+  expect(artworkTheme.sleeve).not.toBe(gemini.sleeve);
+  expect(ratio(rgb(artworkTheme.text), rgb(artworkTheme.sleeve))).toBeGreaterThanOrEqual(4.5);
+  await next.click();
+  await expect(page.getByRole("heading", { name: "Helmet", exact: true })).toBeVisible();
+  expect(await theme()).toEqual(artworkTheme);
+  mixedCover = true;
+  await next.click();
+  await expect(page.getByRole("heading", { name: "N Side", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Cover from YouTube Music" })).toHaveAttribute("href",
+    "https://music.youtube.com/browse/MPREapolloFixture");
+  await next.click();
+  await expect(page.getByRole("heading", { name: "Unknown recording", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Cover from YouTube Music" })).toHaveCount(0);
 });
 
 async function mockRemoteArtwork(page: Page, includeRelated: boolean) {
@@ -1021,8 +1061,8 @@ async function mockRemoteArtwork(page: Page, includeRelated: boolean) {
     },
   } }));
   await page.route("**/api/playlists/open-artwork", async (route) => {
+    if (route.request().postDataJSON() !== publisher) return route.fulfill({ json: { artwork: null } });
     state.lookups += 1;
-    expect(route.request().postDataJSON()).toBe(publisher);
     await state.allowRuntimeCover;
     if (state.delayedUnavailable) {
       const release = state.delayedUnavailable;

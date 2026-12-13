@@ -32,7 +32,10 @@ const licensedAlbumArtwork = z.strictObject({
     artwork.source.startsWith("https://commons.wikimedia.org/")), { path: ["attribution"] });
 
 export const youtubeAlbumPlaylist = z.string().regex(/^OLAK5uy_[A-Za-z0-9_-]{10,80}$/);
+export const youtubePublicPlaylist = z.string().regex(/^PL[A-Za-z0-9_-]{11,78}$/);
+export const youtubeArtworkPlaylist = z.union([youtubeAlbumPlaylist, youtubePublicPlaylist]);
 export const youtubeAlbumVideo = z.string().regex(/^[A-Za-z0-9_-]{11}$/);
+export const youtubeArtworkTrackLookup = z.strictObject({ playlistId: youtubePublicPlaylist, videoId: youtubeAlbumVideo });
 export const youtubeAlbumBrowseId = z.string().regex(/^MPRE[A-Za-z0-9_-]{5,75}$/);
 export const youtubeAlbumArtworkUrl = z.string().max(600).regex(
   /^https:\/\/yt3\.googleusercontent\.com\/[A-Za-z0-9_-]+=[A-Za-z0-9_-]+$/,

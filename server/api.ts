@@ -3,7 +3,7 @@ import { version } from "../package.json";
 import { preferencesPatch, type UserId } from "../shared/contracts";
 import { type LyricCapabilities, lyricLookupRequest, unisonLookupRequest } from "../shared/lyric-lookup";
 import { parsePlaylistLink, type PlaylistCapabilities, playlistImportRequest, playlistLimitHeader, playlistPublisherAlbumHeader, playlistStatusHeader, spotifyAuthorizationRequest } from "../shared/playlists";
-import { publisherAlbumUrl, youtubeAlbumPlaylist } from "../shared/open-album-artwork";
+import { publisherAlbumUrl, youtubeArtworkPlaylist, youtubeArtworkTrackLookup } from "../shared/open-album-artwork";
 import { neonTypographyProviderRateGate } from "./db/typography-provider-state";
 import { resolveOpenAlbumArtwork } from "./open-album-artwork";
 import { resolveYoutubeAlbumArtwork } from "./youtube-album-artwork";
@@ -124,12 +124,14 @@ export async function handleApi(
       const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
       if (contentType !== "application/json") return error(415, "unsupported_media_type");
       const input = await readBoundedJson(request, 512);
-      const playlist = youtubeAlbumPlaylist.safeParse(input);
+      const playlist = youtubeArtworkPlaylist.safeParse(input);
+      const youtube = youtubeArtworkTrackLookup.safeParse(input).data ?? (playlist.success ? { playlistId: playlist.data } : undefined);
       const database = parseDatabaseEnv(env);
       const lookupSignal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
-      if (playlist.success) {
+      if (youtube) {
         if (!youtubeArtworkEnabled) return error(404, "not_found");
-        const cover = await resolveYoutubeAlbumArtwork(playlist.data, lookupSignal, api.playlistFetch).catch(() => undefined);
+        const cover = await resolveYoutubeAlbumArtwork(youtube, lookupSignal, api.playlistFetch)
+          .catch(() => undefined);
         if (!cover) return json({ artwork: null });
         const typography = database.success ? await (api.typography ?? neonTypographyRepository)(database.data.DATABASE_URL)
           .registerOpenArtwork(cover.artwork, AbortSignal.any([request.signal, AbortSignal.timeout(4_000)]), api.playlistFetch, cover.bytes)

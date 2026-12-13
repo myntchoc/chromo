@@ -271,9 +271,10 @@ export function typographyPresentation(
   const base = roleProfile?.direction ?? profile?.edition.direction ?? provisional ?? neutralDirection;
   const albumTitle = role === "track-title" && !preference && !roleProfile?.font && !roleProfile?.lettering &&
       (!roleProfile || roleProfile.method === "neutral-fallback") ? profile?.roles["album-title"] : undefined;
-  // Apply the album's visual approximation as display styling without transferring its attribution or lettering.
-  const coverStyle = albumTitle?.font && (albumTitle.method === "visual-match" || albumTitle.method === "visual-substitute")
-    ? albumTitle : undefined;
+  // Use the album face for an otherwise unstyled track title without transferring the album attribution or lettering.
+  const coverStyle = albumTitle?.font && albumTitle.method !== "procedural" ? albumTitle : undefined;
+  const coverStyleLabel = coverStyle && (coverStyle.method === "visual-match" || coverStyle.method === "visual-substitute"
+    ? typographyLabels["visual-substitute"] : "Album display typeface");
   const displayFont = personal && font ? font : roleProfile?.font ?? coverStyle?.font;
   const fallback = bundled && !displayFont && !roleProfile?.lettering && !preference?.fontId ? bundled : undefined;
   const observedCase = roleProfile?.observedLetterCase ?? (role !== "track-title" ? fallback?.observed?.letterCase : undefined);
@@ -283,7 +284,7 @@ export function typographyPresentation(
   return {
     label: fallback && !personal ? fallback.observed ? "Cover lettering approximation"
       : provisional ? typographyLabels.procedural : "Generated display type"
-      : typographyLabels[personal ? "manual" : coverStyle ? "visual-substitute" : automatic],
+      : coverStyleLabel ?? typographyLabels[personal ? "manual" : automatic],
     bundledFont: fallback && albumFonts[fallback.observed?.font ?? fallback.font],
     direction: {
       ...base, material: personal?.material ?? base.material,

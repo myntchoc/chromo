@@ -62,6 +62,7 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
     if (profileKind === "resolved") {
       const serverFamily = new RegExp(`Chromo-${hash}`);
       await expect(title).toHaveCSS("font-family", serverFamily);
+      await expect(page.getByRole("heading", { name: "Ride", exact: true }).locator("span")).toHaveCSS("font-family", serverFamily);
       await expect(sample).toHaveCSS("font-family", serverFamily);
       await expect(inspector.getByText("Verified original · DM Sans Regular", { exact: true })).toBeVisible();
       await expect(website).toHaveCount(0);
@@ -1062,8 +1063,8 @@ test("applies eligible remote art across a release and clears it on the next rel
   await preloadedCover;
   await expect(page.locator(".studio-youtube-layout .demo-cover img")).toHaveCount(0);
   await page.getByRole("button", { name: "Next playlist track" }).click();
-  await shuffle.click();
   await expect(page.getByRole("heading", { name: "First movement", exact: true })).toBeVisible();
+  await shuffle.click();
   const sleeve = page.locator(".demo-sleeve[data-artwork-palette]");
   await expect(sleeve.locator(".demo-cover img")).toHaveAttribute("src", coverUrl);
   await expect(sleeve).toHaveCSS("background-image", /radial-gradient.*radial-gradient/);
@@ -1115,7 +1116,9 @@ test("applies eligible remote art across a release and clears it on the next rel
   expect(state.lookups).toBe(1);
   await page.getByRole("button", { name: "Next playlist track" }).click();
   await expect(page.getByRole("heading", { name: "Next album" })).toBeVisible();
-  await expect(player.locator("#track-title .album-typography-title")).toHaveCount(0);
+  const nextTitle = player.locator("#track-title .album-typography-title");
+  await expect(nextTitle).toHaveCSS("font-family", /Instrument Serif|Archivo Black/);
+  await expect(nextTitle).not.toHaveCSS("font-family", inferredFamily);
   await expect(sleeve).toHaveCount(0);
   await expect(page.getByText("Generated recording theme", { exact: true })).toBeVisible();
   await expect(page.locator("[data-album-recognition]")).toHaveCount(0);

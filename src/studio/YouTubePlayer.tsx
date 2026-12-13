@@ -2,7 +2,7 @@ import { AlbumBackdrop, type QueueItem, StageControlOptions, StageQueue, type St
 import type { CSSProperties } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Preferences } from "../../shared/contracts";
-import { lyricLookupRequest, lrclibLookupResponse, type LyricLookupRequest } from "../../shared/lyric-lookup";
+import { lrcRedLookupResponse, lyricLookupRequest, lrclibLookupResponse, type LyricLookupRequest } from "../../shared/lyric-lookup";
 import { type Lyrics, lyricsTier, lyricsWithDisplayEnds } from "../../shared/lyric-timeline";
 import { playlistEntryUrl } from "../../shared/playlists";
 import { playlistTypographyReference, youtubeAlbumTypographyReference } from "../../shared/playlist-typography";
@@ -25,7 +25,7 @@ import { tierLabels } from "../visualizer/SourcePanel";
 import { TypographyInspector } from "../visualizer/TypographyInspector";
 import { TypographyTitle } from "../visualizer/TypographyTitle";
 import { typographyPresentation, useLyricRoleFonts, useReadingFonts, useSelectedFont, useTypographyFont, useTypographyPreference } from "../visualizer/typography";
-import { atLyricBoundary } from "../visualizer/sources";
+import { atLyricBoundary, selectLyrics, type LyricCandidate } from "../visualizer/sources";
 import { maxTimingOffsetMs } from "../visualizer/source-options";
 
 type YouTubeClock = { getCurrentTime(): number; getDuration(): number; getPlayerState(): number; seekTo(seconds: number, allowSeekAhead: boolean): void; playVideo(): void; pauseVideo(): void; destroy(): void };
@@ -88,6 +88,7 @@ export type YouTubePlayback = {
   albumReference?: ReleaseReference;
   album?: string;
   recording?: LyricLookupRequest;
+  publicRecording?: boolean;
   live: boolean;
 };
 export function youtubePlaybackFor(imported: ImportedLibrary | null, index: number): YouTubePlayback | undefined {
@@ -101,11 +102,12 @@ export function youtubePlaybackFor(imported: ImportedLibrary | null, index: numb
   const artist = item.artist ?? item.channel?.match(/^(.+) - Topic$/)?.[1];
   const albumReference = youtubeAlbumTypographyReference(origin);
   const album = item.album ?? (albumReference && artist ? title.replace(/^Album - /, "") : undefined);
-  const recording = origin?.provider === "youtube" && !imported.youtubeAuthorized && !item.youtubeVideo.broadcast
+  const publicRecording = origin?.provider === "youtube" && !imported.youtubeAuthorized && !item.youtubeVideo.broadcast;
+  const recording = publicRecording
     ? lyricLookupRequest.safeParse({ title: item.title, artist, album, durationMs: item.durationMs }).data
     : undefined;
   return { id: item.id, title: item.title, artist, album, albumReference, sourceUrl, live: item.youtubeVideo.broadcast === "live",
-    publisherAlbumUrl: item.youtubeVideo.publisherAlbumUrl, durationMs: item.durationMs, typographyReference: playlistTypographyReference(item), recording };
+    publisherAlbumUrl: item.youtubeVideo.publisherAlbumUrl, durationMs: item.durationMs, typographyReference: playlistTypographyReference(item), recording, publicRecording };
 }
 
 const noLyrics: Lyrics = { kind: "none" };
@@ -131,13 +133,12 @@ function systemAccessibility() {
   };
 }
 
-export function YouTubePlayer({ playback, profile: publishedProfile, artwork, openArt, reviewedStyle, reviewedPalette, recognitionStatus, onOpenCoverError, getToken, preferences, sourceSettingsReady, previous, next, onEnded, shuffle, lyricsEnabled, enableQueueLyrics, positionKey, positions, queueItems, sourceName, miniature, stageSettings, stageFullscreen, fullscreenControl }: {
+export function YouTubePlayer({ playback, profile: publishedProfile, artwork, openArt, reviewedStyle, reviewedPalette, recognitionStatus, onOpenCoverError, getToken, preferences, sourceSettingsReady, previous, next, onEnded, shuffle, positionKey, positions, queueItems, sourceName, miniature, stageSettings, stageFullscreen, fullscreenControl }: {
   playback: YouTubePlayback; profile?: AlbumTypographyProfile | null;
   artwork?: ReturnType<typeof usePublishedArtwork>; openArt?: ReturnType<typeof useOpenAlbumArtwork>; recognitionStatus?: "pending" | "processed"; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
   reviewedStyle?: ReturnType<typeof reviewedAlbumPresentation>; reviewedPalette?: ArtworkProfile;
   previous?: () => void; next?: () => void; onEnded?: () => void;
   shuffle?: { enabled: boolean; toggle: () => void };
-  lyricsEnabled: boolean; enableQueueLyrics: () => void;
   onOpenCoverError?: () => void;
   miniature?: boolean;
   stageSettings?: StageSettings;
@@ -145,8 +146,17 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   queueItems: QueueItem[]; sourceName?: string;
   positionKey: string; positions: Map<string, number>;
 }) {
-  const { id, title, recording, sourceUrl, live } = playback;
+  const { id, title, sourceUrl, live } = playback;
   const openCover = artwork ? undefined : openArt;
+  const verifiedAlbum = openArt?.album.license === null ? openArt.album : undefined;
+  const recording = useMemo(() => {
+    if (playback.recording || !playback.publicRecording || !verifiedAlbum) return playback.recording;
+    const prefix = `${verifiedAlbum.artist} - `;
+    const trackTitle = title.toLowerCase().startsWith(prefix.toLowerCase()) ? title.slice(prefix.length) : title;
+    return lyricLookupRequest.safeParse({
+      title: trackTitle, artist: verifiedAlbum.artist, album: verifiedAlbum.title, durationMs: playback.durationMs,
+    }).data;
+  }, [playback.recording, playback.publicRecording, playback.durationMs, title, verifiedAlbum]);
   const reference = openCover?.album.reference;
   const profile = !reference || publishedProfile?.edition.references.some((candidate) =>
     candidate.provider === reference.provider && candidate.id === reference.id) ? publishedProfile : null;
@@ -205,7 +215,8 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
     accent: Boolean(accentLight), family: titleFont.family, style: titleFont.style });
   const host = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const [lyrics, setLyrics] = useState<Exclude<Lyrics, { kind: "none" }>>();
+  const [lrclibLyrics, setLyrics] = useState<Exclude<Lyrics, { kind: "none" }>>();
+  const [redLyrics, setRedLyrics] = useState<Exclude<Lyrics, { kind: "none" }>>();
   const [position, setPosition] = useState<number>();
   const [seekPreview, setSeekPreview] = useState<number>();
   const pendingSeek = useRef<{ target: number; tolerance: number; timeout: number }>(undefined);
@@ -237,6 +248,17 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const access = useLyricAccess(recording ? getToken : undefined, "youtube");
   const canLookUp = sourceSettingsReady && !preferences.disabledLyricProviders.includes("lrclib") &&
     typeof access === "object" && access.lrclib;
+  const canLookUpLrcRed = sourceSettingsReady && !preferences.disabledLyricProviders.includes("lrc-red") &&
+    typeof access === "object" && access["lrc-red"] === true;
+  const chosenLyrics = useMemo(() => {
+    const candidates: LyricCandidate[] = [];
+    if (lrclibLyrics) candidates.push({ id: "lrclib", provider: "lrclib", label: "LRCLIB",
+      lyrics: lrclibLyrics, playbackAssetId: id, complete: true, evidence: "metadata-duration" });
+    if (redLyrics) candidates.push({ id: "lrc-red", provider: "lrc-red", label: "lrc.red",
+      lyrics: redLyrics, playbackAssetId: id, complete: true, evidence: "metadata-duration" });
+    return selectLyrics({ candidates, playbackAssetId: id, preferences });
+  }, [id, lrclibLyrics, redLyrics, preferences]);
+  const lyrics = chosenLyrics?.lyrics;
   const durationMs = recording?.durationMs;
   const timedStage = useMemo(() => {
     if (lyrics?.kind !== "timed") return undefined;
@@ -259,6 +281,8 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   useEffect(() => {
     if (canLookUp || !request.current) return;
     request.current.abort();
+    request.current = null;
+    attemptedLyrics.current = false;
     setFeedback("");
   }, [canLookUp]);
 
@@ -523,8 +547,26 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   }, [canLookUp, getToken, recording]);
 
   useEffect(() => {
-    if (lyricsEnabled && !attemptedLyrics.current) void findLyrics();
-  }, [lyricsEnabled, findLyrics]);
+    if (canLookUp && !attemptedLyrics.current) void findLyrics();
+  }, [canLookUp, findLyrics]);
+
+  useEffect(() => {
+    if (!canLookUpLrcRed || !recording || !getToken) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(9000)]);
+    void (async () => {
+      const token = await readSessionToken(getToken, signal);
+      if (!token || signal.aborted) return;
+      const response = await fetch("/api/lyrics/lookup?source=youtube&provider=lrc-red", {
+        method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(recording), credentials: "same-origin", redirect: "error", signal,
+      });
+      if (!response.ok) return;
+      const result = lrcRedLookupResponse.safeParse(await response.json()).data;
+      if (!signal.aborted && result?.kind === "match") setRedLyrics(result.lyrics);
+    })().catch(() => {});
+    return () => controller.abort();
+  }, [canLookUpLrcRed, getToken, recording]);
 
   const synced = timedStage && position !== undefined;
   const stageLyrics = synced ? timedStage : lyrics?.kind === "plain" ? lyrics : noLyrics;
@@ -574,12 +616,11 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
             reducedMotion={reducedMotion} readingFont={readingFont}
             empty={{ heading: instrumental ? "Instrumental" : !synced && timedStage ? "Waiting for playback" : "Lyrics unavailable" }} />
           <footer>
-            {canLookUp && !lyrics && <div className="studio-actions">
-              <button type="button" onClick={() => { void findLyrics(); enableQueueLyrics(); }} disabled={feedback === "Looking up lyrics…"}>Look up synced lyrics</button>
-              <small>Shares the title, artist, album, and duration of eligible tracks in this playlist with LRCLIB.</small>
-            </div>}
-            {feedback && <p role="status">{feedback}</p>}
-            {lyrics && <a href="https://lrclib.net/">Lyrics from LRCLIB</a>}
+            {canLookUp && !lyrics && !instrumental && feedback && feedback !== "Looking up lyrics…" &&
+              <button type="button" onClick={() => void findLyrics()}>Retry synced lyric lookup</button>}
+            {feedback && !lyrics && <p role="status">{feedback}</p>}
+            {chosenLyrics?.provider === "lrclib" && <a href="https://lrclib.net/">Lyrics from LRCLIB</a>}
+            {chosenLyrics?.provider === "lrc-red" && <a href="https://lrc.red/">Lyrics from lrc.red</a>}
           </footer>
         </section>
       </div>

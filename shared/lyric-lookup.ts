@@ -4,7 +4,7 @@ import { normalizedLyricsSchema } from "./normalized-lyrics";
 const text = z.string().trim().min(1).max(300);
 const cueMs = z.number().int().min(0).max(3_600_000);
 
-export const lyricCapabilities = z.strictObject({ lrclib: z.boolean(), unison: z.boolean() });
+export const lyricCapabilities = z.strictObject({ lrclib: z.boolean(), unison: z.boolean(), "lrc-red": z.boolean().optional() });
 export type LyricCapabilities = z.infer<typeof lyricCapabilities>;
 
 export const lyricLookupRequest = z.strictObject({
@@ -35,6 +35,11 @@ export const lrclibLookupResponse = z.discriminatedUnion("kind", [
   timeout,
 ]);
 export type LrclibLookupResult = z.infer<typeof lrclibLookupResponse>;
+export const lrcRedLookupResponse = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("match"), lyrics: normalizedLyrics }),
+  noMatch, limited, unavailable, timeout,
+]);
+export type LrcRedLookupResult = z.infer<typeof lrcRedLookupResponse>;
 
 export const recordingIsrc = z.string().max(24).transform((value) => value.trim().replaceAll("-", "").toUpperCase())
   .pipe(z.string().regex(/^[A-Z]{2}[A-Z0-9]{3}\d{7}$/));

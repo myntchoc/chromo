@@ -176,6 +176,7 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
     const bob = token("user_bob");
     const profile = await handleApi(request("/api/me", alice), env, services);
     expect(profile.status).toBe(200);
+    expect(profile.headers.get("cache-control")).toBe("no-store");
     const identity = await profile.json();
     expect(identity).toMatchObject({ userId: "user_alice", profileCreatedAt: expect.any(String) });
     expect(await (await handleApi(request("/api/me", alice), env, services)).json()).toEqual(identity);
@@ -187,6 +188,7 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
 
     const created = await patch(alice, { reducedMotion: true });
     expect(created.status).toBe(200);
+    expect(created.headers.get("cache-control")).toBe("no-store");
     expect(await created.json()).toMatchObject({ preferencesVersion: 1, reducedMotion: true });
     const updated = await patch(alice, { manualLyricOffsetMs: -600 });
     expect(await updated.json()).toMatchObject({ preferencesVersion: 2, reducedMotion: true, manualLyricOffsetMs: -600 });
@@ -197,6 +199,7 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
     const concurrent = await Promise.all([patch(alice, { themeIntensity: "low" }), patch(alice, { preferWordSync: false })]);
     expect(concurrent.map((response) => response.status)).toEqual([200, 200]);
     const saved = await handleApi(request("/api/preferences", alice), env, services);
+    expect(saved.headers.get("cache-control")).toBe("no-store");
     expect(await saved.json()).toMatchObject({
       preferencesVersion: 4, reducedMotion: true, manualLyricOffsetMs: -600, themeIntensity: "low", preferWordSync: false,
     });

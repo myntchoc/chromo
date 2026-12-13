@@ -26,7 +26,6 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm run lint
-      - run: python3 -B -m unittest discover -s scripts/ci
       - run: npm run db:check
       - run: npm test -- --maxWorkers="$CHROMO_CI_WORKERS" --hookTimeout=60000 --testTimeout=30000
       - run: npm run test:pages
@@ -34,6 +33,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
+      - run: python -B -m unittest discover -s scripts/ci
       - name: Test typography catalog, recognition, and scoring
         run: |
           python -m venv "$RUNNER_TEMP/typography-venv"

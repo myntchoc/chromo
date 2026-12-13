@@ -84,13 +84,19 @@ def containers():
 
 
 def remove_registration(name):
-    for runner in registrations():
-        if runner["name"] == name:
-            try:
-                api(f'/actions/runners/{runner["id"]}', method="DELETE")
-            except ValueError as error:
-                if "HTTP 404" not in str(error):
-                    raise
+    for attempt in range(3):
+        runner = next((runner for runner in registrations() if runner["name"] == name), None)
+        if runner is None:
+            return
+        try:
+            api(f'/actions/runners/{runner["id"]}', method="DELETE")
+            return
+        except ValueError as error:
+            if "HTTP 404" in str(error):
+                return
+            if "HTTP 422" not in str(error) or attempt == 2:
+                raise
+            time.sleep(2)
 
 
 def cleanup():
@@ -330,6 +336,7 @@ def execute(args, key, slots, image, image_bytes, evidence):
                    merge=args.merge_sha, profile=args.profile, mode=args.mode, slots=slots, imageBytes=image_bytes)
     print(f"https://github.com/{REPO}/actions/runs/{args.run_id}/attempts/{attempt}", flush=True)
     active, handled, failures, issued = {}, {}, {}, {}
+    retry_after = {}
     start = last_trust_check = time.monotonic()
     while not stopping and not (STATE / f"{key}.stop").exists():
         require(time.monotonic() - start < 2 * 60 * 60, "CI session reached its two-hour deadline")
@@ -358,6 +365,7 @@ def execute(args, key, slots, image, image_bytes, evidence):
                 if job["status"] == "queued":
                     failures[job["id"]] = failures.get(job["id"], 0) + 1
                     require(failures[job["id"]] < 2, "Runner failed to accept a job twice")
+                    retry_after[job["id"]] = time.monotonic() + 15
                 continue
             try:
                 sample = sample_runner(runner)
@@ -385,6 +393,7 @@ def execute(args, key, slots, image, image_bytes, evidence):
             evidence.write("verification-success")
             return
         queued = [job for job in jobs if job["name"] in JOBS and job["status"] == "queued"
+                  and time.monotonic() >= retry_after.get(job["id"], 0)
                   and job["id"] not in {runner["job"] for runner in active.values()}]
         for index in reversed(range(len(slots))):
             if index in active or stopping:
@@ -393,10 +402,10 @@ def execute(args, key, slots, image, image_bytes, evidence):
             candidates = [job for job in queued if job["name"] in LIGHT] if slot.get("lightOnly") else queued
             if not candidates:
                 continue
-            # Start the four independent browser jobs first, keeping the light slot
-            # available for scans and the required downstream verification gate.
-            job = min(candidates, key=lambda job: (not job["name"].startswith("Browser"),
-                                                   job["name"] not in LIGHT, job["name"]))
+            # Start a browser shard alongside the scan, then validate the non-browser
+            # suite before spending the rest of the session on the browser matrix.
+            priority = {"Browser tests (shard 1/4)": 0, "checks": 1}
+            job = min(candidates, key=lambda job: (priority.get(job["name"], 2), job["name"]))
             check_trust()
             last_trust_check = time.monotonic()
             authorize(args, api(path))
@@ -496,6 +505,19 @@ def main():
         ids = containers()
         if ids:
             print(docker("stats", "--no-stream", *ids).strip())
+        active = STATE / "active"
+        if active.exists():
+            key = active.read_text()
+            require(re.fullmatch(r"[0-9]+-[a-f0-9]{12}", key), "Invalid active session identifier")
+            evidence = STATE / f"{key}.jsonl"
+            if evidence.exists():
+                for line in reversed(evidence.read_text().splitlines()):
+                    sample = json.loads(line)
+                    if sample["event"] == "sample":
+                        memory = sample["aggregateMemoryBytes"] / MIB
+                        cpu = sum(runner["cpu.stat"]["usage_usec"] for runner in sample["runners"]) / 1e6
+                        print(f"Latest aggregate sample: {memory:.1f} MiB and {cpu:.1f} CPU-seconds across live runners.")
+                        break
         print(f"Active containers: {len(ids)}. Host memory free: {host_pressure()}%.")
     elif args.command == "status":
         print(json.dumps({"containers": containers(), "registrations": [

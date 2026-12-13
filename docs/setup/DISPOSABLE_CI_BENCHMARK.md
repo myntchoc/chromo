@@ -1,0 +1,42 @@
+# Disposable CI benchmark
+
+## Host and historical baseline
+
+The test host was a Mac16,12 with 10 ARM64 cores, 16 GiB of RAM, and 70 GiB of free APFS space at discovery. Docker Desktop assigned its ARM64 VM 10 vCPUs, 8 GiB of RAM, and a 300-second Resource Saver timeout. Initial system-wide free memory was 41%, and the VM was asleep before the build. VM allocation describes available capacity. The local session counters measure runner cgroup consumption. Unrelated stopped containers, volumes, and global Docker allocations were left alone.
+
+| Reference | Duration | Observed behavior |
+| --- | ---: | --- |
+| [Earlier hosted verification](https://github.com/myntchoc/chromo/actions/runs/49014484765) | 11m 12s | Hosted jobs ran in parallel. WebKit shard 3 took 11m 04s and was the longest job. The x64 npm cache restored in about 2 seconds for `checks`. |
+| [Hosted attempt after quota exhaustion](https://github.com/myntchoc/chromo/actions/runs/49056827739) | 5s | Failed before any job obtained a runner. The GitHub Actions budget page showed $0.00 of $0.00 spent and usage blocked. |
+| [PR #37 native ARM64](https://github.com/myntchoc/chromo/actions/runs/49057333412/attempts/2) | 23m 56s from run creation | All seven verification jobs passed on one runner registration. Browser jobs took 3m 12s to 4m 26s. The 257 MiB ARM64 npm cache took about 25 seconds to restore for shard 4, followed by 6 seconds for npm install. No host or cgroup measurements were collected for this historical run. |
+| [First constrained pilot](https://github.com/myntchoc/chromo/actions/runs/49078866521/attempts/1) | Cancelled during the Chromium shard | The runner used 482 sampled CPU-seconds and 803.8 sampled GiB-seconds. Sampled peak memory was 1.967 GiB at a 2 GiB limit, without OOM. The Chromium job spent 52 seconds installing dependencies and ran browser tests for 422 seconds before cancellation. |
+
+During the pilot, the warmed npm cache used 258 MiB of job-local scratch after installation. Removing it during the browser step reduced `memory.current` from 1,881,853,952 to 1,613,066,240 bytes. The workflow now discards the installation cache before browser and other test steps. Each fresh runner still installs npm packages from the lockfile and verifies their integrity.
+
+The comparison uses native ARM64, with no AMD64 emulation. The historical hosted x64 result had a different runner fleet and is context for the historical queue and cache behavior.
+
+## Lifecycle tests
+
+- A second controller invocation was refused while the build held the host lock.
+- Cancelling the first live Chromium job caused GitHub to report it cancelled and removed its JIT registration. The existing `always()` gate could still queue. A local stop and force-cancel cleared that attempt. The terminal checks showed zero Chromo CI containers and zero repository runner registrations.
+- A forced controller exit immediately after JIT registration left one stopped container and one offline registration. `ci:cleanup` removed both.
+- [Mismatched-revision test](https://github.com/myntchoc/chromo/actions/runs/49080048518/job/150972758243) assigned a JIT runner to a real security job with a deliberately incorrect approval SHA. GitHub reported a failure in **Set up runner**. Checkout, Git history scanning, and npm audit were skipped. Cleanup returned to zero registrations.
+
+## Parallel limit trial
+
+[Attempt 2](https://github.com/myntchoc/chromo/actions/runs/49080048518/attempts/2) started two Chromium jobs together at 0.937 vCPU, 1.875 GiB, and one test worker per slot. Both approved jobs passed the pre-job identity hook. Live cgroups showed `cpu.max=93700 100000`, `memory.max=2013265920`, `memory.swap.max=0`, and `pids.max=384` for each container.
+
+Both Chromium jobs produced a 30-second timeout trace for the native YouTube player test. The controllers recorded zero OOMs. The captured data before cancellation included 1,767 CPU-seconds, 2,999 GiB-seconds, 3.587 GiB peak aggregate memory, and 31% minimum host free memory. The fixture timed out while Playwright was issuing browser interactions, so this workload rejected the two-heavy-job configuration. The benchmark did not relax assertions or test deadlines. The controller used 9.7 MiB RSS in a host sample during the run.
+
+## Workload sizing
+
+The focused comparison reran the same native-player test from revision `af24d0d5` in Chromium desktop and WebKit tablet. Both probes used the same immutable browser image, one Playwright worker, and a fresh npm install. The browser column includes Playwright's reported run time. Container CPU use includes npm and the two tests.
+
+| Heavy slot | Result | Browser time | Container CPU | Peak container memory |
+| --- | --- | ---: | ---: | ---: |
+| 1.875 vCPU, 3.75 GiB | 2 passed | 44.5 s | 106.55 CPU-s | 2.075 GiB |
+| 1.625 vCPU, 3 GiB | 2 passed | 43.6 s | 97.89 CPU-s | 2.010 GiB |
+
+The selected profile reserves 1.625 vCPU and 3 GiB for one heavy job. A second slot can use 0.25 vCPU and 768 MiB for the security scan or verification gate. This retains a means to overlap the fast jobs with a browser or the checks job without putting two heavy browser jobs on sub-core slots. The focused timing difference is based on one probe per profile. The full-workflow GitHub evidence and raw sample summary are linked from [PR #40](https://github.com/myntchoc/chromo/pull/40).
+
+The prebuilt image occupied 2.858 GB of logical image size and 734 MB of compressed content. The on-demand image measured 2.034 GB logical and 499 MB compressed. The first clean prebuilt preparation took 368 seconds, including registry downloads and Docker export. On the later cached build, the prebuilt target took 68 seconds and the tools target reused those common layers and exported in 3 seconds.

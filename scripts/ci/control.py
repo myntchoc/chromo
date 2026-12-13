@@ -276,7 +276,7 @@ def create_runner(job, slot, image, args, run, evidence):
         "--user", "10001:10001", "--read-only", "--cap-drop=ALL",
         "--security-opt=no-new-privileges", "--network=bridge", "--cgroupns=private",
         "--restart=no", "--log-driver=none", "--pids-limit=384", "--shm-size=128m",
-        "--cpus", str(slot["cpuMillis"] / 1000), "--cpuset-cpus=0-1", "--env", "LP_NUM_THREADS=1",
+        "--cpus", str(slot["cpuMillis"] / 1000), "--env", "LP_NUM_THREADS=1",
         "--memory", f'{slot["memoryMiB"]}m', "--memory-swap", f'{slot["memoryMiB"]}m',
         "--env", f'CHROMO_CI_WORKERS={slot["workers"]}', "--env", f"CHROMO_CI_BROWSER_MODE={mode}",
         "--env", f"CHROMO_RUN={run_id}", "--env", f"CHROMO_ATTEMPT={attempt}",
@@ -367,6 +367,20 @@ def job_record(job):
             } | {"steps": [step_record(step) for step in job["steps"]]}
 
 
+def allocate_slot(profile, index, active, name, scan_done):
+    slots = POLICY["profiles"][profile]
+    slot = slots[index]
+    # After the scan, the gate depends on every browser shard. Its CPU
+    # allocation can be used by each new browser until the gate is eligible.
+    if profile == "mixed" and scan_done and not active and name.startswith("Browser tests"):
+        slot = dict(slot, cpuMillis=sum(item["cpuMillis"] for item in slots))
+    for key, ceiling in POLICY["aggregate"].items():
+        allocated = sum(runner["slot"][key] for runner in active.values())
+        require(allocated + slot[key] + POLICY["controllerReserve"][key] <= ceiling,
+                f"Active runners exceed the aggregate {key} budget")
+    return slot
+
+
 def execute(args, key, slots, image, image_bytes, evidence, budget):
     path = f"/actions/runs/{args.run_id}"
     run = api(path)
@@ -435,6 +449,7 @@ def execute(args, key, slots, image, image_bytes, evidence, budget):
             evidence.write("verification-success")
             return
         queued = [job for job in jobs if job["name"] in JOBS and job["status"] == "queued"
+                  and not (active and job["name"] == "verify")
                   and time.monotonic() >= retry_after.get(job["id"], 0)
                   and job["id"] not in {runner["job"] for runner in active.values()}]
         for index in reversed(range(len(slots))):
@@ -444,10 +459,11 @@ def execute(args, key, slots, image, image_bytes, evidence, budget):
             candidates = [job for job in queued if job["name"] in LIGHT] if slot.get("lightOnly") else queued
             if not candidates:
                 continue
-            # Start a browser shard alongside the scan, then validate the non-browser
-            # suite before spending the rest of the session on the browser matrix.
-            priority = {"Browser tests (shard 1/4)": 0, "checks": 1}
-            job = min(candidates, key=lambda job: (priority.get(job["name"], 2), job["name"]))
+            priority = ({"checks": 0, "Browser tests (shard 3/4)": 1, "Browser tests (shard 4/4)": 2}
+                        if args.profile == "mixed" else {"Browser tests (shard 1/4)": 0})
+            job = min(candidates, key=lambda job: (priority.get(job["name"], 3), job["name"]))
+            scan_done = any(item["name"] == "repo-security" for item in handled.values())
+            slot = allocate_slot(args.profile, index, active, job["name"], scan_done)
             check_trust()
             last_trust_check = time.monotonic()
             authorize(args, api(path))

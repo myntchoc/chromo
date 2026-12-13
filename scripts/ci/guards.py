@@ -137,8 +137,8 @@ def validate_container(info, slot, image):
     memory = slot["memoryMiB"] * MIB
     require(info["Image"] == image and config["User"] == "10001:10001"
             and config["Labels"].get(OWNER_LABEL) == "1", "Unexpected runner image or user")
-    require(host["CpusetCpus"] == "0-1" and "LP_NUM_THREADS=1" in config["Env"],
-            "Runner CPU affinity or rendering threads changed")
+    require("LP_NUM_THREADS=1" in config["Env"],
+            "Runner rendering threads changed")
     require(host["NanoCpus"] == slot["cpuMillis"] * 1_000_000 and host["Memory"] == memory
             and host["MemorySwap"] == memory and host["PidsLimit"] == 384
             and host["ShmSize"] == 128 * MIB, "Docker did not apply the resource limits")

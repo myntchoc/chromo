@@ -37,7 +37,7 @@ The focused comparison reran the same native-player test from revision `af24d0d5
 | 1.875 vCPU, 3.75 GiB | 2 passed | 44.5 s | 106.55 CPU-s | 2.075 GiB |
 | 1.625 vCPU, 3 GiB | 2 passed | 43.6 s | 97.89 CPU-s | 2.010 GiB |
 
-The selected profile reserves 1.625 vCPU and 3 GiB for one heavy job. A second slot can use 0.25 vCPU and 768 MiB for the security scan or verification gate. This retains a means to overlap the fast jobs with a browser or the checks job without putting two heavy browser jobs on sub-core slots. The focused timing difference is based on one probe per profile. The full-workflow GitHub evidence and raw sample summary are linked from [PR #40](https://github.com/myntchoc/chromo/pull/40).
+The initial mixed profile reserved 1.625 vCPU and 3 GiB for one heavy job. A second slot can use 0.25 vCPU and 768 MiB for the security scan or verification gate. This retains a means to overlap the fast jobs with a browser or the checks job without putting two heavy browser jobs on sub-core slots. The focused timing difference is based on one probe per profile. The full-workflow GitHub evidence and raw sample summary are linked from [PR #40](https://github.com/myntchoc/chromo/pull/40).
 
 The prebuilt image occupied 2.858 GB of logical image size and 734 MB of compressed content. The on-demand image measured 2.034 GB logical and 499 MB compressed. The first clean prebuilt preparation took 368 seconds, including registry downloads and Docker export. On the later cached build, the prebuilt target took 68 seconds and the tools target reused those common layers and exported in 3 seconds.
 
@@ -56,7 +56,7 @@ Before splitting those cases, I repeated the two affected WebKit desktop tests t
 | All 10, default renderer | 3/4 | 1.5 min | 42 s | 190.60 s | 150.18 s | 2,142,478,336 B |
 | CPUs 0–1, one Mesa thread | 4/4 | 1.4 min | 27 s | 160.77 s | 15.56 s | 2,164,629,504 B |
 
-The two-CPU affinity and `LP_NUM_THREADS=1` are applied together. The probe cannot attribute the difference to either setting alone. The two player timings in the second probe were 27.8 and 24.9 seconds. That narrow margin motivated the fixture split. The CPU figures include setup, whose duration varied across runs. Throttled time is the cgroup counter across threads and can exceed elapsed time.
+The two-CPU affinity and `LP_NUM_THREADS=1` were applied together in this trial. The probe cannot attribute the difference to either setting alone. The two player timings in the second probe were 27.8 and 24.9 seconds. That narrow margin motivated the fixture split. The CPU figures include setup, whose duration varied across runs. Throttled time is the cgroup counter across threads and can exceed elapsed time.
 
 At `91f1d4ca`, the next probe ran the delayed-cover case and all three native-player scenarios on Chromium desktop, WebKit desktop and WebKit compact. To reproduce, use a fresh archive of that commit in the prebuilt image at 1.625 vCPU and 3 GiB with the two-CPU affinity and one Mesa thread. Install locked dependencies as in the workflow, then run the command below with each worker count.
 
@@ -70,3 +70,17 @@ npm run test:browser -- --workers=1 --reporter=list --project=chromium-desktop -
 | 2 | 12/12 | 1.8 min | 25.3 s | 27 s | 210.38 s | 36.43 s | 2,596,691,968 B |
 
 One worker leaves more memory and time before the test deadline. Two workers showed no browser throughput gain at Playwright’s reported precision. The faster dependency setup in the two-worker trial precludes attributing the lower total CPU to worker count.
+
+## Final scheduling choice
+
+[Chromium shard 1](https://github.com/myntchoc/chromo/actions/runs/49094623082/job/151018784043) took 22m 53s with fixed affinity, including 187 passes and two remote artwork timeouts. Earlier mixed runs took 13m 53s and 14m 09s. Host load varied. To check affinity independently, the next probes repeated the same remote artwork test on Chromium desktop, Chromium compact and WebKit desktop at `5c8d1617` using one worker.
+
+| vCPU / GiB | CPU placement and Mesa threads | Passed | Browser time | CPU including npm | Peak bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1.625 / 3 | 0–1, one | 1/3 | 1.8 min | 214.53 s | 2,118,467,584 |
+| 1.625 / 3 | Scheduler, one | 2/3 | 1.6 min | 199.76 s | 2,099,003,392 |
+| 1.875 / 3.75 | Scheduler, default | 2/3 | 1.7 min | 222.82 s | 2,083,213,312 |
+
+Fixed affinity lost on time, reliability, CPU and peak memory in the matched 1.625 vCPU comparison. Both unpinned trials still exceeded WebKit’s 30-second deadline across two playlist imports. Each import now runs in its own test with the same assertions and deadline. The six resulting cases passed at 1.875 vCPU and 3 GiB with one Mesa thread, peaking at 1,872,506,880 bytes. Browser time was 1.5 minutes and the longest case took 24.5 seconds. This probe also ran type checking and linting so its 215.84 CPU-seconds include extra work.
+
+The final mixed profile overlaps checks with security. Once the scan completes, no other independent lightweight job can start before all browser shards finish. A new browser can therefore use both slots’ CPU quotas while keeping the 3 GiB memory cap. The controller rechecks the sum of live and proposed allocations before every admission. The gate waits for cleanup of the last browser. This choice preserves measured overlap capacity and prioritizes headroom on the longest tests. The full workflow measurements in PR #40 give the cost per successful run.

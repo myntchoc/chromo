@@ -31,6 +31,17 @@ class Guards(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "CPU reserve"):
                 budget.enforce(6.125, 180 * MIB, provisioning=True)
 
+    def test_mixed_allocation(self):
+        browser = "Browser tests (shard 3/4)"
+        scan = control.allocate_slot("mixed", 1, {}, "repo-security", False)
+        checking = control.allocate_slot("mixed", 0, {1: {"slot": scan}}, "checks", False)
+        self.assertEqual(scan["cpuMillis"] + checking["cpuMillis"], 1875)
+        self.assertEqual(control.allocate_slot("mixed", 0, {}, browser, False)["cpuMillis"], 1625)
+        solo = control.allocate_slot("mixed", 0, {}, browser, True)
+        self.assertEqual((solo["cpuMillis"], solo["memoryMiB"]), (1875, 3072))
+        with self.assertRaisesRegex(ValueError, "aggregate cpuMillis"):
+            control.allocate_slot("mixed", 1, {0: {"slot": solo}}, "verify", True)
+
     def test_policy(self):
         validate_policy(control.POLICY)
         for mutation in ("overspend", "memory", "ceiling", "concurrency", "invalid"):
@@ -97,7 +108,7 @@ class Guards(unittest.TestCase):
         slot = control.POLICY["profiles"]["single"][0]
         memory = slot["memoryMiB"] * MIB
         host = {
-            "CpusetCpus": "0-1", "NanoCpus": 1_000_000_000, "Memory": memory, "MemorySwap": memory,
+            "NanoCpus": 1_000_000_000, "Memory": memory, "MemorySwap": memory,
             "PidsLimit": 384, "ShmSize": 128 * MIB, "ReadonlyRootfs": True,
             "Privileged": False, "CapDrop": ["ALL"], "SecurityOpt": ["no-new-privileges"],
             "CgroupnsMode": "private", "NetworkMode": "bridge", "RestartPolicy": {"Name": "no"},
@@ -111,7 +122,7 @@ class Guards(unittest.TestCase):
             "Privileged": True, "Binds": ["/var/run/docker.sock:/var/run/docker.sock"],
             "RestartPolicy": {"Name": "always"}, "MemorySwap": -1,
             "ReadonlyRootfs": False, "Tmpfs": {}, "LogConfig": {"Type": "json-file"},
-            "CpusetCpus": "", "NanoCpus": 3_000_000_000, "PidsLimit": -1,
+            "NanoCpus": 3_000_000_000, "PidsLimit": -1,
         }.items():
             with self.subTest(key=key), self.assertRaises(ValueError):
                 validate_container(dict(info, HostConfig=dict(host, **{key: value})), slot, image)

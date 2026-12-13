@@ -7,7 +7,7 @@ import { isThemeRecipe, mascotPalettes, type ThemeRecipe } from "./palette";
 import type { PlaybackTrack } from "./playback";
 import type { AlbumTypographyProfile } from "../../shared/typography";
 import { TypographyInspector } from "./TypographyInspector";
-import type { useTypographyPreference } from "./typography";
+import type { typographyPresentation, useTypographyPreference } from "./typography";
 import "./album-inspector.css";
 
 const themes = Object.keys(albumLabels).filter(isThemeRecipe);
@@ -17,7 +17,7 @@ const colorRoles = [
   ["Accent", "--inspect-accent"], ["Active lyric", "--inspect-lyric"], ["Chromo", "--inspect-mascot"],
 ];
 
-export function AlbumThemeInspector({ track, album, recipe, fontId, local, override, readingFont, preferReadingFont, onOverride, onBack, typography, albumPreference, trackPreference, canLookup, onLookup, getToken }: {
+export function AlbumThemeInspector({ track, album, recipe, fontId, local, override, readingFont, preferReadingFont, onOverride, onBack, typography, bundled, albumPreference, trackPreference, canLookup, onLookup, getToken }: {
   track: PlaybackTrack;
   album: string;
   recipe: ThemeRecipe;
@@ -29,6 +29,7 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
   onOverride: (theme: ThemeRecipe | undefined) => void;
   onBack: () => void;
   typography?: AlbumTypographyProfile | null;
+  bundled?: Parameters<typeof typographyPresentation>[5];
   albumPreference: ReturnType<typeof useTypographyPreference>;
   trackPreference: ReturnType<typeof useTypographyPreference>;
   canLookup: boolean;
@@ -42,7 +43,7 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
   const theme = preview ?? recipe;
   const coverTheme = preview ?? track.theme;
   const title = preview ? albumLabels[preview] : album;
-  const { artwork, reading, unavailable, canReadLettering, readLettering, scan } = local;
+  const { artwork, reading, unavailable, canReadLettering, retryLettering, scan } = local;
   const palette = !override && artwork?.profile.palette;
   const mascot = palette ? palette.mascot : mascotPalettes[theme];
   const font = albumFonts[preview ? recipeFonts[preview] : fontId];
@@ -103,8 +104,8 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
           {provenance}
         </MascotStatus>
         {demo ? <p className="album-font-preview">{font.name}</p> : <>
-          <TypographyInspector text={album} getToken={getToken} profile={typography} preference={albumPreference} provisional={override ? undefined : artwork?.direction} />
-          <TypographyInspector text={track.title} titleRole="track-title" profile={typography} preference={trackPreference}
+          <TypographyInspector text={album} getToken={getToken} profile={typography} preference={albumPreference} bundled={bundled} provisional={override ? undefined : artwork?.direction} />
+          <TypographyInspector text={track.title} titleRole="track-title" profile={typography} preference={trackPreference} bundled={bundled}
             provisional={override ? undefined : artwork?.direction} />
           {canLookup && <button type="button" onClick={onLookup}>Check the catalog for this cover</button>}
           {canLookup && <p>Shares a fingerprint of the cover with Chromo.</p>}
@@ -116,13 +117,13 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
           <p>Timed lines glide upward during playback when motion is enabled. Words fill as they are sung when word timing is available.</p>
         </div>}
         {canReadLettering && !override && <div className="album-inspector-ocr">
-          <button type="button" onClick={readLettering} aria-disabled={scan?.kind === "reading"}>Read cover lettering</button>
+          {scan?.kind === "unavailable" && <button type="button" onClick={retryLettering}>Retry cover lettering</button>}
           <p role="status">
             {scan?.kind === "reading" ? "Reading cover lettering on this device…"
               : scan?.kind === "found" ? `Read “${scan.result.text}” on the cover.`
               : scan?.kind === "empty" ? "No clear English lettering found."
               : scan?.kind === "unavailable" ? "Cover lettering could not be read. You can try again."
-              : "Select this only if you have permission to analyze the cover. Reads English lettering on this device."}
+              : "Cover lettering is analyzed on this device."}
           </p>
         </div>}
         <button ref={overrideTrigger} type="button" className="album-inspector-override"

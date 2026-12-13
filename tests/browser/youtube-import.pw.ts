@@ -886,7 +886,7 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
   await expect(page.frameLocator('iframe[title="Static"]').getByRole("button", { name: "Play video" })).toBeVisible();
   await page.getByRole("button", { name: "Album typography" }).click();
   await expect(page.getByText("Palette generated from album metadata.", { exact: true })).toBeVisible();
-  await expect(page.getByText(/Display type chosen by Chromo/)).toBeVisible();
+  await expect(page.getByText(/Generated display type for the track title/)).toBeVisible();
   const gemini = await theme();
   const rgb = (color: string): Rgb => {
     const [red = NaN, green = NaN, blue = NaN] = color.match(/\d+/g)?.map(Number) ?? [];

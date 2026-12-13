@@ -1362,15 +1362,17 @@ test("local artwork changes the album theme and keeps the title readable", async
   expect(colors.size).toBe(3);
 });
 
-for (const { face, lettering, height, baseline } of [
+for (const { face, lettering, height, baseline, album } of [
   { face: "bold 66px Georgia, serif", lettering: "FIELD NOTES", height: 1024, baseline: 160 },
   { face: "66px Arial, sans-serif", lettering: "STILL WATER", height: 512, baseline: 292 },
   { face: "66px Courier New, monospace", lettering: "FIELD NOTES", height: 512, baseline: 292 },
+  { face: '46px "Archivo Black"', lettering: "NIGHT GARDEN", height: 512, baseline: 292, album: "Night Garden" },
 ]) {
-  test(`the on-device cover reader reports lettering without claiming a typeface or changing the palette (${face})`, async ({ page }) => {
+  test(`cover lettering is analyzed automatically without changing the palette (${face})`, async ({ page }) => {
     const audio = Buffer.from(await demoAudio(50).arrayBuffer());
     await page.goto("/local-audio");
-    const cover = await page.evaluate(({ face, lettering, height, baseline }) => {
+    const cover = await page.evaluate(async ({ face, lettering, height, baseline }) => {
+      await document.fonts.load(face, lettering);
       const canvas = document.createElement("canvas");
       canvas.width = 512;
       canvas.height = height;
@@ -1386,6 +1388,7 @@ for (const { face, lettering, height, baseline } of [
     }, { face, lettering, height, baseline });
     await page.getByLabel("Audio file", { exact: true }).setInputFiles({ name: "original-demo.wav", mimeType: "audio/wav", buffer: audio });
     await page.getByLabel("Recording title", { exact: true }).fill("A different title");
+    if (album) await page.getByLabel("Album", { exact: true }).fill(album);
     await page.getByLabel("Album artwork (optional)", { exact: true }).setInputFiles({
       name: "original-cover.png", mimeType: "image/png", buffer: Buffer.from(cover, "base64"),
     });
@@ -1396,12 +1399,12 @@ for (const { face, lettering, height, baseline } of [
     const palette = await stage.evaluate((element) => getComputedStyle(element).backgroundColor);
     await page.getByRole("button", { name: "Album theme", exact: true }).click();
     await expect(page.getByText(/palette comes from your artwork/)).toBeVisible();
-    await page.getByRole("button", { name: "Read cover lettering" }).click();
     await expect(page.getByText(`Read “${lettering}” on the cover.`)).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText("Artwork-inspired").first()).toBeVisible();
+    await expect(page.getByText(album ? "Cover lettering approximation · Archivo Black" : /Artwork-inspired ·/).first()).toBeVisible();
     await page.getByRole("button", { name: "Back to lyrics", exact: true }).filter({ visible: true }).click();
     await expect.poll(() => stage.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(palette);
     await expect.poll(() => stage.evaluate((element) => getComputedStyle(element).getPropertyValue("--display-style"))).toBe("normal");
+    if (album) await expect(stage.getByRole("heading", { name: "A different title" }).locator("span")).toHaveCSS("font-family", /Archivo Black/);
   });
 }
 
@@ -1423,6 +1426,7 @@ test("local cover and palette stay usable while cover lettering is unavailable",
     name: "original-cover.png", mimeType: "image/png", buffer: await coverPng(page, "#f5ddaf"),
   });
   try {
+    const matching = page.waitForRequest(matcher);
     await page.getByRole("button", { name: "Open player" }).click();
     const sleeve = page.locator(".demo-sleeve");
     await expect(sleeve.locator(".demo-now-playing .demo-cover img")).toBeVisible();
@@ -1432,9 +1436,7 @@ test("local cover and palette stay usable while cover lettering is unavailable",
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await expect.poll(() => page.locator("audio").evaluate((audio) => audio instanceof HTMLAudioElement && audio.currentTime)).toBeGreaterThan(0.5);
 
-    const matching = page.waitForRequest(matcher);
     await page.getByRole("button", { name: "Album theme", exact: true }).click();
-    await page.getByRole("button", { name: "Read cover lettering" }).click();
     await matching;
     release();
     await expect(page.getByText("Cover lettering could not be read. You can try again.")).toBeVisible();

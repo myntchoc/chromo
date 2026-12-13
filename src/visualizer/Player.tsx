@@ -22,7 +22,7 @@ import { LyricStage } from "./LyricStage";
 import { LyricTranscript } from "./LyricTranscript";
 import { needsReadingFont, needsReadingFontForText } from "./lyric-layout";
 import { type ArtworkCache, artworkFont, useLocalArtwork } from "./local-artwork";
-import { listeningColors, sleeveColors, type ThemeRecipe } from "./palette";
+import { generatedPalette, listeningColors, sleeveColors, type ThemeRecipe } from "./palette";
 import { TypographyTitle } from "./TypographyTitle";
 import { typographyPresentation, useLocalTypographyRelease, useLyricRoleFonts, useReadingFonts, useSelectedFont, useTypographyFont,
   useTypographyPreference, useTypographyProfile } from "./typography";
@@ -307,13 +307,25 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
     message: !fullscreen.active || fullscreen.controls ? emptyMessage : undefined,
   } : undefined;
 
-  const local = useLocalArtwork(artworks, localTrack, embedded.media?.cover, embedded.reading);
+  const localCover = localTrack?.artwork ?? embedded.media?.cover;
+  const localRelease = useLocalTypographyRelease(localCover, localTrack?.artist ?? "", localTrack?.album ?? "", track.title);
+  const local = useLocalArtwork(artworks, localTrack, embedded.media?.cover, embedded.reading, localRelease.hash);
   const { artwork } = local;
   const automaticRecipe = artwork?.profile.recipe ?? track.theme;
   const recipe = options.theme ?? automaticRecipe;
   const fontId = track.kind === "demo" ? recipeFonts[recipe] : artworkFont(recipe, options.theme);
-  const localCover = localTrack?.artwork ?? embedded.media?.cover;
-  const localRelease = useLocalTypographyRelease(localCover, localTrack?.artist ?? "", localTrack?.album ?? "", track.title);
+  const coverMatch = local.scan?.kind === "found" ? local.scan : undefined;
+  const generatedRecipe = useMemo(() => generatedPalette([
+    (localTrack?.artist ?? "").normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " "),
+    (localTrack?.album || track.title).normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " "),
+  ]).recipe, [localTrack?.album, localTrack?.artist, track.title]);
+  const generatedFont = recipeFonts[artwork?.profile.recipe ?? generatedRecipe];
+  const albumBundled = useMemo(() => localTrack && !options.theme
+    ? { font: generatedFont, observed: coverMatch?.album } : undefined,
+  [coverMatch?.album, generatedFont, localTrack, options.theme]);
+  const artistBundled = useMemo(() => !options.theme && coverMatch?.artist
+    ? { font: generatedFont, observed: coverMatch.artist } : undefined,
+  [coverMatch?.artist, generatedFont, options.theme]);
   const [approvedCoverHash, setApprovedCoverHash] = useState<string>();
   const artworkLookup = approvedCoverHash === localRelease.hash ? approvedCoverHash : undefined;
   const artworkTypography = useTypographyProfile(artworkLookup ? { provider: "artwork", id: artworkLookup } : undefined);
@@ -330,14 +342,14 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
   const chosenTrack = useSelectedFont(trackPreference.value?.fontId);
   const provisional = options.theme ? undefined : artwork?.direction;
   const roleFonts = useLyricRoleFonts(lyrics, typography, preferences.preferReadingFont);
-  const albumDirection = useMemo(() => typographyPresentation(typography, "album-title", provisional, albumPreference.value, chosenAlbum),
-    [albumPreference.value, chosenAlbum, provisional, typography]);
-  const trackDirection = useMemo(() => typographyPresentation(typography, "track-title", provisional, trackPreference.value, chosenTrack),
-    [chosenTrack, provisional, trackPreference.value, typography]);
+  const albumDirection = useMemo(() => typographyPresentation(typography, "album-title", provisional, albumPreference.value, chosenAlbum, albumBundled),
+    [albumBundled, albumPreference.value, chosenAlbum, provisional, typography]);
+  const trackDirection = useMemo(() => typographyPresentation(typography, "track-title", provisional, trackPreference.value, chosenTrack, albumBundled),
+    [albumBundled, chosenTrack, provisional, trackPreference.value, typography]);
   const albumFace = useTypographyFont(albumDirection.font, album);
   const trackFace = useTypographyFont(trackDirection.font, track.title);
-  const artistDirection = useMemo(() => typographyPresentation(typography, "artist-name", undefined, null, undefined),
-    [typography]);
+  const artistDirection = useMemo(() => typographyPresentation(typography, "artist-name", undefined, null, undefined, artistBundled),
+    [artistBundled, typography]);
   const artistFace = useTypographyFont(artistDirection.font, artist);
   const sample = useMemo(() => albumFontSample(track.title, noLyrics), [track.title]);
   const layout = useMemo<AlbumLayout>(() => ({
@@ -360,11 +372,11 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
   const colors = useMemo(() => listeningColors(recipe, palette, lighting, profile?.dominant), [recipe, palette, lighting, profile?.dominant]);
   const angular = recipe === "afterimage" || (!options.theme && Boolean(treatment?.accentLight) && treatment?.alignment === "end");
   const titleFont = needsReadingFontForText(track.title) ? albumFonts.sans : font;
-  const artistPresentation = display?.artist && (display.artist.family || display.artist.lettering) ?
+  const artistPresentation = display?.artist && (display.artist.family || display.artist.lettering || display.artist.bundledFont) ?
     <TypographyTitle text={artist} accessible={contrast} direction={display.artist.direction} family={display.artist.family}
-      face={display.artist.font} axes={display.artist.axes} lettering={display.artist.lettering} /> : artist;
+      face={display.artist.font} bundledFont={display.artist.bundledFont} axes={display.artist.axes} lettering={display.artist.lettering} /> : artist;
   const title = display?.track ? <TypographyTitle text={track.title} accessible={contrast} direction={display.track.direction} family={display.track.family}
-    face={display.track.font} axes={display.track.axes} lettering={display.track.lettering} /> : track.title;
+    face={display.track.font} bundledFont={display.track.bundledFont} axes={display.track.axes} lettering={display.track.lettering} /> : track.title;
   useListeningTheme(playerRef, { colors, lighting, contrast, reducedMotion, angular,
     accent: Boolean(profile?.accentLight), family: titleFont.family, style: titleFont.style });
 
@@ -603,7 +615,7 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
   useStageChrome(playerRef, playbackState === "playing" && !miniature && !inspecting && !fullscreen.active && !reducedMotion);
   return (<>
     {inspecting && <AlbumThemeInspector track={track} album={album} recipe={recipe} fontId={fontId} local={local}
-      override={options.theme} readingFont={readingFont} preferReadingFont={preferences.preferReadingFont}
+      bundled={albumBundled} override={options.theme} readingFont={readingFont} preferReadingFont={preferences.preferReadingFont}
       onOverride={(theme) => changeOptions((before) => ({ ...before, theme }))}
       typography={typography} getToken={getToken} albumPreference={albumPreference} trackPreference={trackPreference}
       canLookup={Boolean(localRelease.hash) && !artworkLookup && !sourceMatchesCover}
@@ -623,7 +635,7 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
         <div className="demo-lyric-column" data-lyrics={tier} data-lyric-theme={activeLayout.recipe}>
           <header className="demo-stage-heading">
             <span dir="auto">{display?.album ? <TypographyTitle text={album} direction={display.album.direction} family={display.album.family}
-              accessible={contrast} face={display.album.font} axes={display.album.axes} lettering={display.album.lettering} /> : album}</span>
+              accessible={contrast} face={display.album.font} bundledFont={display.album.bundledFont} axes={display.album.axes} lettering={display.album.lettering} /> : album}</span>
             {tier !== "none" && <span className="demo-badge">{tierLabels[tier]}</span>}
           </header>
           <LyricStage lyrics={displayLyrics} positionMs={positionMs} title={track.title} recordingId={track.id} playing={playing} seekCount={seekCount}

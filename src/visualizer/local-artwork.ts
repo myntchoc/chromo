@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { type AlbumFont, albumFonts, recipeFonts } from "./album-fonts";
+import type { CoverTypeface } from "./cover-typeface";
 import { albumTitle, coverComposition, coverSignature, coverTreatment, sameCover } from "./cover-composition";
 import { artworkProfile, type ThemeRecipe } from "./palette";
 import { matchesOpenAlbumRecording } from "./open-album-recording";
@@ -12,7 +13,12 @@ import { maxPublishedCoverBytes } from "../../shared/typography";
 const previewSize = 256;
 const sampleSize = 36;
 type ScanResult = Awaited<ReturnType<typeof import("./cover-ocr").readCoverLettering>>;
-type Scan = { kind: "reading" | "empty" | "unavailable" } | { kind: "found"; result: NonNullable<ScanResult> };
+type Scan = { kind: "reading" | "empty" | "unavailable" } | {
+  kind: "found";
+  result: NonNullable<ScanResult>;
+  album?: CoverTypeface;
+  artist?: CoverTypeface;
+};
 type Artwork = {
   file: File;
   embedded: boolean;
@@ -64,9 +70,10 @@ async function loadPublishedArtwork(hash: string, signal: AbortSignal) {
   if (!response.ok || response.headers.get("content-type") !== "image/png") return;
   const data = await response.arrayBuffer();
   if (data.byteLength > maxPublishedCoverBytes || await hashBytes(data) !== hash || signal.aborted) return;
-  const sample = await sampleArtwork(new Blob([data], { type: "image/png" }), previewSize, () => !signal.aborted);
+  const file = new Blob([data], { type: "image/png" });
+  const sample = await sampleArtwork(file, previewSize, () => !signal.aborted);
   if (!sample || signal.aborted) return;
-  return { hash, preview: sample.canvas.toDataURL("image/png"), aspectRatio: sample.aspectRatio, profile: sample.profile };
+  return { hash, file, preview: sample.canvas.toDataURL("image/png"), aspectRatio: sample.aspectRatio, profile: sample.profile };
 }
 
 async function fetchOpenAlbumCover(link: string, getToken: () => Promise<string | null>, signal: AbortSignal) {
@@ -159,6 +166,7 @@ async function canDecodeRemoteCover(src: string, signal: AbortSignal) {
 
 type OpenAlbumPresentation = {
   displayReady: boolean;
+  file?: Blob;
   album: NonNullable<Awaited<ReturnType<typeof fetchOpenAlbumCover>>>["album"];
   program: NonNullable<Awaited<ReturnType<typeof fetchOpenAlbumCover>>>["program"];
   videoIds?: readonly string[];
@@ -227,7 +235,8 @@ export function useOpenAlbumArtwork(
           return;
         }
         const presentation = {
-          album: cover.album, program: cover.program, videoIds: cover.videoIds, typography: cover.typography, displayReady: false,
+          album: cover.album, program: cover.program, videoIds: cover.videoIds, typography: cover.typography,
+          file: cover.file, displayReady: false,
         };
         publish(presentation);
         if (!cover.file) {
@@ -274,7 +283,7 @@ export function useOpenAlbumArtwork(
   return primary?.displayReady ? primary : alternative ?? primary;
 }
 
-async function scanCoverLettering(cover: Blob, signal: AbortSignal): Promise<Scan> {
+async function scanCoverLettering(cover: Blob, album: string, artist: string, signal: AbortSignal): Promise<Scan> {
   try {
     const { readCoverLettering } = await import("./cover-ocr");
     signal.throwIfAborted();
@@ -289,7 +298,13 @@ async function scanCoverLettering(cover: Blob, signal: AbortSignal): Promise<Sca
       if (!painter) return { kind: "unavailable" };
       painter.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       const result = await readCoverLettering(painter, signal);
-      return result ? { kind: "found", result } : { kind: "empty" };
+      if (!result) return { kind: "empty" };
+      const { classifyCoverTypeface } = await import("./cover-typeface");
+      const [albumStyle, artistStyle] = await Promise.all([
+        classifyCoverTypeface(painter, result.regions, album, signal),
+        classifyCoverTypeface(painter, result.regions, artist, signal),
+      ]);
+      return { kind: "found", result, album: albumStyle, artist: artistStyle };
     } finally {
       bitmap.close();
     }
@@ -420,42 +435,61 @@ export async function preloadLocalArtwork(cache: ArtworkCache, track: LocalTrack
   await document.fonts.load(albumFonts[artworkFont(recipe, theme)].face, sample);
 }
 
-export function useLocalArtwork(cache: ArtworkCache, track: LocalTrack | undefined, embeddedCover: File | undefined, readingMetadata: boolean) {
+export function useLocalArtwork(cache: ArtworkCache, track: LocalTrack | undefined, embeddedCover: File | undefined, readingMetadata: boolean, coverHash?: string) {
   const cached = track ? cache.get(track) : undefined;
   const file = track?.artwork ?? embeddedCover ?? cached?.file;
-  const [artwork, setArtwork] = useState(() => cached?.snapshot);
-  const [scan, setScan] = useState<Scan>();
-  const request = useRef<AbortController>(null);
+  const [loaded, setLoaded] = useState(cached);
   useEffect(() => {
     if (!file || !track) return;
     const controller = new AbortController();
     const load = cache.prepare(track, file);
-    const update = () => { if (!controller.signal.aborted) setArtwork(load.snapshot); };
-    void load.coverReady.then(update);
-    return () => {
-      controller.abort();
-      request.current?.abort();
-      request.current = null;
-    };
+    void load.coverReady.then(() => {
+      if (!controller.signal.aborted) setLoaded({ ...load });
+    });
+    return () => controller.abort();
   }, [cache, file, track]);
 
-  const canReadLettering = !!artwork && typeof Worker === "function" &&
+  const current = loaded?.file === file ? loaded?.snapshot : undefined;
+  const lettering = useCoverTypography(current?.file, track?.album || track?.title, track?.artist, coverHash);
+  const unavailable = current === null;
+  const reading = file ? !current && !unavailable : readingMetadata;
+  return { artwork: current ?? undefined, reading, unavailable, ...lettering };
+}
+
+
+const coverScans = new Map<string, Scan>();
+
+export function useCoverTypography(cover: Blob | undefined, album = "", artist = "", hash?: string) {
+  const identity = JSON.stringify([hash, album, artist]);
+  const [retry, setRetry] = useState(0);
+  const [loaded, setLoaded] = useState<{ cover: Blob; identity: string; retry: number; scan: Scan }>();
+  const canReadLettering = Boolean(cover) && typeof Worker === "function" &&
     typeof WebAssembly === "object" && typeof DecompressionStream === "function";
-  async function readLettering() {
-    const cover = artwork?.file;
-    if (!cover || !canReadLettering || request.current) return;
-    const controller = new AbortController();
-    request.current = controller;
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
-    setScan({ kind: "reading" });
-    try {
-      const result = await scanCoverLettering(cover, signal);
-      if (!controller.signal.aborted) setScan(result);
-    } finally {
-      if (request.current === controller) request.current = null;
+
+  useEffect(() => {
+    if (!cover || !canReadLettering) return;
+    const cached = hash && coverScans.get(identity);
+    if (cached) {
+      setLoaded({ cover, identity, retry, scan: cached });
+      return;
     }
-  }
-  const unavailable = artwork === null;
-  const reading = file ? !artwork && !unavailable : readingMetadata;
-  return { artwork: artwork ?? undefined, reading, unavailable, canReadLettering, readLettering, scan };
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
+    setLoaded({ cover, identity, retry, scan: { kind: "reading" } });
+    void scanCoverLettering(cover, album, artist, signal).then((scan) => {
+      if (controller.signal.aborted) return;
+      if (hash && scan.kind !== "unavailable") {
+        if (coverScans.size >= 32) {
+          const oldest = coverScans.keys().next().value;
+          if (oldest) coverScans.delete(oldest);
+        }
+        coverScans.set(identity, scan);
+      }
+      setLoaded({ cover, identity, retry, scan });
+    });
+    return () => controller.abort();
+  }, [album, artist, canReadLettering, cover, hash, identity, retry]);
+
+  const scan = loaded?.cover === cover && loaded?.identity === identity && loaded?.retry === retry ? loaded?.scan : undefined;
+  return { canReadLettering, scan, retryLettering: () => setRetry((previous) => previous + 1) };
 }

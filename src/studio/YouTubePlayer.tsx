@@ -1,4 +1,4 @@
-import { AlbumBackdrop, type QueueItem, StageQueue, type StageSettings, useStageChrome, useStageView } from "../visualizer/ListeningStage";
+import { AlbumBackdrop, type QueueItem, StageControlOptions, StageQueue, type StageSettings, useStageChrome, useStageView } from "../visualizer/ListeningStage";
 import type { CSSProperties } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Preferences } from "../../shared/contracts";
@@ -131,7 +131,7 @@ function systemAccessibility() {
   };
 }
 
-export function YouTubePlayer({ playback, profile: publishedProfile, artwork, openArt, reviewedStyle, reviewedPalette, recognitionStatus, onOpenCoverError, getToken, preferences, sourceSettingsReady, previous, next, onEnded, shuffle, lyricsEnabled, enableQueueLyrics, positionKey, positions, queueItems, sourceName, miniature, stageSettings, fullscreenControl }: {
+export function YouTubePlayer({ playback, profile: publishedProfile, artwork, openArt, reviewedStyle, reviewedPalette, recognitionStatus, onOpenCoverError, getToken, preferences, sourceSettingsReady, previous, next, onEnded, shuffle, lyricsEnabled, enableQueueLyrics, positionKey, positions, queueItems, sourceName, miniature, stageSettings, stageFullscreen, fullscreenControl }: {
   playback: YouTubePlayback; profile?: AlbumTypographyProfile | null;
   artwork?: ReturnType<typeof usePublishedArtwork>; openArt?: ReturnType<typeof useOpenAlbumArtwork>; recognitionStatus?: "pending" | "processed"; getToken?: () => Promise<string | null>; preferences: Preferences; sourceSettingsReady: boolean;
   reviewedStyle?: ReturnType<typeof reviewedAlbumPresentation>; reviewedPalette?: ArtworkProfile;
@@ -141,7 +141,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   onOpenCoverError?: () => void;
   miniature?: boolean;
   stageSettings?: StageSettings;
-  fullscreenControl: React.ReactNode;
+  stageFullscreen: boolean; fullscreenControl: React.ReactNode;
   queueItems: QueueItem[]; sourceName?: string;
   positionKey: string; positions: Map<string, number>;
 }) {
@@ -200,6 +200,17 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const frame = useRef<HTMLIFrameElement>(null);
   const [lyrics, setLyrics] = useState<Exclude<Lyrics, { kind: "none" }>>();
   const [position, setPosition] = useState<number>();
+  const [seekPreview, setSeekPreview] = useState<number>();
+  const pendingSeek = useRef<{ target: number; tolerance: number; timeout: number }>(undefined);
+  const unconfirmedSeekTargets = useRef<Set<number>>(undefined);
+  const [seekFeedback, setSeekFeedback] = useState("");
+  const clearSeekPreview = useCallback(() => {
+    const seek = pendingSeek.current;
+    if (!seek) return;
+    window.clearTimeout(seek.timeout);
+    pendingSeek.current = undefined;
+    setSeekPreview(undefined);
+  }, []);
   const [duration, setDuration] = useState(0);
   const [state, setState] = useState(-1);
   const [seekCount, setSeekCount] = useState(0);
@@ -213,6 +224,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const request = useRef<AbortController | null>(null);
   const attemptedLyrics = useRef(false);
   const [playbackFeedback, setPlaybackFeedback] = useState("");
+  const [embeddingDenied, setEmbeddingDenied] = useState(false);
   const endAction = useRef(onEnded);
   useLayoutEffect(() => { endAction.current = onEnded; }, [onEnded]);
   const access = useLyricAccess(recording ? getToken : undefined, "youtube");
@@ -298,10 +310,18 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
       stopSampling();
       played = false;
       transport.current = undefined;
+      clearSeekPreview();
+      unconfirmedSeekTargets.current = undefined;
+      setSeekFeedback("");
       setPosition(undefined);
       setState(-1);
       visibility?.disconnect();
       setCanRetryTiming(!embeddingDenied);
+      if (embeddingDenied) {
+        frame.current?.remove();
+        frame.current = null;
+        setEmbeddingDenied(true);
+      }
       setPlaybackFeedback(embeddingDenied
         ? "YouTube does not allow this recording to play here. Choose Open on YouTube to watch it."
         : "YouTube playback timing is unavailable.");
@@ -325,6 +345,14 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
       }
       lastPosition = seconds;
       setPosition(seconds * 1000);
+      const request = pendingSeek.current;
+      if (!request) return;
+      const remainingDistance = Math.abs(request.target - seconds);
+      if (remainingDistance === 0 || remainingDistance < request.tolerance) {
+        clearSeekPreview();
+        unconfirmedSeekTargets.current = undefined;
+        setSeekCount((count) => count + 1);
+      }
     }
 
     function tick() {
@@ -423,6 +451,8 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
     return () => {
       disposed = true;
       transport.current = undefined;
+      clearSeekPreview();
+      unconfirmedSeekTargets.current = undefined;
       if (ended) positions.delete(positionKey);
       else if (!live && lastPosition > 0) positions.set(positionKey, lastPosition);
       visibility?.disconnect();
@@ -431,7 +461,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
       stopSampling();
       clock?.destroy();
     };
-  }, [live, positionKey, positions]);
+  }, [clearSeekPreview, live, positionKey, positions]);
 
   const findLyrics = useCallback(async () => {
     if (!canLookUp || !recording || !getToken || request.current) return;
@@ -506,7 +536,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
       style={{ ...readingStyle, ...shown.roleFonts }}>
       <div className="demo-sleeve" data-theme={recipe} data-artwork-palette={Boolean(artworkPalette) || undefined}
         style={{ ...sleeveColors(palette), ...coverLighting, "--display": titleFont.family, "--display-style": titleFont.style } as CSSProperties} {...stage.touchHandlers}>
-        {!miniature && !contrast && <AlbumBackdrop recipe={recipe} profile={appearance} artwork={Boolean(artworkPalette)} main={dominant} accent={accentLight ?? dominant}
+        {!miniature && !contrast && <AlbumBackdrop chrome={colors} recipe={recipe} profile={appearance} artwork={Boolean(artworkPalette)} main={dominant} accent={accentLight ?? dominant}
           moving={playing && !reducedMotion} reducedMotion={reducedMotion} />}
         <NowPlayingHeader title={heading} artist={artistHeading}
           detail={openCover ? <small className="studio-artwork-credit">
@@ -520,15 +550,15 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
           cover={cover && <Cover theme={recipe} preview={cover} aspectRatio={artwork?.aspectRatio ?? openCover?.aspectRatio}
             onError={openCover ? onOpenCoverError : undefined} />}
           mascot={artworkPalette && <PlaybackMascot theme={recipe} palette={palette.mascot} bands={restingBands} />} />
-        <div className="studio-youtube-video" ref={host} />
+        <div className="studio-youtube-video" ref={host} hidden={embeddingDenied} />
         {stage.view === "queue" && <StageQueue items={queueItems} current={positionKey} />}
-        <section className="demo-lyric-column" aria-label={synced ? "Synced lyrics" : "Lyrics"}>
+        <section className="demo-lyric-column" data-lyrics={lyricsTier(stageLyrics)} aria-label={synced ? "Synced lyrics" : "Lyrics"}>
           <header className="demo-stage-heading">
             <span dir="auto" style={reviewedTitle ? { fontFamily: titleFont.family } : undefined}>{profile && album ?
               <TypographyTitle text={album} direction={shown.selected.direction} face={shown.selected.font} family={shown.family}
                 accessible={contrast}
                 axes={shown.selected.axes} lettering={shown.selected.lettering} /> : album}</span>
-            <span className="demo-badge">{stageLyrics.kind === "none" ? "Lyrics" : tierLabels[lyricsTier(stageLyrics)]}</span>
+            {stageLyrics.kind !== "none" && <span className="demo-badge">{tierLabels[lyricsTier(stageLyrics)]}</span>}
           </header>
           <LyricStage lyrics={stageLyrics} positionMs={(position ?? 0) + offsetMs}
             title={title} recordingId={id} fullscreen={false} playing={playing} seekCount={seekCount}
@@ -558,19 +588,38 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
           {next && <button type="button" aria-label="Next playlist track" onClick={next}>›</button>}
         </div>
         {live ? <p role="status">{playbackFeedback || "Live on YouTube"}</p> : <PlaybackTimeline
-          position={(position ?? 0) / 1000} duration={duration}
-          status={playbackFeedback || (buffering ? "Buffering…" : "")}
+          position={seekPreview ?? (position ?? 0) / 1000} duration={duration}
+          status={playbackFeedback || seekFeedback || (buffering ? "Buffering…" : "")}
           seek={position !== undefined && duration > 0 && (playing || state === 2) ? (seconds) => {
-            setSeekCount((count) => count + 1);
-            transport.current?.seekTo(seconds, true);
+            const clock = transport.current;
+            if (!clock) return;
+            // The native range must keep the user's value while the iframe catches up.
+            window.clearTimeout(pendingSeek.current?.timeout);
+            const currentTime = clock.getCurrentTime();
+            const before = Number.isFinite(currentTime) && currentTime >= 0 ? currentTime : position / 1000;
+            let tolerance = Math.min(0.5, Math.abs(seconds - before) / 2);
+            // The iframe reports time without identifying which seek produced it.
+            unconfirmedSeekTargets.current ??= new Set<number>();
+            const unconfirmedTargets = unconfirmedSeekTargets.current;
+            for (const earlierTarget of unconfirmedTargets) {
+              if (earlierTarget !== seconds) tolerance = Math.min(tolerance, Math.abs(seconds - earlierTarget) / 2);
+            }
+            unconfirmedTargets.add(seconds);
+            const timeout = window.setTimeout(() => {
+              clearSeekPreview();
+              setSeekFeedback("YouTube did not confirm the seek.");
+            }, 4000);
+            pendingSeek.current = { target: seconds, tolerance, timeout };
+            setSeekFeedback("");
+            setSeekPreview(seconds);
+            clock.seekTo(seconds, true);
           } : undefined} />}
-        <div className="stage-extra-controls">
+        <StageControlOptions compact={stageFullscreen} fullscreenControl={fullscreenControl}>
           {shuffle && <button type="button" aria-pressed={shuffle.enabled} onClick={shuffle.toggle}>Shuffle</button>}
           {stage.controls}
-          <button className="stage-video-toggle" type="button" aria-pressed={videoExpanded}
-            onClick={() => setVideoExpanded((expanded) => !expanded)}>Video</button>
-          {fullscreenControl}
-        </div>
+          {!embeddingDenied && <button className="stage-video-toggle" type="button" aria-pressed={videoExpanded}
+            onClick={() => setVideoExpanded((expanded) => !expanded)}>Video</button>}
+        </StageControlOptions>
         {canRetryTiming && <button type="button" onClick={() => retryTiming.current?.()}>Retry player connection</button>}
       </div>
       {lyrics?.kind === "timed" && <>

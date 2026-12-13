@@ -238,10 +238,14 @@ export function sleeveColors(palette: Palette | undefined) {
   } : undefined;
 }
 
-export function backdropTones(recipe: ThemeRecipe, profile: ArtworkProfile | undefined, main: string, accent: string) {
+export function backdropTones(
+  recipe: ThemeRecipe, profile: ArtworkProfile | undefined, main: string, accent: string,
+  chrome?: Pick<ReturnType<typeof listeningColors>, "ink" | "muted">,
+) {
   const { surface, primary, muted, accent: lyric } = profile?.palette ?? sleevePresets[recipe];
   const bright = luminance(colorChannels(surface)) > .45;
-  const foreground = [primary, muted, lyric].map((color) => luminance(colorChannels(color)));
+  const foreground = [primary, muted, lyric, ...(chrome ? [chrome.ink, chrome.muted] : [])]
+    .map((color) => luminance(colorChannels(color)));
   const limit = bright
     ? (Math.max(...foreground) + .05) * 4.6 - .05
     : (Math.min(...foreground) + .05) / 4.6 - .05;
@@ -305,10 +309,12 @@ export function listeningColors(recipe: ThemeRecipe, generated: Palette | undefi
   const lightScheme = luminance(surface) > .45;
   const ambient = dominant ? colorChannels(dominant) : tint;
   const vivid = chroma(ambient) > 60;
-  const page = mix(surface, ambient, lightScheme ? (vivid ? .11 : .08) : .17);
-  const header = mix(page, ambient, lightScheme ? (vivid ? .14 : .09) : .13);
-  const transport = mix(page, ambient, lightScheme && !vivid ? .13 : .24);
-  const menu = mix(page, primary, .065);
+  // Keep the chrome on the same side of the contrast boundary as the sleeve.
+  const readableSurface = (tone: Rgb) => readable(tone, primary, 7);
+  const page = readableSurface(mix(surface, ambient, lightScheme ? (vivid ? .11 : .08) : .17));
+  const header = readableSurface(mix(page, ambient, lightScheme ? (vivid ? .14 : .09) : .13));
+  const transport = readableSurface(mix(page, ambient, lightScheme && !vivid ? .13 : .24));
+  const menu = readableSurface(mix(page, primary, .065));
   const limitingSurface = [header, transport, menu].reduce((limit, next) => {
     const order = luminance(next) - luminance(limit);
     return (lightScheme ? order < 0 : order > 0) ? next : limit;

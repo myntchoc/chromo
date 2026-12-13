@@ -379,10 +379,17 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
           let time = 0;
           let state = 1;
           let connections = 0;
-          const updateTime = (event) => { time = event.detail; state = 1; };
+          const updateTime = (event) => {
+            time = typeof event.detail === "number" ? event.detail : event.detail.time;
+            state = typeof event.detail === "number" ? 1 : event.detail.state;
+          };
           window.YT = { Player: class {
             playVideo() {}
             pauseVideo() {}
+            seekTo(seconds) {
+              const fixture = document.documentElement.dataset;
+              fixture.youtubeSeek = [fixture.youtubeSeek, seconds].filter((value) => value !== undefined).join(",");
+            }
             constructor(frame, { events }) {
               if (!["drop dead", ${JSON.stringify(plainTitle)}].includes(frame.title)) throw new Error("Wrong recording");
               window.addEventListener("fixture-video-time", updateTime);
@@ -510,6 +517,96 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await expect(current).toHaveText("Earlier test cue");
   await expect(current).toBeVisible();
   await expect(lyrics.locator(".lyric-flow-strip").getByText("Later test cue", { exact: true })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("fixture-video-time", { detail: { time: 2, state: 2 } })));
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  const timeline = page.getByRole("slider", { name: "Playback position" });
+  await timeline.press("Home");
+  await page.clock.runFor(120);
+  await expect(timeline).toHaveValue("0");
+  await expect(page.locator("html")).toHaveAttribute("data-youtube-seek", "0");
+  await expect(current).toHaveText("Earlier test cue");
+  for (const pendingState of [2, 3]) {
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("fixture-video-time", { detail: { time: 2, state: 2 } })));
+    await expect(timeline).toBeEnabled();
+    await timeline.press("Home");
+    await expect(timeline).toHaveValue("0");
+    await page.evaluate((state) => window.dispatchEvent(new CustomEvent("fixture-video-time", { detail: { time: 2, state } })), pendingState);
+    await page.clock.fastForward(4100);
+    await expect(timeline).toHaveValue("2");
+    await expect(page.getByRole("status").filter({ hasText: "YouTube did not confirm the seek." })).toBeVisible();
+    await expect(current).toHaveText("Earlier test cue");
+  }
+  const unconfirmed = page.getByRole("status").filter({ hasText: "YouTube did not confirm the seek." });
+  const pauseAt = (time: number) => page.evaluate((position) => {
+    window.dispatchEvent(new CustomEvent("fixture-video-time", { detail: { time: position, state: 2 } }));
+  }, time);
+  await pauseAt(2);
+  await expect(timeline).toBeEnabled();
+  await timeline.press("ArrowRight");
+  await page.clock.runFor(120);
+  await expect(timeline).toHaveValue("2.05");
+  await pauseAt(2.05);
+  await page.clock.runFor(120);
+  await pauseAt(2.1);
+  await expect(timeline).toHaveValue("2.1");
+  await page.clock.fastForward(4100);
+  await expect(unconfirmed).toBeHidden();
+
+  for (const [sample, confirmed] of [[2.75, "2.75"], [Number.NaN, "2"]] as const) {
+    await pauseAt(2);
+    await expect(timeline).toHaveValue("2");
+    await timeline.press("Home");
+    await pauseAt(sample);
+    await page.clock.runFor(120);
+    await expect(timeline).toHaveValue("0");
+    await page.clock.fastForward(4100);
+    await expect(timeline).toHaveValue(confirmed);
+    await expect(unconfirmed).toBeVisible();
+  }
+  await pauseAt(2);
+  await expect(timeline).toHaveValue("2");
+  await timeline.fill("8");
+  await page.clock.fastForward(2200);
+  await expect(timeline).toHaveValue("8");
+  await timeline.press("End");
+  await expect(timeline).toHaveValue("225");
+  // The first seek arrives while the latest one is still pending.
+  await pauseAt(8);
+  await page.clock.fastForward(2700);
+  await expect(timeline).toHaveValue("225");
+  await expect(unconfirmed).toBeHidden();
+  await page.clock.fastForward(1500);
+  await expect(timeline).toHaveValue("8");
+  await expect(unconfirmed).toBeVisible();
+
+  // The two nearby targets straddle a lyric cue. An older result must keep its own meaning.
+  for (const earlierTargets of [[6.8], [6.8, 8]]) {
+    await pauseAt(2);
+    await expect(timeline).toHaveValue("2");
+    for (const target of earlierTargets) await timeline.fill(String(target));
+    await timeline.fill("7.2");
+    await pauseAt(6.8);
+    await page.clock.runFor(120);
+    await expect(timeline).toHaveValue("7.2");
+    await expect(unconfirmed).toBeHidden();
+    await page.clock.fastForward(4100);
+    await expect(timeline).toHaveValue("6.8");
+    await expect(unconfirmed).toBeVisible();
+  }
+
+  await pauseAt(2);
+  await expect(timeline).toHaveValue("2");
+  await timeline.fill("6.8");
+  await timeline.fill("7.2");
+  await pauseAt(7.2);
+  await page.clock.runFor(120);
+  await pauseAt(7.25);
+  await expect(timeline).toHaveValue("7.25");
+  await page.clock.fastForward(4100);
+  await expect(unconfirmed).toBeHidden();
+
+  await movePlayer(0);
+  await expect(current).toHaveCount(0);
   await movePlayer(6);
   await expect(current).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "drop dead", exact: true })).toBeVisible();
@@ -547,6 +644,8 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("fixture-clock-error", { detail: 150 })));
   await expect(page.getByText(/YouTube does not allow this recording to play here/)).toBeVisible();
   await expect(retry).toHaveCount(0);
+  await expect(iframe).toHaveCount(0);
+  await expect(page.locator(".studio-youtube-video")).toBeHidden();
   await expect(page.getByRole("link", { name: "Open on YouTube (new tab)" })).toBeVisible();
   await page.getByRole("button", { name: "Next playlist track" }).click();
   await expect(page.getByRole("heading", { name: plainTitle })).toBeVisible();

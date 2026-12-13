@@ -191,9 +191,18 @@ test("rapid skips and a resize leave the current artwork, focus, and lyric contr
     const sleeve = stage.querySelector(".demo-sleeve");
     const foreground = active ? getComputedStyle(active).color : "";
     const background = sleeve ? getComputedStyle(sleeve).backgroundColor : "";
+    const chrome = getComputedStyle(stage);
+    const canvas = stage.querySelector<HTMLCanvasElement>(".album-backdrop");
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context) throw new Error("Missing album backdrop");
+    const pixels = [0.12, 0.5, 0.88].flatMap((x) => [0.17, 0.5, 0.82].map((y) => {
+      const pixel = context.getImageData(Math.floor(x * canvas.width), Math.floor(y * canvas.height), 1, 1).data;
+      return [pixel[0], pixel[1], pixel[2]] as Rgb;
+    }));
+    const labels = [chrome.getPropertyValue("--listen-ink"), chrome.getPropertyValue("--listen-muted")];
     const currentButton = document.querySelector<HTMLButtonElement>('[aria-label="Previous playlist track"]');
     currentButton?.click();
-    return { settled, middle, target, foreground, background };
+    return { settled, middle, target, foreground, background, pixels, labels };
   });
   expect(colors.middle).not.toBe(colors.target);
   const rgb = (css: string): Rgb => {
@@ -203,6 +212,17 @@ test("rapid skips and a resize leave the current artwork, focus, and lyric contr
     return [r, g, b];
   };
   expect(ratio(rgb(colors.foreground), rgb(colors.background))).toBeGreaterThanOrEqual(4.5);
+  const labelColors = colors.labels.map((hex) => {
+    const digits = hex.trim().slice(1);
+    expect(digits).toMatch(/^[a-f0-9]{6}$/i);
+    const byte = (offset: number) => Number.parseInt(digits.slice(offset, offset + 2), 16);
+    return [byte(0), byte(2), byte(4)] satisfies Rgb;
+  });
+  for (const pixel of colors.pixels) {
+    for (const text of [rgb(colors.foreground), ...labelColors]) {
+      expect(ratio(text, pixel)).toBeGreaterThanOrEqual(4.5);
+    }
+  }
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("heading", { name: "Night Recording" })).toBeFocused();
   await expect(sleeve(page)).toHaveAttribute("data-theme", "blue-hour");
@@ -565,8 +585,8 @@ test("saved intensity changes the glow for a local cover with a distinct accent"
   await page.emulateMedia({ reducedMotion: "reduce" });
   await pairRecordings(page, [{ ...recordings[0], color: "#080808", accent: "#ff2020" }]);
   const recordingUrl = page.url();
-  const glow = () => sleeve(page).locator(".demo-now-playing").evaluate((rail) =>
-    getComputedStyle(rail, "::before").backgroundImage);
+  const glow = () => sleeve(page).evaluate((stage) => getComputedStyle(stage).backgroundImage);
+  const backdrop = sleeve(page).locator(".album-backdrop");
   const samples = [];
   for (const intensity of ["low", "high"]) {
     await page.getByRole("link", { name: "Settings", exact: true }).click();
@@ -575,6 +595,8 @@ test("saved intensity changes the glow for a local cover with a distinct accent"
     await page.goBack();
     await expect(page).toHaveURL(recordingUrl);
     await expect(page.locator(".chromo-demo")).toHaveAttribute("data-listening-local-accent", "");
+    await expect(backdrop).toHaveCSS("opacity", intensity === "low" ? "0.48" : "1");
+    await expect(sleeve(page).locator(".demo-now-playing")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     samples.push(await glow());
   }
   expect(samples[0]).toContain("radial-gradient");

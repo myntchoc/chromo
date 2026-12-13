@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import type { PreferencesPatch } from "../../shared/contracts";
 import type { useStudioPreferences } from "../studio/preferences";
-import { type ArtworkProfile, backdropTones, type ThemeRecipe } from "./palette";
+import { type ArtworkProfile, backdropTones, type listeningColors, type ThemeRecipe } from "./palette";
 
 export function useStageChrome(player: RefObject<HTMLElement | null>, active: boolean) {
   useEffect(() => {
@@ -99,6 +99,28 @@ export function useStageView(settings?: StageSettings) {
   };
 }
 
+export function StageControlOptions({ compact, fullscreenControl, visualOptions, children }: {
+  compact: boolean; fullscreenControl: ReactNode; visualOptions?: ReactNode; children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const panel = useId();
+  useEffect(() => {
+    if (!compact) setExpanded(false);
+  }, [compact]);
+  return <>
+    {compact && <button type="button" className="stage-control-toggle" aria-expanded={expanded}
+      aria-controls={panel} onClick={() => setExpanded((open) => !open)}>Options</button>}
+    <div id={panel} className="stage-control-fields" hidden={compact && !expanded}>
+      {visualOptions && <div className="demo-visual-options">{visualOptions}</div>}
+      <div className="stage-extra-controls">
+        {children}
+        {!compact && fullscreenControl}
+      </div>
+    </div>
+    {compact && fullscreenControl}
+  </>;
+}
+
 export function StageQueue({ items, current, context }: {
   items: QueueItem[]; current: string; context?: ReactNode;
 }) {
@@ -146,15 +168,17 @@ function paintField(context: CanvasRenderingContext2D, colors: FieldColors, time
   context.restore();
 }
 
-export function AlbumBackdrop({ recipe, profile, artwork, main, accent, moving, reducedMotion }: {
-  recipe: ThemeRecipe; profile?: ArtworkProfile; artwork: boolean; main: string; accent: string; moving: boolean; reducedMotion: boolean;
+export function AlbumBackdrop({ recipe, profile, artwork, main, accent, chrome, moving, reducedMotion }: {
+  recipe: ThemeRecipe; profile?: ArtworkProfile; artwork: boolean; main: string; accent: string;
+  chrome: Pick<ReturnType<typeof listeningColors>, "ink" | "muted">;
+  moving: boolean; reducedMotion: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const element = canvas.current;
     const context = element?.getContext("2d");
     if (!element || !context || window.matchMedia("(forced-colors: active)").matches) return;
-    const { colors: next, readable } = backdropTones(recipe, profile, main, accent);
+    const { colors: next, readable } = backdropTones(recipe, profile, main, accent, chrome);
     const owner = element.closest(".studio-playback") ?? element;
     const state = backdropState.get(owner) ?? { phase: 0 };
     backdropState.set(owner, state);
@@ -188,7 +212,7 @@ export function AlbumBackdrop({ recipe, profile, artwork, main, accent, moving, 
     }
     draw(start);
     return () => cancelAnimationFrame(frame);
-  }, [accent, artwork, main, moving, profile, recipe, reducedMotion]);
+  }, [accent, artwork, chrome, main, moving, profile, recipe, reducedMotion]);
 
   return <div className="album-backdrop-layer" aria-hidden="true"><canvas ref={canvas} className="album-backdrop" width={320} height={200} /></div>;
 }

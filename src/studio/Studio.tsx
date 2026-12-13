@@ -524,7 +524,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
       {youtubePlayback ? <YouTubePlayer
         key={`${playbackLibrary?.key}:${youtubeRow}:${playbackRevision}`} playback={youtubePlayback}
         profile={playerProfile} artwork={openCover ? undefined : presentation.artwork} openArt={openCover}
-        miniature={!playerPage} stageSettings={settings} fullscreenControl={fullscreenControl}
+        miniature={!playerPage} stageSettings={settings} stageFullscreen={fullscreen.active} fullscreenControl={fullscreenControl}
         sourceName={playbackLibrary?.playlist.title}
         queueItems={queue.flatMap((row) => {
           const item = youtubePlaybackFor(playbackLibrary, row);
@@ -545,7 +545,7 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
           youtubePositions.delete(`${playbackLibrary?.key}:${nextRow}:${nextYoutube.id}`);
           commitRoute(youtubePath(nextRow), true, "track");
         } : undefined}
-      /> : activePlayer && track ? <Player track={track} miniature={!playerPage} stageSettings={settings} fullscreenControl={fullscreenControl} options={songs.options[track.id] ?? initialOptions}
+      /> : activePlayer && track ? <Player track={track} miniature={!playerPage} stageSettings={settings} stageFullscreen={fullscreen.active} fullscreenControl={fullscreenControl} options={songs.options[track.id] ?? initialOptions}
         changeOptions={(update) => songs.change(track.id, update)}
         preferences={preferences} getToken={getToken} lyricAccess={lyricAccess} sourceSettingsReady={settings.ready} cache={lyricCache}
         embeddedMediaReader={embeddedMediaReader} artworks={artworks} localPositions={localPositions}

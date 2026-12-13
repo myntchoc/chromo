@@ -242,6 +242,8 @@ test("timed lyrics glide upward across a late frame and settle immediately on se
   await page.goto("/player?track=porch-light");
   const audio = page.locator("audio");
   const seek = (time: number) => audio.evaluate((element: HTMLAudioElement, seconds) => { element.currentTime = seconds; }, time);
+  await expect.poll(() => audio.evaluate((element: HTMLAudioElement) =>
+    element.seekable.length > 0 && element.seekable.end(0) > 4.1)).toBe(true);
   await seek(4.1);
   const strip = page.locator(".lyric-flow-strip");
   await expect(strip.locator(".lyric-active")).toHaveText("Leave the porch light on");
@@ -249,6 +251,7 @@ test("timed lyrics glide upward across a late frame and settle immediately on se
   const measureGlide = strip.evaluate((element) => new Promise<number[]>((resolve) => {
     const media = document.querySelector("audio");
     let delayed = false;
+    let deadline = 0;
     const observer = new MutationObserver(() => {
       if (!delayed || element.querySelector(".lyric-active")?.textContent !== "Blue drifts across the lawn") return;
       observer.disconnect();
@@ -268,20 +271,21 @@ test("timed lyrics glide upward across a late frame and settle immediately on se
       animation.currentTime = duration * 0.5;
       resolve(positions);
     });
-    const deadline = setTimeout(() => {
-      observer.disconnect();
-      resolve([]);
-    }, 6_000);
     observer.observe(element, { attributes: true, childList: true, subtree: true });
     media?.addEventListener("playing", () => {
       const frameMayResume = performance.now() + 1_000;
       while (performance.now() < frameMayResume) { /* Keep the media clock running between renders. */ }
       delayed = true;
+      deadline = window.setTimeout(() => {
+        observer.disconnect();
+        resolve([]);
+      }, 6_000);
     }, { once: true });
     element.setAttribute("data-glide-test-ready", "true");
   }));
   await expect(strip).toHaveAttribute("data-glide-test-ready", "true");
-  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   const samples = await measureGlide;
   expect(samples).toHaveLength(5);
   expect((samples[0] ?? 0) - (samples.at(-1) ?? 0)).toBeGreaterThan(12);
@@ -293,7 +297,8 @@ test("timed lyrics glide upward across a late frame and settle immediately on se
   });
   expect(visibleReversal).toBe(false);
 
-  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.getByRole("button", { name: "Pause", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
   await seek(1.3);
   await expect(strip.locator(".lyric-active")).toHaveText("Leave the porch light on");
   expect(await strip.evaluate((element) => element.getAnimations().length)).toBe(0);
@@ -1017,17 +1022,24 @@ test("the public visualizer responds to the decoded local audio bands", async ({
   test.skip((viewport?.width ?? 0) < 961, "The audio levels are shown on desktop.");
   const wav = Buffer.from(await demoAudio(50).arrayBuffer());
   const rate = wav.readUInt32LE(24);
-  const samplesPerBand = rate * 2;
-  const frequencies = [80, 650, 3500];
-  const samples = samplesPerBand * frequencies.length;
+  const bands = [
+    { frequency: 80, seconds: 2 },
+    { frequency: 650, seconds: 2 },
+    { frequency: 3500, seconds: 8 },
+  ];
+  // Keep the last tone playing through the reduced-motion and playback assertions.
+  const samples = rate * bands.reduce((seconds, band) => seconds + band.seconds, 0);
   const recording = wav.subarray(0, 44 + samples * 2);
   recording.writeUInt32LE(recording.length - 8, 4);
   recording.writeUInt32LE(samples * 2, 40);
-  for (const [band, frequency] of frequencies.entries()) {
-    for (let sample = 0; sample < samplesPerBand; sample++) {
+  let offset = 0;
+  for (const { frequency, seconds } of bands) {
+    const count = rate * seconds;
+    for (let sample = 0; sample < count; sample++) {
       const value = Math.round(Math.sin(2 * Math.PI * frequency * sample / rate) * 6500);
-      recording.writeInt16LE(value, 44 + (band * samplesPerBand + sample) * 2);
+      recording.writeInt16LE(value, 44 + (offset + sample) * 2);
     }
+    offset += count;
   }
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/local-audio");
@@ -1042,7 +1054,7 @@ test("the public visualizer responds to the decoded local audio bands", async ({
     bars.map((bar) => bar.getBoundingClientRect().height));
   const resting = await barHeights();
   await page.getByRole("button", { name: "Play", exact: true }).click();
-  for (const index of frequencies.keys()) {
+  for (const index of bands.keys()) {
     await expect.poll(async () => {
       const heights = await barHeights();
       const current = heights[index] ?? 0;

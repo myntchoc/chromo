@@ -178,6 +178,7 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
     const bob = token("user_bob");
     const profile = await handleApi(request("/api/me", alice), env, services);
     expect(profile.status).toBe(200);
+    expect(profile.headers.get("cache-control")).toBe("no-store");
     const identity = await profile.json();
     expect(identity).toMatchObject({ userId: "user_alice", profileCreatedAt: expect.any(String) });
     expect(await (await handleApi(request("/api/me", alice), env, services)).json()).toEqual(identity);
@@ -189,6 +190,7 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
 
     const created = await patch(alice, { reducedMotion: true });
     expect(created.status).toBe(200);
+    expect(created.headers.get("cache-control")).toBe("no-store");
     expect(await created.json()).toMatchObject({ preferencesVersion: 1, reducedMotion: true });
     const updated = await patch(alice, { manualLyricOffsetMs: -600 });
     expect(await updated.json()).toMatchObject({ preferencesVersion: 2, reducedMotion: true, manualLyricOffsetMs: -600 });
@@ -199,6 +201,7 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
     const concurrent = await Promise.all([patch(alice, { themeIntensity: "low" }), patch(alice, { preferWordSync: false })]);
     expect(concurrent.map((response) => response.status)).toEqual([200, 200]);
     const saved = await handleApi(request("/api/preferences", alice), env, services);
+    expect(saved.headers.get("cache-control")).toBe("no-store");
     expect(await saved.json()).toMatchObject({
       preferencesVersion: 4, reducedMotion: true, manualLyricOffsetMs: -600, themeIntensity: "low", preferWordSync: false,
     });
@@ -553,38 +556,6 @@ describe("opt-in YouTube playlist import endpoint", () => {
     });
     expect((await call(canonical, preview, { url })).status).toBe(200);
     expect(provider).toHaveBeenCalledTimes(2);
-  });
-
-  it("limits public preview artwork to signed-in YouTube albums on the opted-in canonical origin", async () => {
-    const canonical = protectedPlaylistPreviewOrigin;
-    const alternate = "https://another-preview.example.test";
-    const album = "OLAK5uy_fixtureAlbum01";
-    const preview: Env = {
-      ...configured, APP_ENV: "preview", APP_URL: canonical, ALLOWED_ORIGINS: [canonical, alternate].join(","),
-      ENABLE_PUBLIC_YOUTUBE_IMPORT: "true", ENABLE_YOUTUBE_ALBUM_ARTWORK: "true",
-    };
-    const playlistFetch = vi.fn<typeof fetch>(async () => new Response(null, { status: 404 }));
-    const call = (input = album, bindings = preview, at = canonical, origin = at, signedIn = true) => {
-      const headers = new Headers({ origin, "content-type": "application/json" });
-      if (signedIn) headers.set("authorization", `Bearer ${token("user_bob", { azp: at })}`);
-      return handleApi(new Request(at + "/api/playlists/open-artwork", {
-        method: "POST", headers, body: JSON.stringify(input),
-      }), bindings, { ...services, playlistFetch });
-    };
-    expect((await call(album, preview, canonical, canonical, false)).status).toBe(401);
-    for (const input of ["PL0123456789_abcdef", "https://example.bandcamp.com/album/open", `https://music.youtube.com/playlist?list=${album}`]) {
-      expect((await call(input)).status).toBe(403);
-    }
-    expect((await call(album, { ...preview, ENABLE_PUBLIC_YOUTUBE_IMPORT: undefined })).status).toBe(403);
-    expect((await call(album, { ...preview, ENABLE_YOUTUBE_ALBUM_ARTWORK: undefined })).status).toBe(403);
-    expect((await call(album, { ...preview, APP_URL: alternate }, alternate)).status).toBe(403);
-    expect((await call(album, preview, alternate)).status).toBe(403);
-    expect((await call(album, preview, canonical, alternate)).status).toBe(403);
-    expect(playlistFetch).not.toHaveBeenCalled();
-    const response = await call();
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ artwork: null });
-    expect(playlistFetch).toHaveBeenCalledTimes(1);
   });
 
   it("publishes an official album cover and its verified track IDs to signed-in production listeners", async () => {

@@ -38,7 +38,7 @@ In a user-supplied JSON export, choose **Use local audio** beside a listed row a
 
 YouTube, Apple Music, and Spotify imports follow additional batches automatically. Spotify needs the database migration below to continue beyond one batch. Library shows the retrieved count and marks partial imports. **Refresh** updates YouTube and Apple Music imports. Personal Apple Music and Spotify refreshes use their respective authorization controls. A failed or partial refresh leaves the previous list available.
 
-To exercise the YouTube metadata adapter, configure the existing Clerk development instance, set `PLAYLIST_IMPORT_USER_ID` to the approved test user and add a YouTube Data API v3-restricted `YOUTUBE_DATA_API_KEY` in `.dev.vars`. Run the Pages runtime with `npm run dev`, sign in, and submit an accessible playlist. In local and protected preview, Library shows the duration, embedding permission, and live or upcoming status where YouTube supplies them. Listed videos with explicit embed permission can open YouTube’s player on demand. The player offers YouTube’s own controls. Chromo’s lyric sync and audio analysis are unavailable there. Listed videos also link out to YouTube. [Google setup](https://developers.google.com/youtube/v3/getting-started)
+To exercise the YouTube metadata adapter, configure the Clerk development instance, set `PLAYLIST_IMPORT_USER_ID` to the approved test user, and add a YouTube Data API v3-restricted `YOUTUBE_DATA_API_KEY` in `.dev.vars`. Run `npm run dev`, sign in, and submit an accessible playlist. [Google setup](https://developers.google.com/youtube/v3/getting-started)
 
 On production, `ENABLE_PUBLIC_YOUTUBE_IMPORT=true` and a configured YouTube Data API key enable public YouTube and YouTube Music playlist imports for every signed-in Chromo account.
 
@@ -95,7 +95,7 @@ npm run test:browser
 
 The suite covers demo playback, lyric and theme selection, local playlist pairing, and cover contrast at desktop, tablet, and two mobile widths in both engines. It uses generated audio and artwork. The GitHub `verify` job runs the same suite. On Linux, use `npx playwright install --with-deps chromium webkit` if browser system dependencies are missing.
 
-See the [implementation status](docs/IMPLEMENTATION_STATUS.md), [Figma component and layout comparison](docs/FIGMA_IMPLEMENTATION.md), [architecture](docs/architecture/ARCHITECTURE.md), and [decisions](docs/adr).
+See the [architecture decisions](docs/adr) and [Figma frame references](docs/FIGMA_IMPLEMENTATION.md).
 
 ## Contributing and license
 

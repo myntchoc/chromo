@@ -119,7 +119,7 @@ export async function handleApi(
     if (path === "/api/playlists/open-artwork") {
       const config = parsePlaylistImportEnv(env);
       const allowed = config?.owner === owner;
-      const publicArtwork = config?.publicYouTubeForAll || config?.publicYouTubePreview;
+      const publicArtwork = config?.publicYouTubeForAll;
       if (!allowed && !(youtubeArtworkEnabled && publicArtwork)) return error(403, "forbidden");
       const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
       if (contentType !== "application/json") return error(415, "unsupported_media_type");

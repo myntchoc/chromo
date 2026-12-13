@@ -510,7 +510,8 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
           moving={playing && !reducedMotion} reducedMotion={reducedMotion} />}
         <NowPlayingHeader title={heading} artist={artistHeading}
           detail={openCover ? <small className="studio-artwork-credit">
-            {openCover.album.license === "CC-BY-4.0" ? <>
+            {openCover.album.license === null ? <a href={openCover.album.source}>Cover from YouTube Music</a>
+              : openCover.album.license === "CC-BY-4.0" ? <>
               <a href={openCover.album.source}>Cover by {openCover.album.attribution}</a> ·{" "}
               <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
             </> : <a href={openCover.album.source}>Cover from {

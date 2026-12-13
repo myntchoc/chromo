@@ -1,4 +1,4 @@
-"""Analyze rights-cleared album artwork with CPU OCR and catalog retrieval."""
+"""Analyze approved album artwork with CPU OCR and catalog retrieval."""
 
 import argparse
 import csv
@@ -37,7 +37,12 @@ MIN_MARGIN = 0.065
 
 def approved_artwork(record, root):
     evidence = record.get("evidence")
-    if (record.get("source") not in ("owned", "licensed") or record.get("analyze") is not True or
+    source = record.get("source")
+    remote = record.get("remote")
+    youtube = (source == "youtube-music" and record.get("publishEvidence") is False and
+               isinstance(remote, dict) and remote.get("source") == evidence and
+               "license" in remote and remote["license"] is None)
+    if ((source not in ("owned", "licensed") and not youtube) or record.get("analyze") is not True or
             not isinstance(evidence, str) or not evidence.strip()):
         raise PermissionError("Artwork requires an explicit analysis grant")
     raw = read_local(root, record.get("file"), MAX_ARTWORK_BYTES)

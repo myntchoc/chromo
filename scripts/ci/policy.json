@@ -10,6 +10,7 @@
   "defaultProfile": "mixed",
   "profiles": {
     "single": [{ "cpuMillis": 1000, "memoryMiB": 2048, "workers": 1 }],
+    "solo": [{ "cpuMillis": 1875, "memoryMiB": 3072, "workers": 1 }],
     "large": [{ "cpuMillis": 1875, "memoryMiB": 3840, "workers": 1 }],
     "parallel": [
       { "cpuMillis": 937, "memoryMiB": 1920, "workers": 1 },

@@ -265,8 +265,10 @@ export function StudioShell({ getToken, signInAvailable, sessionId, accountId }:
   const evenPresentation = useYouTubePresentation(retainPublishedArtwork, evenRow ? currentVideoReference : nextVideoReference);
   const oddPresentation = useYouTubePresentation(retainPublishedArtwork, evenRow ? nextVideoReference : currentVideoReference);
   const presentation = albumPresentation.profile ? albumPresentation : evenRow ? evenPresentation : oddPresentation;
+  const artworkPlaylist = playbackLibrary?.via === "service" && !playbackLibrary.youtubeAuthorized &&
+    playbackLibrary.playlist.origin?.provider === "youtube" ? playbackLibrary.playlist.origin.id : undefined;
   const openArt = useOpenAlbumArtwork(youtubePlayback?.live ? undefined : youtubePlayback,
-    nextYoutube?.live ? undefined : nextYoutube?.publisherAlbumUrl, getToken, playbackRevision);
+    nextYoutube?.live ? undefined : nextYoutube?.publisherAlbumUrl, getToken, artworkPlaylist, playbackRevision);
   const [failedOpenCover, setFailedOpenCover] = useState<typeof openArt>();
   const openCover = openArt?.displayReady && openArt !== failedOpenCover ? openArt : undefined;
   const inferred = useTypographyProfile(openArt?.typography?.reference);

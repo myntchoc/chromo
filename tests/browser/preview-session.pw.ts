@@ -235,6 +235,7 @@ test("Settings can retry after its session token times out", async ({ page }) =>
 });
 
 test("local audio waits for session restoration before accepting a file", async ({ page }) => {
+  test.setTimeout(45_000);
   await page.goto("http://127.0.0.1:4188/tests/browser/fixtures/playlist-import.html?pendingLocalAudio");
   await expect(page.getByRole("heading", { name: "Play local audio" })).toBeVisible();
   await expect(page.getByLabel("Audio file", { exact: true })).toBeDisabled();

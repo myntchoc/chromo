@@ -464,6 +464,12 @@ class RecognitionTest(unittest.TestCase):
                 approved_artwork(dict(grant, sha256="0" * 64), root)
             image = approved_artwork(dict(grant, sha256=digest(asset.read_bytes())), root)
             self.assertEqual(image.size, (16, 16))
+            youtube = dict(grant, source="youtube-music", evidence="https://music.youtube.com/browse/MPREfixture",
+                           publishEvidence=False, remote={"license": None, "source": "https://music.youtube.com/browse/MPREfixture"},
+                           sha256=digest(asset.read_bytes()))
+            self.assertEqual(approved_artwork(youtube, root).size, (16, 16))
+            with self.assertRaises(PermissionError):
+                approved_artwork(dict(youtube, publishEvidence=True), root)
 
     def test_static_outline_and_transparent_raster_boundary(self):
         with tempfile.TemporaryDirectory() as folder:

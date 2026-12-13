@@ -13,6 +13,7 @@ export function typographyQueues(settings, environment) {
 
 const approvedAdditions = new Map([
   ["ENABLE_SPOTIFY_PLAYLIST_IMPORT", (value) => value === "true"],
+  ["ENABLE_YOUTUBE_ALBUM_ARTWORK", (value) => value === "true"],
   ["TYPOGRAPHY_MUSICBRAINZ_ACCESS", (value) => value === "noncommercial" || value === "commercial-approved"],
   ["TYPOGRAPHY_MUSICBRAINZ_CONTACT", (value) => {
     const url = URL.parse(value);

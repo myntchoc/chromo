@@ -423,7 +423,7 @@ test("local lyrics without language tags load the Japanese font when they contai
   await expect(page.locator(".demo-transcript p").getByText("静かな夜", { exact: true })).toBeVisible();
 });
 
-test("demo playback follows the media clock and preserves per-track choices", async ({ page }) => {
+test("demo playback follows the media clock through pause, seek and restart", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Afterimage Signal" })).toBeInViewport({ ratio: 1 });
   await page.getByRole("link", { name: "Try demo" }).click();
@@ -456,7 +456,12 @@ test("demo playback follows the media clock and preserves per-track choices", as
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await timeline.press("Home");
   await expect.poll(currentTime).toBeCloseTo(0, 1);
+});
 
+test("demo playback preserves per-track lyrics and theme choices", async ({ page }) => {
+  await page.goto("/player?track=porch-light");
+  await expect(page.getByRole("heading", { name: "Porch Light" })).toBeVisible();
+  const playMode = page.locator(".demo-stage-heading .demo-badge");
   const viewSources = page.getByRole("button", { name: "Lyrics source", exact: true });
   const sources = page.getByRole("dialog", { name: "Lyrics source" });
   const timing = page.getByRole("dialog", { name: "Timing offset" });
@@ -723,8 +728,12 @@ test("returning to the tab restores lyric timing and media controls from the aud
   await page.goto("/player");
   const play = page.getByRole("button", { name: "Play", exact: true });
   const pause = page.getByRole("button", { name: "Pause", exact: true });
-  await expect(play).toBeEnabled();
   const audio = page.locator("audio");
+  await audio.evaluate((media: HTMLAudioElement) => {
+    if (media.readyState >= HTMLMediaElement.HAVE_METADATA) return;
+    return new Promise<void>((resolve) => media.addEventListener("loadedmetadata", () => resolve(), { once: true }));
+  });
+  await expect(play).toBeEnabled();
   const timeline = page.getByRole("slider", { name: "Playback position" });
   const activeWord = page.locator('.lyric-active [data-active="true"]');
   const buffering = page.getByRole("status").filter({ hasText: "Buffering audio…" });

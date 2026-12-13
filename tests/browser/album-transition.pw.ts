@@ -275,7 +275,7 @@ test("late artwork keeps the current lyric steady and activates at the next time
   await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Import lyrics", exact: true }).click();
   await page.getByLabel("Import lyrics for this recording").setInputFiles({
-    name: "lyrics.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:00.00] First phrase stays steady\n[00:03.50] Next phrase enters\n[00:07.00] A final phrase"),
+    name: "lyrics.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:00.00] First phrase stays steady\n[00:10.00] Next phrase enters\n[00:14.00] A final phrase"),
   });
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Play", exact: true }).click();
@@ -298,7 +298,7 @@ test("late artwork keeps the current lyric steady and activates at the next time
   await expect(sleeve(page)).toHaveCSS("--display", firstStyle);
   await expect(sleeve(page)).not.toHaveAttribute("data-cover-layout", /./);
   expect(await lineGeometry()).toEqual(firstPosition);
-  await page.locator("audio").evaluate((audio: HTMLAudioElement) => { audio.currentTime = 3.52; });
+  await page.locator("audio").evaluate((audio: HTMLAudioElement) => { audio.currentTime = 10.02; });
   await expect(line).toHaveText("Next phrase enters");
   await expect(sleeve(page)).toHaveAttribute("data-cover-layout", /^(start|center|end)$/);
   const shape = await sleeve(page).locator(".demo-now-playing img").evaluate((img: HTMLImageElement) => img.naturalWidth / img.naturalHeight);
@@ -416,20 +416,20 @@ test("a catalog typography upgrade after the worker budget waits for the next ly
     expect((await (await response).json()).profile.recognitionPending).toBe(true);
     expect(requests).toBe(attempt);
   }
-  await page.clock.fastForward(12_000);
-  await expect.poll(() => requests).toBe(8);
-  await page.getByRole("button", { name: "Play", exact: true }).click();
   const audio = page.locator("audio");
   const line = sleeve(page).locator(".lyric-active");
-  await expect(line).toHaveText("First phrase");
   const mark = sleeve(page).locator('.album-typography-title img[alt="Fixture album"]');
   await expect(mark).toHaveCount(1);
   await expect(mark).toBeVisible();
   await expect.poll(() => mark.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(128);
   await expect(page.getByRole("heading", { name: "Catalog fixture" })).toBeVisible();
   await expect(line.getByRole("img")).toHaveCount(0);
+  await page.clock.fastForward(12_000);
+  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect(line).toHaveText("First phrase");
   const before = await audio.evaluate((element: HTMLAudioElement) => element.currentTime);
   releaseProfile?.();
+  await expect.poll(() => requests).toBe(8);
   await expect.poll(() => page.evaluate((name) =>
     Array.from(document.fonts).some((face) => face.family === name && face.status === "loaded"), family)).toBe(true);
   await expect(line).toHaveText("First phrase");

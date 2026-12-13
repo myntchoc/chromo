@@ -1,0 +1,24 @@
+{
+  "repository": "myntchoc/chromo",
+  "repositoryId": 1488005104,
+  "workflowId": 445304425,
+  "workflow": ".github/workflows/verify.yml",
+  "trustedWriters": ["myntchoc", "R1T000"],
+  "aggregate": { "cpuMillis": 2000, "memoryMiB": 4096 },
+  "controllerReserve": { "cpuMillis": 125, "memoryMiB": 256 },
+  "maxRunners": 2,
+  "defaultProfile": "mixed",
+  "profiles": {
+    "single": [{ "cpuMillis": 1000, "memoryMiB": 2048, "workers": 1 }],
+    "solo": [{ "cpuMillis": 1875, "memoryMiB": 3072, "workers": 1 }],
+    "large": [{ "cpuMillis": 1875, "memoryMiB": 3840, "workers": 1 }],
+    "parallel": [
+      { "cpuMillis": 937, "memoryMiB": 1920, "workers": 1 },
+      { "cpuMillis": 937, "memoryMiB": 1920, "workers": 1 }
+    ],
+    "mixed": [
+      { "cpuMillis": 1625, "memoryMiB": 3072, "workers": 1 },
+      { "cpuMillis": 250, "memoryMiB": 768, "workers": 1, "lightOnly": true }
+    ]
+  }
+}

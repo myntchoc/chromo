@@ -242,6 +242,8 @@ test("timed lyrics glide upward across a late frame and settle immediately on se
   await page.goto("/player?track=porch-light");
   const audio = page.locator("audio");
   const seek = (time: number) => audio.evaluate((element: HTMLAudioElement, seconds) => { element.currentTime = seconds; }, time);
+  await expect.poll(() => audio.evaluate((element: HTMLAudioElement) =>
+    element.seekable.length > 0 && element.seekable.end(0) > 4.1)).toBe(true);
   await seek(4.1);
   const strip = page.locator(".lyric-flow-strip");
   await expect(strip.locator(".lyric-active")).toHaveText("Leave the porch light on");
@@ -249,6 +251,7 @@ test("timed lyrics glide upward across a late frame and settle immediately on se
   const measureGlide = strip.evaluate((element) => new Promise<number[]>((resolve) => {
     const media = document.querySelector("audio");
     let delayed = false;
+    let deadline = 0;
     const observer = new MutationObserver(() => {
       if (!delayed || element.querySelector(".lyric-active")?.textContent !== "Blue drifts across the lawn") return;
       observer.disconnect();
@@ -268,20 +271,21 @@ test("timed lyrics glide upward across a late frame and settle immediately on se
       animation.currentTime = duration * 0.5;
       resolve(positions);
     });
-    const deadline = setTimeout(() => {
-      observer.disconnect();
-      resolve([]);
-    }, 6_000);
     observer.observe(element, { attributes: true, childList: true, subtree: true });
     media?.addEventListener("playing", () => {
       const frameMayResume = performance.now() + 1_000;
       while (performance.now() < frameMayResume) { /* Keep the media clock running between renders. */ }
       delayed = true;
+      deadline = window.setTimeout(() => {
+        observer.disconnect();
+        resolve([]);
+      }, 6_000);
     }, { once: true });
     element.setAttribute("data-glide-test-ready", "true");
   }));
   await expect(strip).toHaveAttribute("data-glide-test-ready", "true");
-  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   const samples = await measureGlide;
   expect(samples).toHaveLength(5);
   expect((samples[0] ?? 0) - (samples.at(-1) ?? 0)).toBeGreaterThan(12);
@@ -293,7 +297,8 @@ test("timed lyrics glide upward across a late frame and settle immediately on se
   });
   expect(visibleReversal).toBe(false);
 
-  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.getByRole("button", { name: "Pause", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
   await seek(1.3);
   await expect(strip.locator(".lyric-active")).toHaveText("Leave the porch light on");
   expect(await strip.evaluate((element) => element.getAnimations().length)).toBe(0);
@@ -418,7 +423,7 @@ test("local lyrics without language tags load the Japanese font when they contai
   await expect(page.locator(".demo-transcript p").getByText("静かな夜", { exact: true })).toBeVisible();
 });
 
-test("demo playback follows the media clock and preserves per-track choices", async ({ page }) => {
+test("demo playback follows the media clock through pause, seek and restart", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Afterimage Signal" })).toBeInViewport({ ratio: 1 });
   await page.getByRole("link", { name: "Try demo" }).click();
@@ -451,7 +456,12 @@ test("demo playback follows the media clock and preserves per-track choices", as
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await timeline.press("Home");
   await expect.poll(currentTime).toBeCloseTo(0, 1);
+});
 
+test("demo playback preserves per-track lyrics and theme choices", async ({ page }) => {
+  await page.goto("/player?track=porch-light");
+  await expect(page.getByRole("heading", { name: "Porch Light" })).toBeVisible();
+  const playMode = page.locator(".demo-stage-heading .demo-badge");
   const viewSources = page.getByRole("button", { name: "Lyrics source", exact: true });
   const sources = page.getByRole("dialog", { name: "Lyrics source" });
   const timing = page.getByRole("dialog", { name: "Timing offset" });
@@ -718,8 +728,12 @@ test("returning to the tab restores lyric timing and media controls from the aud
   await page.goto("/player");
   const play = page.getByRole("button", { name: "Play", exact: true });
   const pause = page.getByRole("button", { name: "Pause", exact: true });
-  await expect(play).toBeEnabled();
   const audio = page.locator("audio");
+  await audio.evaluate((media: HTMLAudioElement) => {
+    if (media.readyState >= HTMLMediaElement.HAVE_METADATA) return;
+    return new Promise<void>((resolve) => media.addEventListener("loadedmetadata", () => resolve(), { once: true }));
+  });
+  await expect(play).toBeEnabled();
   const timeline = page.getByRole("slider", { name: "Playback position" });
   const activeWord = page.locator('.lyric-active [data-active="true"]');
   const buffering = page.getByRole("status").filter({ hasText: "Buffering audio…" });
@@ -1017,17 +1031,24 @@ test("the public visualizer responds to the decoded local audio bands", async ({
   test.skip((viewport?.width ?? 0) < 961, "The audio levels are shown on desktop.");
   const wav = Buffer.from(await demoAudio(50).arrayBuffer());
   const rate = wav.readUInt32LE(24);
-  const samplesPerBand = rate * 2;
-  const frequencies = [80, 650, 3500];
-  const samples = samplesPerBand * frequencies.length;
+  const bands = [
+    { frequency: 80, seconds: 2 },
+    { frequency: 650, seconds: 2 },
+    { frequency: 3500, seconds: 8 },
+  ];
+  // Keep the last tone playing through the reduced-motion and playback assertions.
+  const samples = rate * bands.reduce((seconds, band) => seconds + band.seconds, 0);
   const recording = wav.subarray(0, 44 + samples * 2);
   recording.writeUInt32LE(recording.length - 8, 4);
   recording.writeUInt32LE(samples * 2, 40);
-  for (const [band, frequency] of frequencies.entries()) {
-    for (let sample = 0; sample < samplesPerBand; sample++) {
+  let offset = 0;
+  for (const { frequency, seconds } of bands) {
+    const count = rate * seconds;
+    for (let sample = 0; sample < count; sample++) {
       const value = Math.round(Math.sin(2 * Math.PI * frequency * sample / rate) * 6500);
-      recording.writeInt16LE(value, 44 + (band * samplesPerBand + sample) * 2);
+      recording.writeInt16LE(value, 44 + (offset + sample) * 2);
     }
+    offset += count;
   }
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/local-audio");
@@ -1042,7 +1063,7 @@ test("the public visualizer responds to the decoded local audio bands", async ({
     bars.map((bar) => bar.getBoundingClientRect().height));
   const resting = await barHeights();
   await page.getByRole("button", { name: "Play", exact: true }).click();
-  for (const index of frequencies.keys()) {
+  for (const index of bands.keys()) {
     await expect.poll(async () => {
       const heights = await barHeights();
       const current = heights[index] ?? 0;
@@ -1056,8 +1077,9 @@ test("the public visualizer responds to the decoded local audio bands", async ({
 });
 
 test("local audio advances through three album designs and timed lyrics after one Play", async ({ page }) => {
+  test.setTimeout(60_000);
   const original = Buffer.from(await demoAudio(50).arrayBuffer());
-  const sampleBytes = original.readUInt32LE(28) * 4;
+  const sampleBytes = original.readUInt32LE(28) * 6;
   const shortRecording = original.subarray(0, 44 + sampleBytes);
   shortRecording.writeUInt32LE(shortRecording.length - 8, 4);
   shortRecording.writeUInt32LE(sampleBytes, 40);
@@ -1097,7 +1119,7 @@ test("local audio advances through three album designs and timed lyrics after on
   const stageColors = new Set<string>();
   await page.getByRole("button", { name: "Play", exact: true }).click();
   for (const { title, album, theme } of recordings) {
-    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await expect(page.getByRole("heading", { name: title })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
     await expect(sleeve).toHaveAttribute("data-theme", theme);
     await expect(sleeve).toHaveAttribute("data-artwork-palette", "true");
@@ -1111,6 +1133,7 @@ test("local audio advances through three album designs and timed lyrics after on
 
   const position = () => page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.currentTime);
   expect(await position()).toBeGreaterThanOrEqual(1);
+  await expect(page.locator("audio")).toHaveJSProperty("ended", true, { timeout: 10_000 });
   await library.click();
   await page.getByRole("link", { name: "Third local track", exact: true }).click();
   await expect(page.locator("audio")).toHaveJSProperty("paused", true);
@@ -1297,14 +1320,13 @@ test("local artwork changes the album theme and keeps the title readable", async
   expect(colors.size).toBe(3);
 });
 
-test("the on-device cover reader reports lettering without claiming a typeface or changing the palette", async ({ page }) => {
-  const examples = [
-    { face: "bold 66px Georgia, serif", lettering: "FIELD NOTES", height: 1024, baseline: 160, },
-    { face: "66px Arial, sans-serif", lettering: "STILL WATER", height: 512, baseline: 292, },
-    { face: "66px Courier New, monospace", lettering: "FIELD NOTES", height: 512, baseline: 292, },
-  ];
-  const audio = Buffer.from(await demoAudio(50).arrayBuffer());
-  for (const { face, lettering, height, baseline } of examples) {
+for (const { face, lettering, height, baseline } of [
+  { face: "bold 66px Georgia, serif", lettering: "FIELD NOTES", height: 1024, baseline: 160 },
+  { face: "66px Arial, sans-serif", lettering: "STILL WATER", height: 512, baseline: 292 },
+  { face: "66px Courier New, monospace", lettering: "FIELD NOTES", height: 512, baseline: 292 },
+]) {
+  test(`the on-device cover reader reports lettering without claiming a typeface or changing the palette (${face})`, async ({ page }) => {
+    const audio = Buffer.from(await demoAudio(50).arrayBuffer());
     await page.goto("/local-audio");
     const cover = await page.evaluate(({ face, lettering, height, baseline }) => {
       const canvas = document.createElement("canvas");
@@ -1338,8 +1360,8 @@ test("the on-device cover reader reports lettering without claiming a typeface o
     await page.getByRole("button", { name: "Back to lyrics", exact: true }).filter({ visible: true }).click();
     await expect.poll(() => stage.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(palette);
     await expect.poll(() => stage.evaluate((element) => getComputedStyle(element).getPropertyValue("--display-style"))).toBe("normal");
-  }
-});
+  });
+}
 
 test("local cover and palette stay usable while cover lettering is unavailable", async ({ page }) => {
   const matcher = /\/assets\/cover-ocr-[^/]+\.js$/;

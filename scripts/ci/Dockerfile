@@ -1,4 +1,4 @@
-FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS tools
+FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS base
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -17,7 +17,6 @@ RUN curl -fsSLo /tmp/playwright.tgz https://registry.npmjs.org/playwright-core/-
     && node /opt/playwright/cli.js install-deps chromium webkit \
     && rm -rf /tmp/playwright.tgz /var/lib/apt/lists/*
 RUN groupadd --gid 10001 runner && useradd -M -u 10001 -g runner -d /session/home runner
-COPY --chmod=755 runner.sh job-started.sh /usr/local/bin/
 LABEL io.chromo.ci.image=1
 ENV HOME=/session/home RUNNER_TOOL_CACHE=/session/tools \
     ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/bin/job-started.sh \
@@ -26,8 +25,12 @@ USER 10001:10001
 WORKDIR /session
 ENTRYPOINT ["/usr/local/bin/runner.sh"]
 
-FROM tools AS prebuilt
+FROM base AS tools
+COPY --chmod=755 runner.sh job-started.sh /usr/local/bin/
+
+FROM base AS prebuilt
 USER root
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
 RUN node /opt/playwright/cli.js install --only-shell chromium webkit
+COPY --chmod=755 runner.sh job-started.sh /usr/local/bin/
 USER 10001:10001

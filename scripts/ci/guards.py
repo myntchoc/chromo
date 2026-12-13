@@ -119,12 +119,15 @@ def validate_jit(response, name, label):
     encoded = response["encoded_jit_config"]
     try:
         config = json.loads(base64.b64decode(encoded, validate=True))
+        require(set(config) == {".runner", ".credentials", ".credentials_rsaparams"},
+                "Unexpected JIT files")
         settings = json.loads(base64.b64decode(config[".runner"], validate=True))
     except (TypeError, KeyError, ValueError):
         raise ValueError("GitHub returned malformed JIT settings") from None
-    require(settings.get("ephemeral") is True, "GitHub did not issue ephemeral runner settings")
-    require(settings.get("agentId") == runner["id"] and settings.get("agentName") == name,
-            "JIT settings do not identify this runner")
+    require(settings.get("Ephemeral") == "True" and settings.get("DisableUpdate") == "True",
+            "GitHub did not issue ephemeral, non-updating runner settings")
+    require(settings.get("AgentId") == str(runner["id"]) and settings.get("AgentName") == name
+            and settings.get("WorkFolder") == "_work", "JIT settings do not identify this runner")
     return encoded
 
 

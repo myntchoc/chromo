@@ -58,9 +58,14 @@ class Guards(unittest.TestCase):
         def response(ephemeral):
             return {
                 "runner": {"id": 2, "name": "one", "labels": [{"name": "label"}]},
-                "encoded_jit_config": encode({".runner": encode({
-                    "ephemeral": ephemeral, "agentId": 2, "agentName": "one",
-                })}),
+                "encoded_jit_config": encode({
+                    ".runner": encode({
+                        "Ephemeral": str(ephemeral), "DisableUpdate": "True",
+                        "AgentId": "2", "AgentName": "one", "WorkFolder": "_work",
+                    }),
+                    ".credentials": encode({}),
+                    ".credentials_rsaparams": encode({}),
+                }),
             }
         validate_jit(response(True), "one", "label")
         with self.assertRaises(ValueError):

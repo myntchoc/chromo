@@ -94,10 +94,22 @@ def remove_registration(name):
 
 
 def cleanup():
-    for ident in containers():
-        docker("rm", "-fv", ident)
-    for runner in registrations():
-        remove_registration(runner["name"])
+    errors = []
+    for list_resources, remove in (
+        (containers, lambda ident: docker("rm", "-fv", ident)),
+        (registrations, lambda runner: remove_registration(runner["name"])),
+    ):
+        try:
+            resources = list_resources()
+        except ValueError as error:
+            errors.append(str(error))
+            continue
+        for resource in resources:
+            try:
+                remove(resource)
+            except ValueError as error:
+                errors.append(str(error))
+    require(not errors, "Cleanup needs another attempt: " + ", ".join(errors))
 
 
 def check_trust():
@@ -119,6 +131,10 @@ def authorize(args, run):
     if pull_number is not None:
         require(args.merge_sha is not None, "A PR session requires the approved --merge-sha")
         validate_pull(api(f"/pulls/{pull_number}"), args.sha, args.merge_sha, POLICY)
+        merge = api(f"/git/commits/{args.merge_sha}")
+        require([parent["sha"] for parent in merge["parents"]] ==
+                [run["pull_requests"][0]["base"]["sha"], args.sha],
+                "Approved merge parents differ from the workflow run")
     else:
         require(args.merge_sha is None, "Push sessions do not take --merge-sha")
         branch = run["head_branch"]
@@ -202,7 +218,11 @@ class Evidence:
         self.file.close()
 
 
-def create_runner(job, slot, image, mode, run_id, attempt, evidence):
+def create_runner(job, slot, image, args, run, evidence):
+    mode, run_id, attempt = args.mode, args.run_id, run["run_attempt"]
+    ref = (f'refs/pull/{run["pull_requests"][0]["number"]}/merge' if args.merge_sha
+           else f'refs/heads/{run["head_branch"]}')
+    job_key = "browser" if job["name"].startswith("Browser") else JOBS[job["name"]]
     name = f"{PREFIX}{run_id}-{attempt}-{job['id']}-{secrets.token_hex(6)}"
     args = [
         "create", "-i", "--init", "--name", name, "--label", f"{OWNER_LABEL}=1",
@@ -212,6 +232,9 @@ def create_runner(job, slot, image, mode, run_id, attempt, evidence):
         "--cpus", str(slot["cpuMillis"] / 1000),
         "--memory", f'{slot["memoryMiB"]}m', "--memory-swap", f'{slot["memoryMiB"]}m',
         "--env", f'CHROMO_CI_WORKERS={slot["workers"]}', "--env", f"CHROMO_CI_BROWSER_MODE={mode}",
+        "--env", f"CHROMO_RUN={run_id}", "--env", f"CHROMO_ATTEMPT={attempt}",
+        "--env", f"CHROMO_SHA={args.merge_sha or args.sha}", "--env", f"CHROMO_JOB={job_key}",
+        "--env", f'CHROMO_WORKFLOW_REF={REPO}/{POLICY["workflow"]}@{ref}',
     ]
     if mode == "download":
         args += ["--env", "PLAYWRIGHT_BROWSERS_PATH=/session/browsers"]
@@ -230,7 +253,7 @@ def create_runner(job, slot, image, mode, run_id, attempt, evidence):
             proc.stdin.write(jit.encode("ascii") + b"\n")
         evidence.write("runner-start", job=job["id"], runner=response["runner"]["id"], slot=slot)
         return {"name": name, "container": ident, "job": job["id"], "runner": response["runner"]["id"],
-                "proc": proc, "start": time.monotonic()}
+                "proc": proc, "start": time.monotonic(), "slot": slot}
     except BaseException:
         docker("rm", "-fv", ident)
         remove_registration(name)
@@ -239,11 +262,12 @@ def create_runner(job, slot, image, mode, run_id, attempt, evidence):
 
 def sample_runner(runner):
     data = docker("exec", runner["container"], "sh", "-ec", """
-        for file in cpu.stat memory.current memory.peak memory.events io.stat pids.current; do
+        for file in cpu.stat cpu.max memory.current memory.max memory.peak memory.events memory.swap.max io.stat pids.current pids.max; do
           printf '%s:' "$file"
           tr '\\n' ';' < "/sys/fs/cgroup/$file"
           echo
         done
+        awk '/^(anon|file|shmem|inactive_file) / {print "mem_"$1":"$2}' /sys/fs/cgroup/memory.stat
         df -kP /session | tail -1 | awk '{print "scratchKiB:"$3}'
     """)
     sample = {}
@@ -255,8 +279,16 @@ def sample_runner(runner):
             sample[field] = [dict((key, int(number)) for key, number in
                                   (pair.split("=") for pair in device.split()[1:]))
                                for device in value.strip(";").split(";") if device]
+        elif field == "cpu.max":
+            sample[field] = [int(limit) for limit in value.strip(";").split()]
         else:
             sample[field] = int(value.strip(";"))
+    slot = runner["slot"]
+    quota, period = sample["cpu.max"]
+    require(quota * 1000 == period * slot["cpuMillis"]
+            and sample["memory.max"] == slot["memoryMiB"] * MIB
+            and sample["memory.swap.max"] == 0 and sample["pids.max"] == 384,
+            "Effective cgroup limits differ from Docker's configured limits")
     return sample
 
 
@@ -298,9 +330,12 @@ def execute(args, key, slots, image, image_bytes, evidence):
                    merge=args.merge_sha, profile=args.profile, mode=args.mode, slots=slots, imageBytes=image_bytes)
     print(f"https://github.com/{REPO}/actions/runs/{args.run_id}/attempts/{attempt}", flush=True)
     active, handled, failures, issued = {}, {}, {}, {}
-    start = time.monotonic()
+    start = last_trust_check = time.monotonic()
     while not stopping and not (STATE / f"{key}.stop").exists():
         require(time.monotonic() - start < 2 * 60 * 60, "CI session reached its two-hour deadline")
+        if time.monotonic() - last_trust_check >= 60:
+            check_trust()
+            last_trust_check = time.monotonic()
         current = api(path)
         require(current["run_attempt"] == attempt, "Run attempt changed")
         jobs_path = f"{path}/attempts/{attempt}/jobs?per_page=100"
@@ -312,10 +347,13 @@ def execute(args, key, slots, image, image_bytes, evidence):
             job = by_id[runner["job"]]
             if job["runner_id"] and job["runner_id"] != runner["runner"]:
                 raise ValueError("GitHub assigned the approved job to a different runner")
-            if runner["proc"].poll() is not None or (
+            if job["status"] == "completed":
+                runner.setdefault("finished", time.monotonic())
+            finish_timeout = "finished" in runner and time.monotonic() - runner["finished"] >= 25
+            if runner["proc"].poll() is not None or finish_timeout or (
                 job["status"] == "queued" and time.monotonic() - runner["start"] >= 300
             ):
-                reap(runner, evidence)
+                reap(runner, evidence, graceful=finish_timeout)
                 del active[index]
                 if job["status"] == "queued":
                     failures[job["id"]] = failures.get(job["id"], 0) + 1
@@ -339,7 +377,7 @@ def execute(args, key, slots, image, image_bytes, evidence):
                 handled[job["id"]] = job
                 evidence.write("job-complete", **job_record(job))
                 print(f'{job["conclusion"]:>10}  {job["name"]}', flush=True)
-        if len(handled) == len(JOBS) or current["status"] == "completed":
+        if not active and (len(handled) == len(JOBS) or current["status"] == "completed"):
             require(len(handled) == len(JOBS) and all(
                 job["conclusion"] == "success" and job["runner_id"] for job in handled.values()
             ) and len({job["runner_id"] for job in handled.values()}) == len(JOBS),
@@ -360,9 +398,12 @@ def execute(args, key, slots, image, image_bytes, evidence):
             job = min(candidates, key=lambda job: (not job["name"].startswith("Browser"),
                                                    job["name"] not in LIGHT, job["name"]))
             check_trust()
+            last_trust_check = time.monotonic()
             authorize(args, api(path))
+            if stopping or (STATE / f"{key}.stop").exists():
+                break
             require(len(containers()) == len(active), "Unexpected Chromo runner consumes the shared budget")
-            active[index] = create_runner(job, slot, image, args.mode, args.run_id, attempt, evidence)
+            active[index] = create_runner(job, slot, image, args, run, evidence)
             issued.setdefault(job["id"], set()).add(active[index]["runner"])
             queued.remove(job)
         time.sleep(SAMPLE_SECONDS)

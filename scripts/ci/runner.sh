@@ -8,10 +8,14 @@ mkdir -p "$HOME" "$RUNNER_TOOL_CACHE" bin
 ln -s /opt/actions-runner/externals externals
 for entry in /opt/actions-runner/bin/*; do
   case ${entry##*/} in
-    Runner.Listener|Runner.Worker) cp "$entry" bin/ ;;
+    Runner.Listener|Runner.Listener.dll|Runner.Worker|Runner.Worker.dll) cp "$entry" bin/ ;;
     *) ln -s "$entry" bin/ ;;
   esac
 done
+
+printf '%s\n' "$CHROMO_RUN" "$CHROMO_ATTEMPT" "$CHROMO_SHA" "$CHROMO_JOB" "$CHROMO_WORKFLOW_REF" > /session/approval
+chmod 400 /session/approval
+unset CHROMO_RUN CHROMO_ATTEMPT CHROMO_SHA CHROMO_JOB CHROMO_WORKFLOW_REF
 
 IFS= read -r -t 30 ACTIONS_RUNNER_INPUT_JITCONFIG
 export ACTIONS_RUNNER_INPUT_JITCONFIG

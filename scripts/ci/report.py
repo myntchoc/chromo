@@ -11,7 +11,9 @@ def timestamp(value):
 
 def summarize(path):
     events = [json.loads(line) for line in path.read_text().splitlines()]
-    start = next(event for event in events if event["event"] == "session-start")
+    start = next((event for event in events if event["event"] == "session-start"), None)
+    if start is None:
+        raise ValueError(f"No authorized session in {path}")
     jobs = [event for event in events if event["event"] == "job-complete"]
     samples = [event for event in events if event["event"] == "sample"]
     stops = [event for event in events if event["event"] == "runner-stop"]
@@ -43,9 +45,17 @@ def summarize(path):
                 seconds = timestamp(step["completed_at"]) - timestamp(step["started_at"])
                 if step["name"] == "Verify browser behavior":
                     browser[name] = seconds
-                if step["name"] in {"Run npm ci --no-audit --no-fund", "Install the shard browser",
+                if step["name"] in {"Run npm ci --no-audit --no-fund", "Install locked npm dependencies", "Install the shard browser",
                                     "Test typography catalog, recognition, and scoring"}:
                     setup[name] = setup.get(name, 0) + seconds
+    oom_counts = {runner_id: runner["memory.events"].get("oom_kill", 0)
+                  for runner_id, (_, runner) in latest.items()}
+    for event in stops:
+        oom_counts[event["runner"]] = max(oom_counts.get(event["runner"], 0), int(event["oom"]))
+
+    def io_bytes(field):
+        return sum(device.get(field, 0) for _, runner in latest.values() for device in runner["io.stat"])
+
     mains = [value for key, value in durations.items() if key != "verify" and key != "repo-security"]
     end = max((timestamp(job["completed_at"]) for job in jobs if job["completed_at"]), default=None)
     return {
@@ -61,9 +71,11 @@ def summarize(path):
         "memoryGiBSecondsSampled": round(memory_seconds / GIB, 2),
         "peakAggregateGiBSampled": round(peak / GIB, 3),
         "hostMemoryFreeMinPct": min((sample["hostMemoryFreePercent"] for sample in samples), default=None),
+        "blockReadBytesSampled": io_bytes("rbytes"),
+        "blockWriteBytesSampled": io_bytes("wbytes"),
         "peakScratchMiBSampled": round(peak_scratch / 1024, 1),
         "maxActiveRunners": max((sample["activeRunners"] for sample in samples), default=0),
-        "ooms": sum(event["oom"] for event in stops),
+        "ooms": sum(oom_counts.values()),
         "jobSeconds": durations,
         "queueSeconds": queue,
         "dependencyAndTypographyStepSeconds": setup,

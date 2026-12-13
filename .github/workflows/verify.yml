@@ -23,7 +23,10 @@ jobs:
           persist-credentials: false
       - name: Verify runner Node version
         run: test "$(node -p 'process.versions.node.split(".")[0]')" = "$(cat .node-version)"
-      - run: npm ci --no-audit --no-fund
+      - name: Install locked npm dependencies
+        run: |
+          npm ci --no-audit --no-fund --cache "$RUNNER_TEMP/chromo-npm"
+          rm -rf -- "$RUNNER_TEMP/chromo-npm"
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run db:check
@@ -75,7 +78,10 @@ jobs:
           persist-credentials: false
       - name: Verify runner Node version
         run: test "$(node -p 'process.versions.node.split(".")[0]')" = "$(cat .node-version)"
-      - run: npm ci --no-audit --no-fund
+      - name: Install locked npm dependencies
+        run: |
+          npm ci --no-audit --no-fund --cache "$RUNNER_TEMP/chromo-npm"
+          rm -rf -- "$RUNNER_TEMP/chromo-npm"
       # Both Chromium jobs and the production smoke use the default headless shell.
       - name: Install the shard browser
         run: |

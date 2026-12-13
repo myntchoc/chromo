@@ -12,7 +12,7 @@ Use an Apple Silicon Mac with Docker Desktop, Node 24, Python 3.9 or later, and 
 
 ```sh
 gh run list --repo myntchoc/chromo --workflow verify.yml
-gh pr view PR_NUMBER --repo myntchoc/chromo --json headRefOid,mergeCommit
+gh api repos/myntchoc/chromo/pulls/PR_NUMBER --jq '{head: .head.sha, merge: .merge_commit_sha}'
 npm run ci:start -- RUN_ID --sha HEAD_SHA --merge-sha MERGE_SHA
 ```
 
@@ -26,7 +26,7 @@ The host lock is shared across worktrees. The runner slots together leave a fixe
 
 The controller inspects each container before it starts. Each one runs as UID 10001 with a read-only image, bounded writable tmpfs, bounded shared memory and process count, equal memory and memory-plus-swap settings, no extra capabilities, no host mounts or Docker socket, and no restart policy. Container logs are disabled. Docker destroys the writable mounts at exit. GitHub Actions retains workflow logs and the existing failure traces. Local session files contain counters, timestamps, and job and runner IDs.
 
-GitHub accepts new JIT registrations only while the host controller is running an explicitly approved session. The controller requires a private repository, fork workflows disabled, no repository-level Actions secrets, and an approved repository writer set. It checks GitHub's job list and issues a runner just for the matching run ID, attempt, and shard or job. Repository writers are part of this trust boundary because they can submit workflows and choose labels. GitHub's JIT runner credentials are scoped to the single assignment. Production deployment secrets remain in their existing environments.
+GitHub accepts new JIT registrations only while the host controller is running an explicitly approved session. The controller requires a private repository, fork workflows disabled, no repository-level Actions secrets, and an approved repository writer set. It checks GitHub's job list and issues a runner just for the matching run ID, attempt, and shard or job. The image checks GitHub’s assignment metadata again before any workflow step runs. Repository writers are part of this trust boundary because they can submit workflows and choose labels. GitHub's JIT runner credentials are scoped to the single assignment. Production deployment secrets remain in their existing environments.
 
 Before making the repo public or changing the trusted writers, stop the session and verify that the runner containers and registrations are gone. Keep untrusted workloads off the personal Mac.
 

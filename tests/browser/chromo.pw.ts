@@ -242,6 +242,8 @@ test("timed lyrics glide upward across a late frame and settle immediately on se
   await page.goto("/player?track=porch-light");
   const audio = page.locator("audio");
   const seek = (time: number) => audio.evaluate((element: HTMLAudioElement, seconds) => { element.currentTime = seconds; }, time);
+  await expect.poll(() => audio.evaluate((element: HTMLAudioElement) =>
+    element.seekable.length > 0 && element.seekable.end(0) > 4.1)).toBe(true);
   await seek(4.1);
   const strip = page.locator(".lyric-flow-strip");
   await expect(strip.locator(".lyric-active")).toHaveText("Leave the porch light on");

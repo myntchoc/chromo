@@ -298,7 +298,8 @@ export async function handleApi(
       return json({
         lrclib: (youtube ? youtubeOwner : lyricLookupOwner(env, "lrclib")) === owner,
         unison: !youtube && lyricLookupOwner(env, "unison") === owner,
-        ...(youtube && lrcRedContact.safeParse(env.LRC_RED_CONTACT_EMAIL).success && { "lrc-red": youtubeOwner === owner }),
+        ...(lrcRedContact.safeParse(env.LRC_RED_CONTACT_EMAIL).success &&
+          { "lrc-red": youtubeLyricLookupOwner(env) === owner }),
       } satisfies LyricCapabilities);
     }
 

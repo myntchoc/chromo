@@ -35,7 +35,9 @@ export function Settings({ controls, signedIn, sessionLoading, hasOverrides, res
   const { draft, update, ready: preferencesReady, saving, changed, message, save, retry } = controls;
   const ready = !sessionLoading && preferencesReady;
   const ordered = [...draft.providerPriority, ...lyricProviderId.options.filter((id) => !draft.providerPriority.includes(id))];
-  const visibleOrder = ordered.filter((id): id is LyricProviderId => Object.hasOwn(providerLabels, id));
+  const showLrcRed = typeof lyricAccess === "object" && lyricAccess["lrc-red"] === true;
+  const visibleOrder = ordered.filter((id): id is LyricProviderId =>
+    Object.hasOwn(providerLabels, id) && (id !== "lrc-red" || showLrcRed));
   const enabledOrder = visibleOrder.filter((id) => !draft.disabledLyricProviders.includes(id));
   const [cacheMessage, setCacheMessage] = useState("");
   const [sourceOrderMessage, setSourceOrderMessage] = useState("");
@@ -62,7 +64,7 @@ export function Settings({ controls, signedIn, sessionLoading, hasOverrides, res
               const name = providerLabels[id];
               const enabled = !draft.disabledLyricProviders.includes(id);
               const position = enabledOrder.indexOf(id);
-              const lookupStatus = id === "lrclib" || id === "unison"
+              const lookupStatus = id === "lrclib" || id === "unison" || id === "lrc-red"
                 ? !signedIn ? sessionLoading ? "" : "Sign in to check lookup access."
                   : lyricAccess === "checking" ? "Checking lookup access…"
                   : lyricAccess === "unknown" ? "Lookup access could not be checked."

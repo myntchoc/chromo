@@ -111,7 +111,7 @@ readable during the transition. Each manifest ID is an immutable claim
 lineage: an identical import reuses its active row, while changed evidence
 creates a new version and a `supersedesId` link, then retires the old row.
 Independent attributions use independent IDs. See the provenance and revision
-section in the [knowledge-engine report](knowledge-engine.md).
+section in the [recorded claim revision results](https://github.com/myntchoc/chromo/blob/7d569c40d34250fe9216adcf37e64a1e8faf230b/docs/typography/knowledge-engine.md#claim-provenance-and-revision-slice).
 
 ## Tavily edition source checks
 

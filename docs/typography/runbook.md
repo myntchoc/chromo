@@ -373,7 +373,29 @@ The player previews cover three generated cases and any supplied licensed
 comparisons. Captured CSS describes the
 track title, and any supplied profile describes the album title. OCR confidence
 and candidate similarities describe the benchmark run. Use the
-[visual rubric](implementation.md#visual-quality-rubric) to record human ratings.
+[visual rubric](#visual-quality-rubric) to record human ratings.
+
+### Visual quality rubric
+
+For each release, review the approved source artwork and both player variants
+on desktop and mobile. Use live playback for the motion score. Score each
+criterion from 0 to 100 and record the reason, release edition, browser, viewport
+and build. Leave criteria without evidence unscored. A complete case score is
+the weighted sum. Report the number of complete cases, the case scores, their
+mean against the 90% rubric target, and the share of human-reviewed cases rated
+visually compatible against the separate 85% target. Record the compatibility
+judgment per case alongside the rubric. Keep accessibility defects, clipping,
+lyric synchronization and playback failures as independent gates.
+
+| Criterion | Weight |
+| --- | ---: |
+| Letterform and typographic compatibility | 25% |
+| Album aesthetic fidelity | 20% |
+| Readability | 20% |
+| Material and texture quality | 10% |
+| Composition and hierarchy | 10% |
+| Motion integration | 10% |
+| Technical rendering quality | 5% |
 
 ### Capture licensed releases
 

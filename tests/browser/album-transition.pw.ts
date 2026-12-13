@@ -300,7 +300,7 @@ test("late artwork keeps the current lyric steady and activates at the next time
   await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Import lyrics", exact: true }).click();
   await page.getByLabel("Import lyrics for this recording").setInputFiles({
-    name: "lyrics.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:00.00] First phrase stays steady\n[00:03.50] Next phrase enters\n[00:07.00] A final phrase"),
+    name: "lyrics.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:00.00] First phrase stays steady\n[00:10.00] Next phrase enters\n[00:14.00] A final phrase"),
   });
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Play", exact: true }).click();
@@ -323,7 +323,7 @@ test("late artwork keeps the current lyric steady and activates at the next time
   await expect(sleeve(page)).toHaveCSS("--display", firstStyle);
   await expect(sleeve(page)).not.toHaveAttribute("data-cover-layout", /./);
   expect(await lineGeometry()).toEqual(firstPosition);
-  await page.locator("audio").evaluate((audio: HTMLAudioElement) => { audio.currentTime = 3.52; });
+  await page.locator("audio").evaluate((audio: HTMLAudioElement) => { audio.currentTime = 10.02; });
   await expect(line).toHaveText("Next phrase enters");
   await expect(sleeve(page)).toHaveAttribute("data-cover-layout", /^(start|center|end)$/);
   const shape = await sleeve(page).locator(".demo-now-playing img").evaluate((img: HTMLImageElement) => img.naturalWidth / img.naturalHeight);

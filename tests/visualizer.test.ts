@@ -212,6 +212,23 @@ describe("local lyric file normalization", () => {
     expect(active && lineText(active)).toBe("First line\nSecond line");
   });
 
+  it("groups unsorted simultaneous LRC cues in source order without inventing word timing", () => {
+    const lyrics = parseLocalLyrics([
+      "[00:08]<00:08.1>real <00:09>words<00:10>",
+      "[00:01][00:03][00:03]again",
+      "[00:03]<00:03.1>lead <00:04>voice<00:05>",
+      "[00:03]echo",
+    ].join("\n"), 12_000);
+    if (lyrics.kind !== "timed") throw new Error("Expected timed file");
+    expect(lyrics.lines.map(lineStart)).toEqual([1000, 3000, 8000]);
+    expect(lyrics.lines.map(lineText)).toEqual(["again", "again\nagain\nlead voice\necho", "real words"]);
+    expect(activeLineIndex(lyrics.lines, 7999)).toBe(1);
+    expect(lyrics.lines[1]?.kind).toBe("line");
+    expect(activeWordIndex(lyrics.lines[1] ?? lyrics.lines[0], 4000)).toBe(-1);
+    const authored = lyrics.lines[2];
+    expect(authored?.kind === "words" && authored.words.at(-1)?.endMs).toBe(10_000);
+  });
+
   it("preserves exact enhanced cues and falls back to line sync when a line is partially timed", () => {
     const lyrics = parseLocalLyrics("[00:01]<00:01.2>One <00:02.0>word<00:03>\n[00:05]Some <00:05.7>text", 16_000);
     if (lyrics.kind !== "timed") throw new Error("Expected mixed file");

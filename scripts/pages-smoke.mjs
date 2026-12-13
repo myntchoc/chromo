@@ -13,11 +13,13 @@ const preview = process.argv.includes("--preview");
 const project = await mkdtemp(join(tmpdir(), "chromo-pages-"));
 const assets = join(project, "dist");
 const canaries = {
+  PREVIEW_ACCESS_DIGEST: createHash("sha256").update(randomUUID()).digest("hex"),
   DATABASE_URL: `postgresql://smoke:chromo-canary-${randomUUID()}@example.invalid/db`,
   CLERK_SECRET_KEY: `sk_test_chromo_canary_${randomUUID()}`,
   RESEND_API_KEY: `re_chromo_canary_${randomUUID()}`,
   APPLE_MUSIC_DEVELOPER_TOKEN: `chromo.apple.${randomUUID()}`,
   APPLE_MUSIC_WEB_DEVELOPER_TOKEN: `chromo.apple-web.${randomUUID()}`,
+  TAVILY_API_KEY: `tvly-chromo-canary-${randomUUID()}`,
   YOUTUBE_DATA_API_KEY: `chromo-youtube-${randomUUID()}`,
   YOUTUBE_OAUTH_CLIENT_SECRET: `chromo-youtube-oauth-${randomUUID()}`,
 };
@@ -38,7 +40,9 @@ try {
   for (const asset of await readdir(assets, { recursive: true, withFileTypes: true })) {
     if (!asset.isFile()) continue;
     const source = await readFile(join(asset.parentPath, asset.name), "utf8");
-    for (const secret of Object.values(canaries)) assert.ok(!source.includes(secret), "Server binding in browser bundle");
+    for (const [name, secret] of Object.entries(canaries)) {
+      assert.ok(!source.includes(secret), `${name} exposed in browser asset ${asset.name}`);
+    }
   }
 
   await Promise.all([

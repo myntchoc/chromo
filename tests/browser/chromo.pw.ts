@@ -1522,8 +1522,8 @@ test("album typography searches licensed specimens, previews drafts and saves a 
   await page.goto("/local-audio");
   const art = await coverPng(page, "#1b2b50");
 
-  async function openEdition() {
-    await page.getByLabel("Audio file", { exact: true }).setInputFiles({ name: "original-demo.wav", mimeType: "audio/wav", buffer: audio });
+  async function openEdition(bytes = audio) {
+    await page.getByLabel("Audio file", { exact: true }).setInputFiles({ name: "original-demo.wav", mimeType: "audio/wav", buffer: bytes });
     await page.getByLabel("Recording title", { exact: true }).fill("North Window");
     await page.getByLabel("Artist", { exact: true }).fill("Window Band");
     await page.getByLabel("Album", { exact: true }).fill("Night Glass");
@@ -1649,4 +1649,12 @@ test("album typography searches licensed specimens, previews drafts and saves a 
   await expect(page.locator(".lyric-active")).toHaveText("Quiet bay");
   await expect(page.locator(".lyric-active")).toHaveCSS("font-family", /^"?Noto Sans"?,/);
   await expect(artistHeading).toHaveAttribute("data-material", "glass");
+
+  const alternate = Buffer.from(audio);
+  alternate.writeUInt8(alternate.readUInt8(140_000) ^ 1, 140_000);
+  await page.goto("/local-audio");
+  await openEdition(alternate);
+  await customizeTrack.click();
+  await trackEditor.getByLabel("Apply to").selectOption("track");
+  await expect(trackEditor.getByLabel("Material")).toHaveValue("");
 });

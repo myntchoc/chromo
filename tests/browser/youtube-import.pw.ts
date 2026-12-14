@@ -739,6 +739,7 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
 
 test("tries the official preview album artwork when a publisher link returns no cover", async ({ page }) => {
   const fixture = "/tests/browser/fixtures/playlist-import.html";
+  const guestAssets = process.env.CHROMO_GUEST_ASSETS ?? "output/playwright-build";
   const cover = await readFile(new URL("./fixtures/typography-wordmark.png", import.meta.url));
   const sha1 = createHash("sha1").update(cover).digest("hex");
   const sha256 = createHash("sha256").update(cover).digest("hex");
@@ -758,7 +759,7 @@ test("tries the official preview album artwork when a publisher link returns no 
     if (pathname !== fixture && !/^\/assets\/[a-z0-9_-]+\.[a-z0-9]+$/i.test(pathname)) {
       return route.fulfill({ status: 404 });
     }
-    await route.fulfill({ path: `output/playwright-build${pathname}` });
+    await route.fulfill({ path: `${guestAssets}${pathname}` });
   });
   await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ body: "" }));
   await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ body: "" }));

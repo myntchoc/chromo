@@ -3,13 +3,16 @@ import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { buildCandidate, checkEntryAsset, sha256, verifyCandidate, wrangler } from "./pages-candidate.mjs";
+import { buildCandidate, checkEntryAsset, remoteBranchTip, sha256, verifyCandidate, wrangler } from "./pages-candidate.mjs";
 
 // Use the same local emulator pinned by Wrangler. Its Pages dev wrapper
 // injects middleware even with --no-bundle, so load the built module directly.
 const { Miniflare, convertV4MiniflareOptions } = createRequire(wrangler)("miniflare");
 const [target, output] = process.argv.slice(2);
 assert.ok(output, "Supply a dedicated Pages candidate output directory");
+if (target === "production" && process.env.CIRCLECI) {
+  assert.equal(remoteBranchTip("main"), process.env.GITHUB_SHA, "Main advanced before the candidate build");
+}
 const directory = resolve(output);
 const dist = join(directory, "dist");
 const candidate = await buildCandidate(directory, target, process.env.VITE_CLERK_PUBLISHABLE_KEY);

@@ -93,6 +93,20 @@ class CorpusTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "identical case inputs and labels"):
             compare_reports(baseline, candidate)
 
+    def test_style_coverage_counts_printed_titles_once_without_a_face_match(self):
+        style = {"fontId": "archivo.regular", "axes": {"wght": 400, "wdth": 75}, "tracking": 0}
+        styled_title = dict(region("MORNING LIGHT"), style=style)
+        results = [
+            dict(cover("one"), regions=[styled_title, styled_title]),
+            dict(cover("two"), regions=[dict(region("Artist", role="artist-name"), style=style)]),
+            dict(cover("three"), titleExpectation="unreviewed", regions=[styled_title]),
+            dict(cover("four"), regions=[region("MORNING LIGHT", match="archivo.regular")]),
+        ]
+        measures = summarize(results)
+        coverage = measures["titleStyleEvidenceCoverage"]
+        self.assertEqual((coverage["hits"], coverage["total"]), (1, 3))
+        self.assertEqual(measures["acceptedTitleMatches"], 1)
+
     def test_reports_shortlist_and_reranking_ranks_without_removing_missed_titles(self):
         label = {"kind": "indexed", "fontId": "archivo.regular", "evidence": "Designer attribution"}
         expected = {"fontId": "archivo.regular", "retrievalRank": 3}

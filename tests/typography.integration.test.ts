@@ -81,6 +81,46 @@ it("lists only active, deliverable display faces approved for cover analysis", a
   }
 });
 
+it("searches and fetches pinned licensed fonts on demand without storing their binaries", async () => {
+  const bytes = Uint8Array.of(0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const revision = "a".repeat(40);
+  const key = "preview.regular";
+  const [open] = await db.select().from(typographyCatalog).where(eq(typographyCatalog.key, "open.regular"));
+  if (!open) throw new Error("Fixture font is missing");
+  const entry = { ...open.entry, family: "Preview Font", adapter: "google-fonts",
+    source: `https://github.com/google/fonts/blob/${revision}/ofl/preview/static/Preview.ttf`,
+    sourceHash: hash, remoteHash: hash };
+  await db.insert(typographyCatalog).values({ ...open, key, renderHash: null, entry });
+  const upstream = vi.fn<typeof fetch>().mockImplementation(async () => new Response(bytes));
+  vi.stubGlobal("fetch", upstream);
+  try {
+    const result = await request("catalog?q=preview%20google%20400");
+    expect(await result.json()).toMatchObject({ fonts: [{ id: key, family: entry.family, provider: "google-fonts" }] });
+    const font = await request(`font?id=${key}`);
+    expect(z.object({ font: renderingFont }).parse(await font.json()).font.hash).toBe(hash);
+    expect(upstream).not.toHaveBeenCalled();
+    const path = `asset?hash=${hash}`;
+    const response = await request(path);
+    expect(response.headers.get("content-type")).toBe("font/ttf");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+    expect(upstream).toHaveBeenCalledWith(
+      new URL(`https://raw.githubusercontent.com/google/fonts/${revision}/ofl/preview/static/Preview.ttf`),
+      expect.objectContaining({ redirect: "error" }),
+    );
+    expect(await db.select().from(typographyAssets).where(eq(typographyAssets.hash, hash))).toEqual([]);
+    expect((await request(path, { headers: { "if-none-match": `"${hash}"` } })).status).toBe(304);
+    upstream.mockResolvedValueOnce(new Response("wrong bytes"));
+    expect((await request(path)).status).toBe(503);
+    await db.update(typographyCatalog).set({ active: false }).where(eq(typographyCatalog.key, key));
+    expect((await request(path, { headers: { "if-none-match": `"${hash}"` } })).status).toBe(404);
+    expect(upstream).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+    await db.delete(typographyCatalog).where(eq(typographyCatalog.key, key));
+  }
+});
+
 it("delivers only covers with matching display and palette-analysis permission", async () => {
   const dir = await mkdtemp(join(tmpdir(), "chromo-cover-test-"));
   const bytes = await readFile(new URL("./browser/fixtures/typography-wordmark.png", import.meta.url));

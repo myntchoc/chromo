@@ -40,7 +40,29 @@
 
 .album-inspector-typography h3 { margin-block: .5em; }
 .album-inspector-typography label { display: grid; gap: .2rem; }
-.album-inspector-typography fieldset { min-inline-size: 0; display: grid; gap: .65rem; }
+.album-inspector-typography fieldset { min-inline-size: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem; }
+.album-inspector-typography input[type="search"] { min-inline-size: 0; }
+.album-typeface-automatic { justify-self: start; }
+.album-typeface-choices {
+  display: grid;
+  gap: .5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+.album-typeface-specimen {
+  display: grid;
+  align-content: start;
+  text-align: start;
+  gap: .3rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.album-typeface-title { font-size: 1.5rem; line-height: 1.15; }
+.album-inspector-typography :is(.album-typeface-automatic, .album-typeface-specimen)[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+@media (forced-colors: active) {
+  .album-inspector-typography :is(.album-typeface-automatic, .album-typeface-specimen)[aria-pressed="true"] { border-color: Highlight; }
+}
 .album-typography-preview { text-align: start; margin-block: .65em; min-inline-size: 0; }
 .album-typography-preview:has([data-composition="center"]) { text-align: center; }
 .album-typography-preview:has([data-composition="end"]) { text-align: end; }

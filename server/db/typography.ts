@@ -6,6 +6,7 @@ import { z } from "zod";
 import { checkTypographySources } from "./typography-source-check";
 import { type openAlbumArtwork, openAlbumTypography } from "../../shared/open-album-artwork";
 import { imageDigest, OpenArtworkSourceUnavailable, readOpenAlbumImage } from "../open-album-image";
+import { sourceFont } from "../typography-source-font";
 import type { UserId } from "../../shared/contracts";
 import {
   type AlbumTypographyProfile, type CoverFontCatalog, type KnowledgeClaim, type LetteringAsset, type Recognition,
@@ -35,11 +36,12 @@ const hashOf = async (value: string) => {
 };
 
 type Catalog = (typeof typographyCatalog.$inferSelect)[];
+const deliverable = sql`(${typographyCatalog.renderHash} is not null or ${typographyCatalog.entry}->>'remoteHash' is not null)`;
 
 function authorizedFont(catalog: Catalog, id: string) {
   const row = catalog.find((item) => item.key === id);
-  if (!row?.renderHash || !row.noticeHash) return;
-  const font = renderingFont.safeParse({ ...row.entry, id, hash: row.renderHash, notice: row.noticeHash });
+  if (!row?.noticeHash) return;
+  const font = renderingFont.safeParse({ ...row.entry, id, hash: row.renderHash ?? row.entry.remoteHash, notice: row.noticeHash });
   return font.success ? font.data : undefined;
 }
 
@@ -101,7 +103,7 @@ function roleProfile(role: TypographyRole, release: ReleaseEdition, catalog: Cat
   if (original) {
     if (!catalogVersion) originalDelivery = "catalog-unavailable";
     else if (!originalEntry) originalDelivery = "not-in-catalog";
-    else if (!originalEntry.renderHash || !originalEntry.noticeHash) originalDelivery = "no-delivery-asset";
+    else if (!(originalEntry.renderHash ?? originalEntry.entry.remoteHash) || !originalEntry.noticeHash) originalDelivery = "no-delivery-asset";
     else if (!verified) originalDelivery = "invalid-asset-metadata";
     else if (text && !fontCovers(verified, text)) originalDelivery = "missing-glyphs";
     else originalDelivery = "available";
@@ -397,7 +399,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       const catalog = ids.length && catalogVersion ? await db.select().from(typographyCatalog).where(and(
         eq(typographyCatalog.active, true), eq(typographyCatalog.catalogVersion, catalogVersion),
         or(inArray(typographyCatalog.key, ids), originalIds.length ? and(
-          sql`${typographyCatalog.renderHash} is not null`,
+          deliverable,
           inArray(sql<string>`${typographyCatalog.entry}->>'familyId'`, siblingFamilies),
         ) : undefined),
       )) : [];
@@ -451,15 +453,30 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
     },
 
     async catalog(query: string) {
+      const searchable = sql`lower(concat_ws(' ', ${typographyCatalog.entry}->>'family', ${typographyCatalog.entry}->>'variant',
+        ${typographyCatalog.entry}->>'classification', ${typographyCatalog.entry}->>'aliases',
+        ${typographyCatalog.entry}->>'languages', ${typographyCatalog.entry}->>'scripts',
+        ${typographyCatalog.entry}->>'weight', ${typographyCatalog.entry}->>'adapter', replace(${typographyCatalog.entry}->>'adapter', '-', ' '),
+        case when ${typographyCatalog.entry}->>'italic' = 'true' then 'italic' else 'normal' end))`;
+      const terms = query.toLowerCase().split(/\s+/u).filter(Boolean);
       const rows = await db.select().from(typographyCatalog)
-        .where(and(eq(typographyCatalog.active, true), sql`${typographyCatalog.renderHash} is not null`,
-          sql`strpos(lower(concat_ws(' ', ${typographyCatalog.entry}->>'family', ${typographyCatalog.entry}->>'variant',
-            ${typographyCatalog.entry}->>'classification', ${typographyCatalog.entry}->>'aliases')), ${query.toLocaleLowerCase()}) > 0`))
+        .where(and(eq(typographyCatalog.active, true),
+          deliverable,
+          ...terms.map((term) => sql`strpos(${searchable}, ${term}) > 0`)))
         .orderBy(typographyCatalog.key).limit(30);
       return rows.flatMap((row) => {
         const selected = authorizedFont(rows, row.key);
-        return selected ? [catalogFont.parse(selected)] : [];
+        return selected ? [catalogFont.parse({ ...selected, provider: row.entry.adapter })] : [];
       });
+    },
+
+    async sourceFont(hash: string) {
+      const [row] = await db.select({ entry: typographyCatalog.entry }).from(typographyCatalog)
+        .where(and(eq(typographyCatalog.active, true),
+          sql`${typographyCatalog.entry}->>'remoteHash' = ${hash}`,
+          sql`${typographyCatalog.noticeHash} is not null`)).limit(1);
+      const entry = sourceFont.safeParse(row?.entry).data;
+      return entry?.sourceHash === hash ? entry : undefined;
     },
 
     async coverFontCatalog(): Promise<CoverFontCatalog> {

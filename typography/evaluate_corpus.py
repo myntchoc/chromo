@@ -198,6 +198,8 @@ def summarize(results):
                                                        for case, box in annotated), len(annotated)),
         "noTitleFalseAssociations": proportion(sum(bool(title_regions(case["regions"])) for case in absent), len(absent)),
         "titleCandidateCoverage": proportion(sum(bool(candidate_lists(case)) for case in printed), len(printed)),
+        "titleStyleEvidenceCoverage": proportion(sum(any(region.get("style") for region in title_regions(case["regions"]))
+                                                   for case in printed), len(printed)),
         "indexedCandidateCoverage": proportion(sum(bool(candidate_lists(case)) for case in indexed), len(indexed)),
         "topOneRetrieval": proportion(sum(target_in_shortlist(case, 1) for case in indexed), len(indexed)),
         "topFiveRetrieval": proportion(sum(target_in_shortlist(case, 5) for case in indexed), len(indexed)),

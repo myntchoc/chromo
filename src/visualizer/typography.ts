@@ -96,7 +96,7 @@ function retainFont(font: RenderingFont, hash: string) {
     users: 1,
     promise: (async () => {
       const response = await fetch(typographyAsset(hash), { redirect: "error", signal: AbortSignal.timeout(7_000) });
-      if (!response.ok || response.headers.get("content-type") !== "font/woff2") throw new Error("Font delivery unavailable");
+      if (!response.ok || !["font/woff2", "font/ttf", "font/otf"].includes(response.headers.get("content-type") ?? "")) throw new Error("Font delivery unavailable");
       const bytes = await response.arrayBuffer();
       if (bytes.byteLength > 8 * 1024 * 1024 || await hashBytes(bytes) !== hash) throw new Error("Font integrity mismatch");
       const axis = font.axes.find(({ tag }) => tag === "wght");
@@ -161,18 +161,25 @@ export function useTypographyFont(font: RenderingFont | undefined, text: string,
 }
 
 export function useSelectedFont(id: string | undefined) {
-  const [loaded, setLoaded] = useState<RenderingFont>();
+  return useSelectedFontResult(id).font;
+}
+
+export function useSelectedFontResult(id: string | undefined) {
+  const [loaded, setLoaded] = useState<{ id: string; font?: RenderingFont }>();
   useEffect(() => {
     if (!id) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]);
     void typographyJson(`font?id=${encodeURIComponent(id)}`, signal).then((data) => {
       const parsed = fontPayload.safeParse(data);
-      if (parsed.success && parsed.data.font.id === id && !controller.signal.aborted) setLoaded(parsed.data.font);
-    }).catch(() => {});
+      if (!controller.signal.aborted) setLoaded({ id, font: parsed.success && parsed.data.font.id === id ? parsed.data.font : undefined });
+    }).catch(() => {
+      if (!controller.signal.aborted) setLoaded({ id });
+    });
     return () => controller.abort();
   }, [id]);
-  return id && loaded?.id === id ? loaded : undefined;
+  const current = id && loaded?.id === id ? loaded : undefined;
+  return { font: current?.font, failed: Boolean(current && !current.font) };
 }
 
 export function useTypographyPreference(release: string | undefined, role: TypographyRole, getToken?: () => Promise<string | null>) {

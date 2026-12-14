@@ -1500,14 +1500,32 @@ test("local cover and palette stay usable while cover lettering is unavailable",
   }
 });
 
-test("an album material override previews, survives reload and restores the artwork direction", async ({ page }) => {
+test("album typography searches licensed specimens, previews drafts and saves a chosen face", async ({ page }) => {
   const audio = Buffer.from(await demoAudio(50).arrayBuffer());
+  const fontBytes = await readFile("node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2");
+  const hash = createHash("sha256").update(fontBytes).digest("hex");
+  const font = { id: "fixture.bold", family: "Catalog Fixture", variant: "Bold", classification: "sans",
+    provider: "google-fonts", weight: 700, italic: false, scripts: ["Latn"], languages: ["en"] };
+  const unsupported = { ...font, id: "unsupported.bold", family: "Unsupported Fixture" };
+  const searchTerm = "sans bold 700 Google Fonts";
+  await page.route("**/api/typography/catalog?*", (route) => {
+    const query = new URL(route.request().url()).searchParams.get("q");
+    return route.fulfill({ json: { fonts: query === searchTerm ? [font, unsupported] : [] } });
+  });
+  await page.route("**/api/typography/font?*", (route) => {
+    const id = new URL(route.request().url()).searchParams.get("id");
+    const selected = id === font.id ? font : id === unsupported.id ? unsupported : undefined;
+    return selected ? route.fulfill({ json: { font: { ...selected, hash, notice: "a".repeat(64), axes: [],
+      coverage: id === font.id ? [[32, 126]] : [[0x370, 0x3ff]] } } }) : route.fallback();
+  });
+  await page.route(`**/api/typography/asset?hash=${hash}`, (route) => route.fulfill({ body: fontBytes, contentType: "font/woff2" }));
   await page.goto("/local-audio");
   const art = await coverPng(page, "#1b2b50");
 
   async function openEdition() {
     await page.getByLabel("Audio file", { exact: true }).setInputFiles({ name: "original-demo.wav", mimeType: "audio/wav", buffer: audio });
     await page.getByLabel("Recording title", { exact: true }).fill("North Window");
+    await page.getByLabel("Album", { exact: true }).fill("Night Glass");
     await page.getByLabel("Album artwork (optional)", { exact: true }).setInputFiles({
       name: "original-cover.png", mimeType: "image/png", buffer: art,
     });
@@ -1516,16 +1534,39 @@ test("an album material override previews, survives reload and restores the artw
   }
 
   await openEdition();
-  await page.getByRole("button", { name: "Customize album typography" }).click();
+  const customize = page.getByRole("button", { name: "Customize album typography" });
+  const title = page.locator(".album-typography-preview .album-typography-title").first();
+  const search = page.getByRole("searchbox", { name: "Search the font catalog" });
+  const candidate = page.getByRole("button", { name: /Catalog Fixture · Bold/ });
+  const unavailable = page.getByRole("button", { name: /Unsupported Fixture · Bold/ });
+  await customize.click();
+  await search.fill("no matching style");
+  await expect(page.getByText("No matching typefaces.")).toBeVisible();
+  await search.fill(searchTerm);
+  await expect(candidate.locator(".album-typeface-title")).toHaveText("Night Glass");
+  await expect(candidate.locator(".album-typography-title")).toHaveCSS("font-family", new RegExp(hash));
+  await expect(candidate.getByText("sans · Google Fonts", { exact: true })).toBeVisible();
+  await expect(unavailable).toBeDisabled();
+  await expect(unavailable.getByText("Missing characters for this title")).toBeVisible();
+  await candidate.press("Enter");
+  await expect(candidate).toHaveAttribute("aria-pressed", "true");
+  await expect(title).toHaveCSS("font-family", new RegExp(hash));
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(title).not.toHaveCSS("font-family", new RegExp(hash));
+  await customize.click();
+  await search.fill(searchTerm);
+  await candidate.click();
   await page.getByRole("combobox", { name: "Material", exact: true }).selectOption("chrome");
   await expect(page.locator(".album-typography-preview [data-material=chrome]")).toBeVisible();
   await page.getByRole("button", { name: "Save typography", exact: true }).click();
   await expect(page.getByText("Typography saved.", { exact: true })).toBeVisible();
   await page.goto("/local-audio");
   await openEdition();
-  await expect(page.getByText("Manually selected · DM Sans", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Customize album typography" }).click();
+  await expect(page.getByText("Manually selected · Catalog Fixture Bold", { exact: true })).toBeVisible();
+  await expect(title).toHaveCSS("font-family", new RegExp(hash));
+  await customize.click();
   await page.getByRole("button", { name: "Restore automatic typography" }).click();
   await expect(page.getByText("Automatic typography restored.", { exact: true })).toBeVisible();
   await expect(page.locator(".album-typography-preview [data-material=chrome]")).toHaveCount(0);
+  await expect(title).not.toHaveCSS("font-family", new RegExp(hash));
 });

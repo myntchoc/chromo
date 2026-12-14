@@ -22,6 +22,8 @@ import { readLatestMusicBrainzEvidence, typographyDiscoveryMissStore, typography
 import { lookupMusicBrainzRelease } from "../server/typography-musicbrainz";
 import { parseDatabaseEnv } from "../server/env";
 
+import { pinnedFontUrl, sourceFont } from "../server/typography-source-font";
+
 type Db = PgDatabase<PgQueryResultHKT>;
 const exec = promisify(execFile);
 const digest = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
@@ -110,6 +112,7 @@ export async function readTypographyCatalogVersion(folder: string) {
 async function publishCatalog(db: Db, folder: string) {
   const catalog = await readCatalog(folder);
   const rows = [];
+  const storedNotices = new Set<string>();
   for (const [id, entry] of Object.entries(catalog.fonts)) {
     let renderHash: string | null = null;
     let noticeHash: string | null = null;
@@ -130,11 +133,24 @@ async function publishCatalog(db: Db, folder: string) {
       const root = join(folder, "delivery");
       await storeFontRendition(db, root, entry.delivery);
       if (entry.subset) await storeFontRendition(db, root, entry.subset);
-      const notice = await readLocal(root, entry.license.notice, 96 * 1024);
+    }
+    const source = sourceFont.safeParse(entry);
+    const remoteHash = !entry.delivery && source.success && pinnedFontUrl(source.data) &&
+      entry.license.web && entry.license.conversion && deliveryLicenses.has(entry.license.id) &&
+      entry.license.notice ? source.data.sourceHash : undefined;
+    if (remoteHash && entry.license.notice) {
+      noticeHash = entry.license.notice.slice(0, 64);
+      renderingFont.parse({ ...entry, id, hash: remoteHash, notice: noticeHash });
+    }
+    if (noticeHash && entry.license.notice && !storedNotices.has(noticeHash)) {
+      const notice = await readLocal(join(folder, "delivery"), entry.license.notice, 96 * 1024);
       new TextDecoder("utf-8", { fatal: true }).decode(notice);
       await storeAsset(db, noticeHash, "text/plain", notice);
+      storedNotices.add(noticeHash);
     }
-    rows.push({ key: id, entry, render_hash: renderHash, notice_hash: noticeHash });
+    rows.push({
+      key: id, entry: { ...entry, remoteHash }, render_hash: renderHash, notice_hash: noticeHash,
+    });
   }
   await db.execute(sql`
     with incoming as (

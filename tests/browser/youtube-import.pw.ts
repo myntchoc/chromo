@@ -7,7 +7,7 @@ import { neutralDirection } from "../../shared/typography";
 import { ratio, type Rgb } from "../../src/visualizer/palette";
 
 for (const profileKind of ["missing", "neutral", "resolved"] as const) {
-  test(`reports the displayed album typeface with a ${profileKind} profile`, async ({ page }) => {
+  test(`reports the displayed album typeface with a ${profileKind} profile`, { tag: "@ci-single-viewport" }, async ({ page }) => {
     const id = "OLAK5uy_m5n8aTO9Pq_okaD4q_Ww5I2pvg2B3cTOA";
     const release = "the-marias.submarine.2024.youtube-music";
     const entries = [
@@ -94,7 +94,7 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
 }
 
 for (const renewedSessionWorks of [true, false]) {
-  test(`playlist import refreshes a rejected session once when renewal ${renewedSessionWorks ? "works" : "fails"}`, async ({ page }) => {
+  test(`playlist import refreshes a rejected session once when renewal ${renewedSessionWorks ? "works" : "fails"}`, { tag: "@ci-single-viewport" }, async ({ page }) => {
     const origin = "http://127.0.0.1:4188";
     const id = "PL0123456789_abcdef";
     const url = `https://www.youtube.com/playlist?list=${id}`;
@@ -689,7 +689,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   await expect(lyrics).toHaveCount(0);
 });
 
-test("public YouTube lookup automatically upgrades line lyrics to word timing", async ({ page }) => {
+test("public YouTube lookup automatically upgrades line lyrics to word timing", { tag: "@ci-single-viewport" }, async ({ page }) => {
   const fixture = "http://127.0.0.1:4188/tests/browser/fixtures/playlist-import.html";
   const playlistId = "OLAK5uy_kR0kJaYefJVo2FW9_EEqdAexfYuwiWw4A";
   await page.route("**/api/preferences?*", (route) => route.fulfill({
@@ -738,7 +738,7 @@ test("public YouTube lookup automatically upgrades line lyrics to word timing", 
   await expect(page.getByRole("link", { name: "Lyrics from LRCLIB" })).toHaveCount(0);
 });
 
-test("public YouTube lookup waits for an account's saved LRCLIB opt-out", async ({ page, context }) => {
+test("public YouTube lookup waits for an account's saved LRCLIB opt-out", { tag: "@ci-single-viewport" }, async ({ page, context }) => {
   const origin = "http://127.0.0.1:4188";
   const playlistId = "OLAK5uy_lRMI-ecNLxZFTEbLvAGi3nYBOnR_RXP18";
   const videoId = "A1b2C3d4E5f";

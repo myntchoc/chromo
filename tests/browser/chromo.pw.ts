@@ -10,7 +10,7 @@ test.beforeEach(async ({ context, baseURL }) => {
     ? route.continue() : route.abort());
 });
 
-test("page titles identify Studio routes and follow browser history", async ({ page }) => {
+test("page titles identify Studio routes and follow browser history", { tag: "@ci-single-viewport" }, async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveTitle("Studio | Chromo");
   await page.getByRole("link", { name: "Try demo" }).click();
@@ -120,7 +120,7 @@ test("keyboard focus survives a change from a long lyric to a short lyric", asyn
   expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
 });
 
-test("imported TTML preserves word and line timing with implicit paragraph starts", async ({ page }) => {
+test("imported TTML preserves word and line timing with implicit paragraph starts", { tag: "@ci-single-viewport" }, async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/player");
   expect(await page.evaluate(() => [...document.fonts].some((font) => font.family.includes("Noto Sans JP")))).toBe(false);
@@ -219,7 +219,7 @@ test("active words stay distinct with reduced motion and high contrast", async (
   await expect(activeWord).toHaveCSS("text-decoration-line", "underline");
 });
 
-test("the final enhanced LRC word fills to its paragraph end", async ({ page }) => {
+test("the final enhanced LRC word fills to its paragraph end", { tag: "@ci-single-viewport" }, async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/player");
   await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
@@ -244,7 +244,12 @@ test("the final enhanced LRC word fills to its paragraph end", async ({ page }) 
 test("timed lyrics glide upward across a late frame and settle immediately on seek", { tag: "@ci-smoke" }, async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/player?track=porch-light");
-  const audio = page.locator("audio");
+  const audio = page.locator("audio[src]");
+  await audio.evaluate((element: HTMLAudioElement) => {
+    // Metadata preload can leave WebKit without a seekable range until playback starts.
+    element.preload = "auto";
+    element.load();
+  });
   const seek = (time: number) => audio.evaluate((element: HTMLAudioElement, seconds) => { element.currentTime = seconds; }, time);
   await expect.poll(() => audio.evaluate((element: HTMLAudioElement) =>
     element.seekable.length > 0 && element.seekable.end(0) > 4.1)).toBe(true);
@@ -815,7 +820,7 @@ test("returning to the tab restores lyric timing and media controls from the aud
   await expect(timeline).toHaveValue("4");
 });
 
-test("authored phrase ends leave lyric gaps unhighlighted after seeks", async ({ page }) => {
+test("authored phrase ends leave lyric gaps unhighlighted after seeks", { tag: "@ci-single-viewport" }, async ({ page }) => {
   await page.goto("/player");
   await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
   const sources = page.getByRole("dialog", { name: "Lyrics source" });
@@ -1006,7 +1011,7 @@ async function openLocalAudioThenDisconnect(page: Page) {
   await page.context().setOffline(true);
 }
 
-test("embedded ID3 syllables play as words after disconnecting before file selection", async ({ page }) => {
+test("embedded ID3 syllables play as words after disconnecting before file selection", { tag: "@ci-single-viewport" }, async ({ page }) => {
   const header = Buffer.from([0, 0x65, 0x6e, 0x67, 2, 1, 0]);
   const segments = [["Ear", 1000], ["ly", 1150], [" lantern\n", 1550], ["One long phrase", 5000]] as const;
   const syllables = segments.flatMap(([text, timestamp]) => {
@@ -1042,7 +1047,7 @@ test("embedded ID3 syllables play as words after disconnecting before file selec
   await expect(page.getByText("Each highlighted word starts at its first tagged syllable.")).toBeVisible();
 });
 
-test("local file tags fill recording fields while preserving listener edits offline", async ({ page }) => {
+test("local file tags fill recording fields while preserving listener edits offline", { tag: "@ci-single-viewport" }, async ({ page }) => {
   await openLocalAudioThenDisconnect(page);
   const audio = Buffer.from(await demoAudio(50).arrayBuffer());
   const title = page.getByLabel("Recording title", { exact: true });
@@ -1119,7 +1124,7 @@ test("the public visualizer responds to the decoded local audio bands", async ({
   await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
 });
 
-test("local audio advances through three album designs and timed lyrics after one Play", async ({ page }) => {
+test("local audio advances through three album designs and timed lyrics after one Play", { tag: "@ci-single-viewport" }, async ({ page }) => {
   test.setTimeout(60_000);
   const original = Buffer.from(await demoAudio(50).arrayBuffer());
   const sampleBytes = original.readUInt32LE(28) * 6;
@@ -1244,7 +1249,7 @@ test("Library reopens local recordings with their own lyrics and timing offset",
   await expect(page.getByRole("heading", { name: "Recording unavailable" })).toBeVisible();
 });
 
-test("local audio and separate lyrics work when the tag reader cannot load", async ({ page }) => {
+test("local audio and separate lyrics work when the tag reader cannot load", { tag: "@ci-single-viewport" }, async ({ page }) => {
   await page.route(/\/assets\/embedded-media\.worker-[^/]+\.js$/, (route) => route.abort());
   await page.goto("/local-audio");
   await page.getByLabel("Audio file", { exact: true }).setInputFiles({

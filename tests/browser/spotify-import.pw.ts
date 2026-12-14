@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 const origin = "http://127.0.0.1:4188";
 
-test("Spotify refresh returns to Library and preserves the import when browser storage is full", async ({ page }) => {
+test("Spotify refresh returns to Library and preserves the import when browser storage is full", { tag: "@ci-single-viewport" }, async ({ page }) => {
   const playlistId = "a".repeat(22);
   const recordingId = "b".repeat(22);
   const playlistUrl = `https://open.spotify.com/playlist/${playlistId}`;
@@ -74,7 +74,7 @@ test("Spotify refresh returns to Library and preserves the import when browser s
   expect(await page.evaluate(() => sessionStorage.getItem("chromo-spotify-import"))).toBeNull();
 });
 
-test("Spotify return recovers when browser storage is blocked", async ({ page }) => {
+test("Spotify return recovers when browser storage is blocked", { tag: "@ci-single-viewport" }, async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, "sessionStorage", {
       get() { throw new DOMException("Storage access blocked", "SecurityError"); },

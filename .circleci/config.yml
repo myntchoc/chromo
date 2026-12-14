@@ -8,6 +8,10 @@ parameters:
     type: boolean
     default: true
 
+  release-browser:
+    type: boolean
+    default: false
+
   full-browser:
     type: boolean
     default: false
@@ -98,7 +102,7 @@ jobs:
         type: string
       suite:
         type: enum
-        enum: [smoke, full]
+        enum: [smoke, release]
     executor: node
     environment:
       LP_NUM_THREADS: "1"
@@ -108,6 +112,7 @@ jobs:
       BROWSER_ENGINE: << parameters.engine >>
       BROWSER_PROJECTS: << parameters.projects >>
       BROWSER_SUITE: << parameters.suite >>
+      BROWSER_FULL_MATRIX: "<< pipeline.parameters.full-browser >>"
     steps:
       - checkout
       - install-node-dependencies
@@ -123,11 +128,16 @@ jobs:
             for project in "${projects[@]}"; do
               args+=(--project="$project")
             done
-            if [[ "$BROWSER_SUITE" == smoke ]]; then
+            suite="$BROWSER_SUITE"
+            if [[ "$suite" == smoke ]]; then
               args+=(--grep=@ci-smoke)
+            elif [[ "$BROWSER_FULL_MATRIX" == true ]]; then
+              suite=full
+            else
+              export CHROMO_BROWSER_RELEASE_MATRIX=1
             fi
             npm run test:browser -- --reporter=dot,json,junit --workers=1 "${args[@]}"
-            node scripts/check-circleci-browser.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE" "$BROWSER_SUITE" "${projects[@]}"
+            node scripts/check-circleci-browser.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE" "$suite" "${projects[@]}"
       - store_test_results:
           path: output/playwright-junit.xml
       - store_artifacts:
@@ -231,7 +241,7 @@ jobs:
 
 workflows:
   pr-verification:
-    when: not pipeline.parameters.typography-benchmark and not pipeline.parameters.full-browser and not (pipeline.event.name == "push" and (pipeline.git.branch == "main" or pipeline.git.branch == "dev"))
+    when: not pipeline.parameters.typography-benchmark and not pipeline.parameters.full-browser and not pipeline.parameters.release-browser and not (pipeline.event.name == "push" and (pipeline.git.branch == "main" or pipeline.git.branch == "dev"))
     jobs:
       - build-guest
       - checks:
@@ -254,7 +264,7 @@ workflows:
           requires: [checks, typography, repo-security, smoke-chromium, smoke-webkit]
 
   release-verification:
-    when: not pipeline.parameters.typography-benchmark and (pipeline.parameters.full-browser or (pipeline.event.name == "push" and (pipeline.git.branch == "main" or pipeline.git.branch == "dev")))
+    when: not pipeline.parameters.typography-benchmark and (pipeline.parameters.full-browser or pipeline.parameters.release-browser or (pipeline.event.name == "push" and (pipeline.git.branch == "main" or pipeline.git.branch == "dev")))
     jobs:
       - build-guest
       - checks:
@@ -265,25 +275,25 @@ workflows:
           name: chromium-desktop-compact
           engine: chromium
           projects: chromium-desktop chromium-compact
-          suite: full
+          suite: release
           requires: [checks, typography, repo-security]
       - browser:
           name: chromium-tablet-mobile
           engine: chromium
           projects: chromium-tablet chromium-mobile
-          suite: full
+          suite: release
           requires: [checks, typography, repo-security]
       - browser:
           name: webkit-desktop-compact
           engine: webkit
           projects: webkit-desktop webkit-compact
-          suite: full
+          suite: release
           requires: [checks, typography, repo-security]
       - browser:
           name: webkit-tablet-mobile
           engine: webkit
           projects: webkit-tablet webkit-mobile
-          suite: full
+          suite: release
           requires: [checks, typography, repo-security]
       - verify:
           requires: [chromium-desktop-compact, chromium-tablet-mobile, webkit-desktop-compact, webkit-tablet-mobile]

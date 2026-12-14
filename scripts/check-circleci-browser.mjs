@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const [reportPath, mode, ...projects] = process.argv.slice(2);
+assert.ok(["smoke", "release", "full"].includes(mode), `Unknown browser suite: ${mode}`);
 const report = JSON.parse(await readFile(reportPath, "utf8"));
 const smokeTitles = [
   "a failed continuation keeps imported rows in their original positions",
@@ -9,6 +10,11 @@ const smokeTitles = [
   "Settings waits for session restoration before accepting edits",
   "timed lyrics glide upward across a late frame and settle immediately on seek",
 ].sort();
+const releaseTitles = [
+  ...smokeTitles,
+  "an imported row keeps its title and local audio action reachable at 200% text size",
+  "only plays an eligible YouTube video in its visible native player",
+];
 const observed = new Map(projects.map((project) => [project, []]));
 
 function visit(suite) {
@@ -29,7 +35,10 @@ for (const [project, cases] of observed) {
   if (mode === "smoke") {
     assert.deepEqual(cases.map(({ title }) => title).sort(), smokeTitles, `Missing or extra smoke cases in ${project}`);
   } else {
-    assert.ok(cases.some(({ status }) => status === "expected"), `No passed browser cases in ${project}`);
+    for (const title of releaseTitles) {
+      assert.ok(cases.some((test) => test.title === title && test.status === "expected"),
+        `Required release case did not pass: ${project} / ${title}`);
+    }
   }
 }
 console.log(`Verified browser evidence for ${projects.join(", ")}`);

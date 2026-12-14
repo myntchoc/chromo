@@ -60,7 +60,7 @@ test("a failed continuation keeps imported rows in their original positions", { 
   expect(continuations).toEqual([undefined, { provider: "apple", offset: 3 }]);
 });
 
-test("refresh replaces a capped playlist and preserves it when a later refresh fails", async ({ page }) => {
+test("refresh replaces a capped playlist and preserves it when a later refresh fails", { tag: "@ci-single-viewport" }, async ({ page }) => {
   const origin = "http://127.0.0.1:4188";
   const playlistUrl = "https://music.apple.com/us/playlist/pl.capped";
   const playlist = { title: "Capped fixture playlist", origin: { provider: "apple", id: "pl.capped", storefront: "us" } };
@@ -106,7 +106,7 @@ test("refresh replaces a capped playlist and preserves it when a later refresh f
   expect(read).toBe(3);
 });
 
-test("a stalled playlist request stays retryable and preserves rows from completed batches", async ({ page }) => {
+test("a stalled playlist request stays retryable and preserves rows from completed batches", { tag: "@ci-single-viewport" }, async ({ page }) => {
   const origin = "http://127.0.0.1:4188";
   const importPath = `${origin}/api/playlists/import?include=apple-artwork`;
   const playlistUrl = "https://music.apple.com/us/playlist/pl.slow";

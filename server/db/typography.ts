@@ -407,7 +407,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       if (release.direction && catalogVersion) {
         const classification = proceduralClasses[release.direction.material];
         const choices = await db.select().from(typographyCatalog).where(and(eq(typographyCatalog.active, true),
-          eq(typographyCatalog.catalogVersion, catalogVersion), deliverable,
+          eq(typographyCatalog.catalogVersion, catalogVersion), sql`${typographyCatalog.renderHash} is not null`,
           sql`${typographyCatalog.entry}->>'classification' = ${classification}`,
         )).orderBy(typographyCatalog.key).limit(8);
         for (const choice of choices) {

@@ -4,6 +4,7 @@ test("listening views share uninterrupted demo playback and fit the viewport", {
   await page.goto("/player");
   const player = page.locator(".chromo-stage");
   await expect(player.locator("canvas")).toBeVisible();
+  await expect(player.locator("canvas")).toHaveCount(0, { timeout: 1000 });
   const views = page.getByRole("group", { name: "Listening view" });
   await views.getByRole("button", { name: "Queue" }).click();
   await expect(page.getByRole("region", { name: "Queue" }).locator("[aria-current]")).toBeVisible();

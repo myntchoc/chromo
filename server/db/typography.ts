@@ -465,7 +465,10 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
     async coverFontCatalog(): Promise<CoverFontCatalog> {
       const rows = await db.select().from(typographyCatalog)
         .where(and(eq(typographyCatalog.active, true),
-          sql`${typographyCatalog.renderHash} is not null and ${typographyCatalog.noticeHash} is not null`,
+          sql`exists (select 1 from ${typographyAssets}
+            where ${typographyAssets.hash} = ${typographyCatalog.renderHash} and ${typographyAssets.contentType} = 'font/woff2')
+            and exists (select 1 from ${typographyAssets}
+            where ${typographyAssets.hash} = ${typographyCatalog.noticeHash} and ${typographyAssets.contentType} = 'text/plain')`,
           sql`${typographyCatalog.entry}->'license'->'analysis' = 'true'::jsonb
             and ${typographyCatalog.entry}->'license'->'web' = 'true'::jsonb
             and ${typographyCatalog.entry}->>'classification' <> 'reading'`,

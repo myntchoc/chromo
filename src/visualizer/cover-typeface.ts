@@ -107,6 +107,7 @@ export async function classifyCoverTypeface(
       .map((font) => ({ kind: "catalog" as const, font })),
   ];
   const releases: (() => void)[] = [];
+  let incomplete = false;
   async function score(candidate: Candidate) {
     signal.throwIfAborted();
     const isBundled = candidate.kind === "bundled";
@@ -123,10 +124,9 @@ export async function classifyCoverTypeface(
         face = `${italic ? "italic " : ""}${weight} 60px "${fontFace.family}"`;
       }
     } catch {
-      signal.throwIfAborted();
+      incomplete ||= !isBundled;
       return;
     }
-    signal.throwIfAborted();
     const scores = observed.map(({ text: line, masks }) => {
       const specimen = specimenMask(sample, face, line);
       return specimen ? Math.max(...masks.map((mask) => similarity(mask, specimen))) : 0;
@@ -136,7 +136,13 @@ export async function classifyCoverTypeface(
   const ranked: NonNullable<Awaited<ReturnType<typeof score>>>[] = [];
   try {
     for (let start = 0; start < candidates.length; start += 4) {
-      ranked.push(...(await Promise.all(candidates.slice(start, start + 4).map(score))).flatMap((entry) => entry ?? []));
+      const batch = await Promise.allSettled(candidates.slice(start, start + 4).map(score));
+      signal.throwIfAborted();
+      if (incomplete) throw new Error("Cover font comparison was incomplete");
+      for (const result of batch) {
+        if (result.status === "rejected") throw result.reason;
+        if (result.value) ranked.push(result.value);
+      }
     }
   } finally {
     for (const release of releases) release();

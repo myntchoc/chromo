@@ -59,7 +59,7 @@ const payload = (owner: string, value: unknown) => ({
 it("lists only active, deliverable display faces approved for cover analysis", async () => {
   const [open] = await db.select().from(typographyCatalog).where(eq(typographyCatalog.key, "open.regular"));
   if (!open) throw new Error("Fixture font is missing");
-  const keys = ["match.approved", "match.web-only", "match.analysis-only", "match.retired", "match.reading"] as const;
+  const keys = ["match.approved", "match.web-only", "match.analysis-only", "match.retired", "match.reading", "match.missing-assets"] as const;
   const entry = { ...open.entry, license: { analysis: true, web: true } };
   await db.insert(typographyCatalog).values([
     { ...open, key: keys[0], entry },
@@ -67,6 +67,7 @@ it("lists only active, deliverable display faces approved for cover analysis", a
     { ...open, key: keys[2], entry: { ...entry, license: { analysis: true, web: false } }, renderHash: null },
     { ...open, key: keys[3], entry, active: false },
     { ...open, key: keys[4], entry: { ...entry, classification: "reading" } },
+    { ...open, key: keys[5], entry, renderHash: "1".repeat(64) },
   ]);
   try {
     const response = await request("cover-fonts");

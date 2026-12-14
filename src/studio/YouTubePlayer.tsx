@@ -190,7 +190,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const contrast = preferences.highContrast || system.highContrast;
   const reducedMotion = preferences.reducedMotion || system.reducedMotion;
   const coverFile = artwork?.file ?? openCover?.file;
-  const { scan } = useCoverTypography(coverFile, album, artist, artwork?.hash ?? openCover?.album.sha1);
+  const { scan, retryLettering } = useCoverTypography(coverFile, album, artist, artwork?.hash ?? openCover?.album.sha1);
   const coverMatch = scan?.kind === "found" ? scan : undefined;
   const hasReviewedTypeface = Boolean(reviewedStyle &&
     (!profile?.roles["album-title"] || profile.roles["album-title"].method === "neutral-fallback"));
@@ -704,7 +704,10 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
           {coverMatch && !observedAlbum && !reviewedTitle && !shown.selected.font && !shown.selected.lettering &&
             <p>Cover lettering was read. No reliable album title typeface match was found.</p>}
           {scan?.kind === "empty" && <p>No clear cover lettering was found.</p>}
-          {scan?.kind === "unavailable" && <p>Cover lettering could not be read.</p>}
+          {scan?.kind === "unavailable" && <>
+            <p>Cover typography could not be checked.</p>
+            <button type="button" onClick={retryLettering}>Retry cover lettering</button>
+          </>}
           {!coverFile && !profile && !reviewedTitle && <p>No cover pixels are available for type matching.</p>}
           {recognitionStatus && <p role="status">{recognitionStatus === "pending"
             ? "Cover lettering analysis in progress" : "Cover lettering analyzed"}</p>}

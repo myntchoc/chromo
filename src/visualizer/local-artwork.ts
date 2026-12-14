@@ -482,12 +482,15 @@ const coverClassifierVersion = 2;
 export function useCoverTypography(cover: Blob | undefined, album = "", artist = "", hash?: string) {
   const identity = JSON.stringify([coverClassifierVersion, hash, album, artist]);
   const [retry, setRetry] = useState(0);
+  const lastRetry = useRef(0);
   const [loaded, setLoaded] = useState<{ cover: Blob; identity: string; retry: number; scan: Scan }>();
   const canReadLettering = Boolean(cover) && typeof Worker === "function" &&
     typeof WebAssembly === "object" && typeof DecompressionStream === "function";
 
   useEffect(() => {
     if (!cover || !canReadLettering) return;
+    const ignoreCache = lastRetry.current !== retry;
+    lastRetry.current = retry;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
     setLoaded({ cover, identity, retry, scan: { kind: "reading" } });
@@ -496,8 +499,10 @@ export function useCoverTypography(cover: Blob | undefined, album = "", artist =
       const catalog = await typographyJson("cover-fonts", catalogSignal)
         .then((value) => coverFontCatalog.parse(value)).catch(() => undefined);
       if (controller.signal.aborted) return;
-      const key = hash && catalog && JSON.stringify([identity, catalog.version]);
-      const cached = key && coverScans.get(key);
+      const key = hash && catalog?.version && JSON.stringify([
+        identity, catalog.version, catalog.fonts.map(({ id, hash }) => [id, hash]),
+      ]);
+      const cached = !ignoreCache && key && coverScans.get(key);
       const scan = cached || await scanCoverLettering(cover, album, artist, catalog, signal);
       if (controller.signal.aborted) return;
       if (key && !cached && scan.kind !== "unavailable") {

@@ -109,6 +109,9 @@ function retainFont(font: RenderingFont, hash: string) {
     })(),
   };
   faces.set(hash, pending);
+  void pending.promise.catch(() => {
+    if (faces.get(hash) === pending) faces.delete(hash);
+  });
   return pending;
 }
 

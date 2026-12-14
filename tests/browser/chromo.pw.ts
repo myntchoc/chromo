@@ -1364,7 +1364,7 @@ test("local artwork changes the album theme and keeps the title readable", async
   expect(colors.size).toBe(3);
 });
 
-for (const { face, lettering, height, baseline, album, background, catalog, ambiguous } of [
+for (const { face, lettering, height, baseline, album, background, catalog, ambiguous, failedDelivery } of [
   { face: "bold 66px Georgia, serif", lettering: "FIELD NOTES", height: 1024, baseline: 160 },
   { face: "66px Arial, sans-serif", lettering: "STILL WATER", height: 512, baseline: 292 },
   { face: "66px Courier New, monospace", lettering: "FIELD NOTES", height: 512, baseline: 292 },
@@ -1373,11 +1373,13 @@ for (const { face, lettering, height, baseline, album, background, catalog, ambi
   { face: '24px "Archivo Black"', lettering: "DUSK PARADE", height: 512, baseline: 502, album: "Dusk Parade", background: true },
   { face: '42px "Cover Fixture"', lettering: "ORBITAL SIGNAL", height: 512, baseline: 281, album: "Orbital Signal", catalog: true },
   { face: '42px "Cover Fixture"', lettering: "RADIO SILENCE", height: 512, baseline: 281, album: "Radio Silence", catalog: true, ambiguous: true },
+  { face: '42px "Cover Fixture"', lettering: "STAR CHAMBER", height: 512, baseline: 281, album: "Star Chamber", catalog: true, failedDelivery: true },
 ]) {
   test(`cover lettering is analyzed automatically without changing the palette (${lettering}, ${face})`, async ({ page }) => {
     const audio = Buffer.from(await demoAudio(50).arrayBuffer());
     const fontBytes = catalog ? await readFile("node_modules/@fontsource/oxanium/files/oxanium-latin-400-normal.woff2") : undefined;
     const hash = fontBytes && createHash("sha256").update(fontBytes).digest("hex");
+    let assetUnavailable = failedDelivery;
     if (hash && fontBytes) {
       const font = {
         id: "oxanium.regular", family: "Oxanium", variant: "Regular", hash, notice: "b".repeat(64),
@@ -1387,13 +1389,16 @@ for (const { face, lettering, height, baseline, album, background, catalog, ambi
       const fonts = ambiguous ? [font, { ...font, id: "second.regular", family: "Second candidate" }] : [font];
       await page.route("**/api/typography/cover-fonts", (route) =>
         route.fulfill({ json: { version: "a".repeat(64), fonts } }));
-      await page.route(`**/api/typography/asset?hash=${hash}`, (route) =>
+      await page.route(`**/api/typography/asset?hash=${hash}`, (route) => assetUnavailable
+        ? route.fulfill({ status: 503 })
+        : route.fulfill({ body: fontBytes, contentType: "font/woff2" }));
+      await page.route("**/cover-fixture.woff2", (route) =>
         route.fulfill({ body: fontBytes, contentType: "font/woff2" }));
     }
     await page.goto("/local-audio");
-    const cover = await page.evaluate(async ({ face, lettering, height, baseline, background, hash }) => {
-      if (hash) {
-        const fixture = new FontFace("Cover Fixture", `url(/api/typography/asset?hash=${hash})`);
+    const cover = await page.evaluate(async ({ face, lettering, height, baseline, background, catalog }) => {
+      if (catalog) {
+        const fixture = new FontFace("Cover Fixture", "url(/cover-fixture.woff2)");
         document.fonts.add(await fixture.load());
       }
       await document.fonts.load(face, lettering);
@@ -1417,7 +1422,7 @@ for (const { face, lettering, height, baseline, album, background, catalog, ambi
       ink.textAlign = "center";
       ink.fillText(lettering, canvas.width / 2, baseline);
       return canvas.toDataURL().slice("data:image/png;base64,".length);
-    }, { face, lettering, height, baseline, background, hash });
+    }, { face, lettering, height, baseline, background, catalog });
     await page.getByLabel("Audio file", { exact: true }).setInputFiles({ name: "original-demo.wav", mimeType: "audio/wav", buffer: audio });
     await page.getByLabel("Recording title", { exact: true }).fill("A different title");
     if (album) await page.getByLabel("Album", { exact: true }).fill(album);
@@ -1431,6 +1436,13 @@ for (const { face, lettering, height, baseline, album, background, catalog, ambi
     const palette = await stage.evaluate((element) => getComputedStyle(element).backgroundColor);
     await page.getByRole("button", { name: "Album theme", exact: true }).click();
     await expect(page.getByText(/palette comes from your artwork/)).toBeVisible();
+    if (failedDelivery) {
+      await expect(page.getByText("Artwork-inspired · DM Sans", { exact: true }).first()).toBeVisible();
+      const retry = page.getByRole("button", { name: "Retry cover lettering" });
+      await expect(retry).toBeVisible();
+      assetUnavailable = false;
+      await retry.click();
+    }
     await expect(page.getByText(`Read “${lettering}” on the cover.`)).toBeVisible({ timeout: 10_000 });
     const approximate = album && !ambiguous;
     const family = approximate ? catalog ? "Oxanium Regular" : "Archivo Black" : "DM Sans";

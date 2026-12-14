@@ -83,7 +83,7 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
     await customize.click();
     await inspector.getByLabel("Material").selectOption("chrome");
     await inspector.getByRole("button", { name: "Save typography", exact: true }).click();
-    await expect(inspector.getByText("Manually selected", { exact: true })).toBeVisible();
+    await expect(inspector.getByText("Manually selected · DM Sans", { exact: true })).toBeVisible();
     await expect(website).toHaveCount(0);
     await expect(title).not.toHaveCSS("font-family", /Oxanium/);
     await customize.click();
@@ -965,8 +965,9 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
   await expect(page.frameLocator('iframe[title="Static"]').getByRole("button", { name: "Play video" })).toBeVisible();
   await page.getByRole("button", { name: "Album typography" }).click();
   await expect(page.getByText("Palette generated from album metadata.", { exact: true })).toBeVisible();
-  await expect(page.getByText(/Generated display type for the track title/)).toBeVisible();
+  await expect(page.getByText("Neutral fallback for the track title · DM Sans", { exact: true })).toBeVisible();
   const gemini = await theme();
+  expect(gemini.font).toContain("DM Sans");
   const rgb = (color: string): Rgb => {
     const [red = NaN, green = NaN, blue = NaN] = color.match(/\d+/g)?.map(Number) ?? [];
     return [red, green, blue];
@@ -980,10 +981,12 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
   await next.click();
   await expect(page.getByRole("heading", { name: "N Side", exact: true })).toBeVisible();
   expect((await theme()).sleeve).not.toBe(gemini.sleeve);
+  expect((await theme()).font).toBe(gemini.font);
   await next.click();
   await expect(page.getByRole("heading", { name: "Unknown recording", exact: true })).toBeVisible();
   await expect(page.getByText("Generated recording theme", { exact: true })).toBeVisible();
   expect((await theme()).sleeve).not.toBe(gemini.sleeve);
+  expect((await theme()).font).toBe(gemini.font);
 
   await openStatic();
   expect(await theme()).toEqual(gemini);
@@ -1189,7 +1192,8 @@ test("applies eligible remote art across a release and clears it on the next rel
     return {
       background: getComputedStyle(shell).backgroundColor, header: getComputedStyle(nav).backgroundColor,
       sleeve: getComputedStyle(stage).backgroundColor, title: getComputedStyle(title).color,
-      titleFamily: getComputedStyle(title).fontFamily, lyric: getComputedStyle(lyric).color,
+      titleFamily: getComputedStyle(title.querySelector(".album-typography-title") ?? title).fontFamily,
+      lyric: getComputedStyle(lyric).color,
       transport: getComputedStyle(controls).backgroundColor, transportInk: getComputedStyle(controls).color,
       motif: getComputedStyle(stage, "::before").borderColor,
     };
@@ -1217,8 +1221,8 @@ test("applies eligible remote art across a release and clears it on the next rel
   expect(state.lookups).toBe(1);
   await page.getByRole("button", { name: "Next playlist track" }).click();
   await expect(page.getByRole("heading", { name: "Next album" })).toBeVisible();
-  const nextTitle = player.locator("#track-title .album-typography-title");
-  await expect(nextTitle).toHaveCSS("font-family", /Instrument Serif|Archivo Black/);
+  const nextTitle = player.getByRole("heading", { name: "Next album" });
+  await expect(nextTitle).toHaveCSS("font-family", /DM Sans/);
   await expect(nextTitle).not.toHaveCSS("font-family", inferredFamily);
   await expect(sleeve).toHaveCount(0);
   await expect(page.getByText("Generated recording theme", { exact: true })).toBeVisible();

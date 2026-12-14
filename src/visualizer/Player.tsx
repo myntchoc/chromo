@@ -22,7 +22,7 @@ import { LyricStage } from "./LyricStage";
 import { LyricTranscript } from "./LyricTranscript";
 import { needsReadingFont, needsReadingFontForText } from "./lyric-layout";
 import { type ArtworkCache, artworkFont, useLocalArtwork } from "./local-artwork";
-import { generatedPalette, listeningColors, sleeveColors, type ThemeRecipe } from "./palette";
+import { listeningColors, sleeveColors, type ThemeRecipe } from "./palette";
 import { TypographyTitle } from "./TypographyTitle";
 import { typographyPresentation, useLocalTypographyRelease, useLyricRoleFonts, useReadingFonts, useSelectedFont, useTypographyFont,
   useTypographyPreference, useTypographyProfile } from "./typography";
@@ -46,6 +46,8 @@ type AlbumLayout = {
   override?: ThemeRecipe;
   roleFonts?: ReturnType<typeof useLyricRoleFonts>;
   display?: { album: TitlePresentation; track: TitlePresentation; artist: TitlePresentation };
+  artwork?: Blob;
+  edition?: string;
   treatment?: NonNullable<ReturnType<typeof useLocalArtwork>["artwork"]>["treatment"];
 };
 
@@ -65,15 +67,19 @@ function useAlbumLayout(layout: AlbumLayout, lyrics: Lyrics, position: number, s
     );
     return () => { current = false; };
   }, [probe]);
-  const [shown, setShown] = useState<AlbumLayout>(() => ready ? layout : { recipe: layout.recipe, font: "sans" });
+  const [previousLayout, setShown] = useState<AlbumLayout>(() => ready ? layout : { recipe: layout.recipe, font: "sans" });
+  const sourceChanged = (previousLayout.artwork && previousLayout.artwork !== layout.artwork) ||
+    (previousLayout.edition && previousLayout.edition !== layout.edition);
+  const shown = sourceChanged ? layout : previousLayout;
   const previousPosition = useRef(position);
   useLayoutEffect(() => {
     const previous = previousPosition.current;
     previousPosition.current = position;
     const automaticUpdateDuringPlayback = playing && shown.override === layout.override && lyrics.kind === "timed";
-    if (!ready || shown === layout || (automaticUpdateDuringPlayback && !atLyricBoundary(lyrics, previous, position))) return;
+    if (!ready || previousLayout === layout ||
+        (!sourceChanged && automaticUpdateDuringPlayback && !atLyricBoundary(lyrics, previous, position))) return;
     setShown(layout);
-  }, [layout, lyrics, playing, position, ready, shown]);
+  }, [layout, lyrics, playing, position, previousLayout, ready, shown, sourceChanged]);
   return shown;
 }
 
@@ -315,17 +321,8 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
   const recipe = options.theme ?? automaticRecipe;
   const fontId = track.kind === "demo" ? recipeFonts[recipe] : artworkFont(recipe, options.theme);
   const coverMatch = local.scan?.kind === "found" ? local.scan : undefined;
-  const generatedRecipe = useMemo(() => generatedPalette([
-    (localTrack?.artist ?? "").normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " "),
-    (localTrack?.album || track.title).normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " "),
-  ]).recipe, [localTrack?.album, localTrack?.artist, track.title]);
-  const generatedFont = recipeFonts[artwork?.profile.recipe ?? generatedRecipe];
-  const albumBundled = useMemo(() => localTrack && !options.theme
-    ? { font: generatedFont, observed: coverMatch?.album } : undefined,
-  [coverMatch?.album, generatedFont, localTrack, options.theme]);
-  const artistBundled = useMemo(() => !options.theme && coverMatch?.artist
-    ? { font: generatedFont, observed: coverMatch.artist } : undefined,
-  [coverMatch?.artist, generatedFont, options.theme]);
+  const observedAlbum = options.theme ? undefined : coverMatch?.album;
+  const observedArtist = options.theme ? undefined : coverMatch?.artist;
   const [approvedCoverHash, setApprovedCoverHash] = useState<string>();
   const artworkLookup = approvedCoverHash === localRelease.hash ? approvedCoverHash : undefined;
   const artworkTypography = useTypographyProfile(artworkLookup ? { provider: "artwork", id: artworkLookup } : undefined);
@@ -342,31 +339,31 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
   const chosenTrack = useSelectedFont(trackPreference.value?.fontId);
   const provisional = options.theme ? undefined : artwork?.direction;
   const roleFonts = useLyricRoleFonts(lyrics, typography, preferences.preferReadingFont);
-  const albumDirection = useMemo(() => typographyPresentation(typography, "album-title", provisional, albumPreference.value, chosenAlbum, albumBundled),
-    [albumBundled, albumPreference.value, chosenAlbum, provisional, typography]);
-  const trackDirection = useMemo(() => typographyPresentation(typography, "track-title", provisional, trackPreference.value, chosenTrack, albumBundled),
-    [albumBundled, chosenTrack, provisional, trackPreference.value, typography]);
-  const albumFace = useTypographyFont(albumDirection.font, album);
-  const trackFace = useTypographyFont(trackDirection.font, track.title);
-  const artistDirection = useMemo(() => typographyPresentation(typography, "artist-name", undefined, null, undefined, artistBundled),
-    [artistBundled, typography]);
-  const artistFace = useTypographyFont(artistDirection.font, artist);
+  const albumDirection = useMemo(() => typographyPresentation(typography, "album-title", provisional, albumPreference.value, chosenAlbum, observedAlbum, album),
+    [album, observedAlbum, albumPreference.value, chosenAlbum, provisional, typography]);
+  const trackDirection = useMemo(() => typographyPresentation(typography, "track-title", provisional, trackPreference.value, chosenTrack, observedAlbum, track.title),
+    [observedAlbum, track.title, chosenTrack, provisional, trackPreference.value, typography]);
+  const contrast = preferences.highContrast || systemContrast;
+  const albumFace = useTypographyFont(albumDirection.font, album, contrast ? undefined : albumDirection.direction.letterCase);
+  const trackFace = useTypographyFont(trackDirection.font, track.title, contrast ? undefined : trackDirection.direction.letterCase);
+  const artistDirection = useMemo(() => typographyPresentation(typography, "artist-name", undefined, null, undefined, observedArtist, artist),
+    [artist, observedArtist, typography]);
+  const artistFace = useTypographyFont(artistDirection.font, artist, contrast ? undefined : artistDirection.direction.letterCase);
   const sample = useMemo(() => albumFontSample(track.title, noLyrics), [track.title]);
   const layout = useMemo<AlbumLayout>(() => ({
-    font: fontId, recipe, override: options.theme, treatment: artwork?.treatment, roleFonts,
+    font: fontId, recipe, override: options.theme, artwork: localCover, edition: typography?.edition.key, treatment: artwork?.treatment, roleFonts,
     display: localTrack ? {
       album: { ...albumDirection, family: albumFace.family },
       track: { ...trackDirection, family: trackFace.family },
       artist: { ...artistDirection, family: artistFace.family },
     } : undefined,
-  }), [albumDirection, albumFace.family, artistDirection, artistFace.family, artwork?.treatment, fontId, localTrack, options.theme, recipe, roleFonts, trackDirection, trackFace.family]);
+  }), [albumDirection, albumFace.family, artistDirection, artistFace.family, artwork?.treatment, fontId, localCover, localTrack, options.theme, recipe, roleFonts, trackDirection, trackFace.family, typography?.edition.key]);
   const activeLayout = useAlbumLayout(layout, displayLyrics, positionMs, sample, playing);
   const display = activeLayout.display;
   const font = albumFonts[activeLayout.font];
   const treatment = activeLayout.treatment;
   const light = artwork?.treatment;
   const palette = options.theme ? undefined : artwork?.profile.palette;
-  const contrast = preferences.highContrast || systemContrast;
   const profile = options.theme ? undefined : artwork?.profile;
   const lighting = profile?.accentLight ?? profile?.dominant ?? demoLight[recipe];
   const colors = useMemo(() => listeningColors(recipe, palette, lighting, profile?.dominant), [recipe, palette, lighting, profile?.dominant]);
@@ -615,7 +612,7 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
   useStageChrome(playerRef, playbackState === "playing" && !miniature && !inspecting && !fullscreen.active && !reducedMotion);
   return (<>
     {inspecting && <AlbumThemeInspector track={track} album={album} recipe={recipe} fontId={fontId} local={local}
-      bundled={albumBundled} override={options.theme} readingFont={readingFont} preferReadingFont={preferences.preferReadingFont}
+      observed={observedAlbum} accessible={contrast} override={options.theme} readingFont={readingFont} preferReadingFont={preferences.preferReadingFont}
       onOverride={(theme) => changeOptions((before) => ({ ...before, theme }))}
       typography={typography} getToken={getToken} albumPreference={albumPreference} trackPreference={trackPreference}
       canLookup={Boolean(localRelease.hash) && !artworkLookup && !sourceMatchesCover}

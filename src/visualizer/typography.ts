@@ -7,7 +7,7 @@ import {
 } from "../../shared/typography";
 import { lineText, type Lyrics } from "../../shared/lyric-timeline";
 import { readSessionToken } from "../session-token";
-import { albumFonts } from "./album-fonts";
+import { type AlbumFont, albumFonts } from "./album-fonts";
 import type { CoverTypeface } from "./cover-typeface";
 import type { CoverComposition } from "./cover-composition";
 import { lyricLanguage } from "./lyric-layout";
@@ -109,6 +109,9 @@ function retainFont(font: RenderingFont, hash: string) {
     })(),
   };
   faces.set(hash, pending);
+  void pending.promise.catch(() => {
+    if (faces.get(hash) === pending) faces.delete(hash);
+  });
   return pending;
 }
 
@@ -121,7 +124,7 @@ function releaseFont(hash: string, entry: NonNullable<ReturnType<typeof faces.ge
   }, 30_000);
 }
 
-function loadPreferredFont(font: RenderingFont, hash: string, releases: (() => void)[], signal: AbortSignal) {
+export function loadPreferredFont(font: RenderingFont, hash: string, releases: (() => void)[], signal: AbortSignal) {
   function load(rendition: string) {
     signal.throwIfAborted();
     const entry = retainFont(font, rendition);
@@ -132,9 +135,10 @@ function loadPreferredFont(font: RenderingFont, hash: string, releases: (() => v
   return hash === font.hash ? preferred : preferred.catch(() => load(font.hash));
 }
 
-export function useTypographyFont(font: RenderingFont | undefined, text: string) {
-  const eligible = font && fontCovers(font, text.normalize("NFC")) ? font : undefined;
-  const hash = eligible ? preferredFontHash(eligible, text) : undefined;
+export function useTypographyFont(font: RenderingFont | undefined, text: string, letterCase?: TypographyDirection["letterCase"]) {
+  const sample = (letterCase === "uppercase" ? text.toUpperCase() : letterCase === "lowercase" ? text.toLowerCase() : text).normalize("NFC");
+  const eligible = font && fontCovers(font, sample) ? font : undefined;
+  const hash = eligible ? preferredFontHash(eligible, sample) : undefined;
   const [loaded, setLoaded] = useState<{ hash: string; family?: string }>();
   useEffect(() => {
     if (!eligible || !hash) return;
@@ -262,7 +266,7 @@ export function artworkDirection(composition: CoverComposition): TypographyDirec
 export function typographyPresentation(
   profile: AlbumTypographyProfile | null | undefined, role: TypographyRole,
   provisional: TypographyDirection | undefined, preference: TypographyOverride | null | undefined, font: RenderingFont | undefined,
-  bundled?: { font: keyof typeof albumFonts; observed?: CoverTypeface },
+  observed?: CoverTypeface, text?: string,
 ) {
   const roleProfile = profile?.roles[role];
   const automatic = roleProfile?.method === "neutral-fallback" && provisional ? "procedural" :
@@ -275,17 +279,19 @@ export function typographyPresentation(
   const coverStyle = albumTitle?.font && albumTitle.method !== "procedural" ? albumTitle : undefined;
   const coverStyleLabel = coverStyle && (coverStyle.method === "visual-match" || coverStyle.method === "visual-substitute"
     ? typographyLabels["visual-substitute"] : "Album display typeface");
-  const displayFont = personal && font ? font : roleProfile?.font ?? coverStyle?.font;
-  const fallback = bundled && !displayFont && !roleProfile?.lettering && !preference?.fontId ? bundled : undefined;
-  const observedCase = roleProfile?.observedLetterCase ?? (role !== "track-title" ? fallback?.observed?.letterCase : undefined);
-  const sample = role === "album-title" ? profile?.edition.title : role === "artist-name" ? profile?.edition.artist : undefined;
+  const profileFont = roleProfile?.font ?? coverStyle?.font;
+  const match = observed && !roleProfile?.lettering && !preference?.fontId &&
+    (!profileFont || roleProfile?.method === "procedural") ? observed : undefined;
+  const automaticFont = match?.kind === "catalog" ? match.font : match ? undefined : profileFont;
+  const displayFont = personal && font ? font : automaticFont;
+  const observedCase = (role === "track-title" ? undefined : match?.letterCase) ?? roleProfile?.observedLetterCase;
+  const sample = text ?? (role === "album-title" ? profile?.edition.title : role === "artist-name" ? profile?.edition.artist : undefined);
   const transformed = observedCase === "uppercase" ? sample?.toUpperCase() : sample?.toLowerCase();
   const letterCase = observedCase && (!displayFont || (transformed && fontCovers(displayFont, transformed))) ? observedCase : base.letterCase;
   return {
-    label: fallback && !personal ? fallback.observed ? "Cover lettering approximation"
-      : provisional ? typographyLabels.procedural : "Generated display type"
-      : coverStyleLabel ?? typographyLabels[personal ? "manual" : automatic],
-    bundledFont: fallback && albumFonts[fallback.observed?.font ?? fallback.font],
+    label: personal ? typographyLabels.manual : match ? "Cover lettering approximation"
+      : coverStyleLabel ?? typographyLabels[automatic],
+    bundledFont: match?.kind === "bundled" ? albumFonts[match.font] : undefined,
     direction: {
       ...base, material: personal?.material ?? base.material,
       texture: personal?.texture ?? base.texture,
@@ -296,8 +302,24 @@ export function typographyPresentation(
     substitute: personal ? undefined : roleProfile?.substitute,
     sameFamilyOriginal: personal ? undefined : roleProfile?.sameFamilyOriginal,
     font: displayFont,
-    axes: personal ? undefined : coverStyle ? coverStyle.axes : roleProfile?.axes,
+    axes: personal || match ? undefined : coverStyle ? coverStyle.axes : roleProfile?.axes,
   };
+}
+
+export function typographyDisplayCaption(
+  display: ReturnType<typeof typographyPresentation>,
+  family: string | undefined,
+  { fallback = "sans", accessible = false, suffix = "" }: { fallback?: AlbumFont; accessible?: boolean; suffix?: string } = {},
+) {
+  if (!accessible && display.lettering) return display.label + suffix;
+  if (family && display.font) {
+    const variant = display.label === typographyLabels.procedural && display.axes ? "" : ` ${display.font.variant}`;
+    return `${display.label}${suffix} · ${display.font.family}${variant}`;
+  }
+  if (!accessible && display.bundledFont) return `${display.label}${suffix} · ${display.bundledFont.name}`;
+  const label = display.font || display.bundledFont || display.lettering ? "Reading fallback"
+    : fallback !== "sans" ? "Theme display typeface" : display.label;
+  return `${label}${suffix} · ${albumFonts[fallback].name}`;
 }
 
 export function useLocalTypographyRelease(file: File | undefined, artist: string, album: string, title: string) {

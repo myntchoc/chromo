@@ -215,13 +215,11 @@ async function materializeFontRenditions(folder: string, catalogVersion: string,
 async function publishFontRenditions(db: Db, catalogVersion: string,
   renditions: Awaited<ReturnType<typeof materializeFontRenditions>>) {
   for (const { key, root, rendition, noticeHash, notice } of renditions) {
-    const [eligible] = await db.update(typographyCatalog).set({ renderHash: rendition.sha256, noticeHash })
-      .where(and(eq(typographyCatalog.key, key), eq(typographyCatalog.active, true),
-        eq(typographyCatalog.catalogVersion, catalogVersion), sql`${typographyCatalog.renderHash} is null`))
-      .returning({ key: typographyCatalog.key });
-    if (!eligible) continue;
     await storeFontRendition(db, root, rendition);
     await storeAsset(db, noticeHash, "text/plain", notice);
+    await db.update(typographyCatalog).set({ renderHash: rendition.sha256, noticeHash })
+      .where(and(eq(typographyCatalog.key, key), eq(typographyCatalog.active, true),
+        eq(typographyCatalog.catalogVersion, catalogVersion), sql`${typographyCatalog.renderHash} is null`));
   }
 }
 

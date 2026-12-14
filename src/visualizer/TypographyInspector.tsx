@@ -5,20 +5,23 @@ import {
   catalogFont, feedbackRequest, material,
 } from "../../shared/typography";
 import { readSessionToken } from "../session-token";
+import { type AlbumFont, albumFonts } from "./album-fonts";
 import { TypographyTitle } from "./TypographyTitle";
 import {
-  typographyAsset, typographyJson, typographyLabels, typographyPresentation, useSelectedFont,
+  typographyAsset, typographyDisplayCaption, typographyJson, typographyPresentation, useSelectedFont,
   useTypographyFont, type useTypographyPreference,
 } from "./typography";
 
 const catalogResponse = z.object({ fonts: z.array(catalogFont).max(30) });
 
-export function TypographyInspector({ text, profile, titleRole = "album-title", provisional, reviewedTitle, bundled, preference, getToken }: {
+export function TypographyInspector({ text, profile, titleRole = "album-title", provisional, reviewedTitle, observed, fallback = "sans", accessible = false, preference, getToken }: {
   text: string;
   profile: AlbumTypographyProfile | null | undefined;
   titleRole?: "album-title" | "track-title";
   provisional?: TypographyDirection;
-  bundled?: Parameters<typeof typographyPresentation>[5];
+  observed?: Parameters<typeof typographyPresentation>[5];
+  fallback?: AlbumFont;
+  accessible?: boolean;
   reviewedTitle?: { family: string; fontFamily: string; source: string; sourceLabel: string; licenseUrl: string };
   preference: ReturnType<typeof useTypographyPreference>;
   getToken?: () => Promise<string | null>;
@@ -33,8 +36,8 @@ export function TypographyInspector({ text, profile, titleRole = "album-title", 
   const choice = editing ? draft : preference.value;
   const reviewed = editing ? undefined : reviewedTitle;
   const selected = useSelectedFont(choice?.fontId);
-  const display = typographyPresentation(profile, titleRole, provisional, choice, selected, reviewed ? undefined : bundled);
-  const loaded = useTypographyFont(display.font, text);
+  const display = typographyPresentation(profile, titleRole, provisional, choice, selected, reviewed ? undefined : observed, text);
+  const loaded = useTypographyFont(display.font, text, accessible ? undefined : display.direction.letterCase);
   const selectedReady = selected?.id === draft.fontId && Boolean(loaded.family) && !loaded.failed;
   const alternatives = profile?.roles[titleRole]?.alternatives ?? [];
   const identification = profile?.roles[titleRole]?.identification;
@@ -61,21 +64,19 @@ export function TypographyInspector({ text, profile, titleRole = "album-title", 
     if (success) setEditing(false);
   }
 
+  const baseTypeface = albumFonts[fallback];
   const choices = Array.from(new Map([...alternatives, ...fonts, ...(selected ? [selected] : [])]
     .map((font) => [font.id, font])).values());
   return <div className="album-inspector-typography" data-profile-id={profile?.id}>
-    <div className="album-typography-preview" style={reviewed && { fontFamily: reviewed.fontFamily }}>
+    <div className="album-typography-preview" style={{ fontFamily: reviewed?.fontFamily ?? baseTypeface.family, fontStyle: baseTypeface.style }}>
       <TypographyTitle text={text} direction={display.direction} face={display.font} family={loaded.family}
-        axes={display.axes} lettering={display.lettering} bundledFont={display.bundledFont} />
+        axes={display.axes} lettering={display.lettering} bundledFont={display.bundledFont} accessible={accessible} />
     </div>
     {reviewed ? <>
       <p>Reviewed display typeface · {reviewed.family}</p>
       <p><a href={reviewed.source} rel="noreferrer" target="_blank">{reviewed.sourceLabel}</a></p>
       <a href={reviewed.licenseUrl}>Font license</a>
-    </> : <p>{loaded.failed ? "Reading fallback" : display.label}
-      {loaded.family && display.font ? ` · ${display.font.family}`
-        : display.bundledFont && display.label !== typographyLabels.manual ? ` · ${display.bundledFont.name}` : ""}
-      {loaded.family && display.font && !(display.label === typographyLabels.procedural && display.axes) ? ` ${display.font.variant}` : ""}</p>}
+    </> : <p>{typographyDisplayCaption(display, loaded.family, { fallback, accessible })}</p>}
     {display.sameFamilyOriginal && <p>Original typeface: {display.sameFamilyOriginal.family} {display.sameFamilyOriginal.variant}</p>}
     {display.substitute && <>
       <p>Original typeface: {display.substitute.originalFamily}</p>

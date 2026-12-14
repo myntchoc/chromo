@@ -64,11 +64,11 @@ still requires a separate authenticated test. If the smoke check
 fails after upload, inspect the recorded deployment before correcting
 and redeploying.
 
-### Production
+### Historical production path
 
-The **Deploy chromo.live** job runs on pushes to `main` after `verify` and `repo-security` pass. It builds the checked commit, uploads to the existing `chromo` Pages project, compares the active deployment’s bindings with the previous production configuration, and runs the public smoke test. A failed binding check or smoke test rolls back an active release from that run to the previous deployment and fails the job.
+Before the CircleCI verification cutover, the **Deploy chromo.live** job ran on pushes to `main` after `verify` and `repo-security` pass. It builds the checked commit, uploads to the existing `chromo` Pages project, compares the active deployment’s bindings with the previous production configuration, and runs the public smoke test. A failed binding check or smoke test rolls back an active release from that run to the previous deployment and fails the job.
 
-The GitHub Actions `production` environment is restricted to `main`. It uses the `CLOUDFLARE_ACCOUNT_ID` and `VITE_CLERK_PUBLISHABLE_KEY` variables and the `CLOUDFLARE_API_TOKEN` secret. Scope the token to Pages Edit on the Chromo Cloudflare account. Keep server credentials in the existing Pages project. Run `node scripts/production-smoke.mjs` to repeat the read-only browser and API checks from a checkout with Chromium installed.
+The historical GitHub Actions `production` environment was restricted to `main`. It used the `CLOUDFLARE_ACCOUNT_ID` and `VITE_CLERK_PUBLISHABLE_KEY` variables and the `CLOUDFLARE_API_TOKEN` secret. Scope the token to Pages Edit on the Chromo Cloudflare account. Keep server credentials in the existing Pages project. Run `node scripts/production-smoke.mjs` to repeat the read-only browser and API checks from a checkout with Chromium installed.
 
 ## Automatic artwork typography
 

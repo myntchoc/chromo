@@ -49,9 +49,12 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
       },
     } }));
     let overrideVersion = 0;
+    let releasePreferences = () => {};
+    const preferencesReady = new Promise<void>((resolve) => { releasePreferences = resolve; });
     const overrideWrites: { release: string; role: string; value: unknown }[] = [];
-    await page.route("**/api/typography/override*", (route) => {
+    await page.route("**/api/typography/override*", async (route) => {
       if (route.request().method() !== "PATCH") {
+        if (profileKind === "neutral") await preferencesReady;
         const releases = new URL(route.request().url()).searchParams.getAll("release");
         const empty = { version: overrideVersion, value: null };
         return route.fulfill({ json: releases.length === 1 ? empty : { overrides: releases.map((release) => ({ release, ...empty })) } });
@@ -97,6 +100,8 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
       await expect(customize).toBeVisible();
       return;
     }
+    await expect(customize).toBeDisabled();
+    releasePreferences();
     await customize.click();
     await inspector.getByLabel("Material").selectOption("chrome");
     await inspector.getByRole("button", { name: "Save typography", exact: true }).click();

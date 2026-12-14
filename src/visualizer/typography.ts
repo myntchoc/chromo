@@ -231,9 +231,13 @@ export function useTypographyPreference(release: string | undefined, role: Typog
   const ids = useMemo<ScopeIds>(() => scopes ?? { album: release }, [release, scopes]);
   const requested = useMemo(() => Array.from(new Set(typographyPreferenceScopes.flatMap((scope) =>
     ids[scope] ? [ids[scope]] : []))), [ids]);
+  const [attempt, setAttempt] = useState(0);
+  const [failure, setFailure] = useState<{ account?: typeof getToken; requested: typeof requested; attempt: number }>();
   const account = useRef(getToken);
   account.current = getToken;
-  const [saved, setSaved] = useState<{ account?: typeof getToken; entries: Record<string, StoredOverride> }>();
+  const [saved, setSaved] = useState<{
+    account?: typeof getToken; requested?: typeof requested; entries: Record<string, StoredOverride>;
+  }>();
   useEffect(() => {
     if (!requested.length) return;
     const controller = new AbortController();
@@ -244,7 +248,7 @@ export function useTypographyPreference(release: string | undefined, role: Typog
         for (const [id, entry] of Object.entries(entries)) {
           if ((combined[id]?.version ?? 0) <= entry.version) combined[id] = entry;
         }
-        return { account: getToken, entries: combined };
+        return { account: getToken, entries: combined, requested };
       });
     }
     if (!getToken) {
@@ -259,7 +263,7 @@ export function useTypographyPreference(release: string | undefined, role: Typog
     } else {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]);
       void readSessionToken(getToken, signal).then(async (token) => {
-        if (!token) return;
+        if (!token) throw new Error("Typography preferences require a session");
         const query = new URLSearchParams({ role });
         for (const id of requested) query.append("release", id);
         const response = await typographyJson(`override?${query}`, signal, { headers: { authorization: `Bearer ${token}` } });
@@ -268,14 +272,16 @@ export function useTypographyPreference(release: string | undefined, role: Typog
           scopeOverridePayload.parse(response).overrides.filter((entry) => requested.includes(entry.release))
             .map(({ release, version, value }) => [release, { version, value }]),
         ));
-      }).catch(() => {});
+      }).catch(() => {
+        if (!controller.signal.aborted) setFailure({ account: getToken, requested, attempt });
+      });
     }
     return () => controller.abort();
-  }, [getToken, requested, role]);
+  }, [attempt, getToken, requested, role]);
 
-  async function save(value: TypographyOverride | null, scope = defaultScope) {
-    const id = scope && ids[scope];
-    if (!id) return false;
+  async function save(value: TypographyOverride | null, scope: TypographyPreferenceScope, target: string) {
+    const id = ids[scope];
+    if (!id || id !== target || !ready || !entryAt(scope)) return false;
     const parsed = typographyOverride.nullable().parse(value);
     try {
       let result: StoredOverride;
@@ -297,7 +303,8 @@ export function useTypographyPreference(release: string | undefined, role: Typog
       setSaved((previous) => {
         const entries = previous && previous.account === getToken ? previous.entries : {};
         return (entries[id]?.version ?? 0) > result.version ? previous : {
-          account: getToken, entries: { ...entries, [id]: result },
+          account: getToken, requested: previous?.account === getToken ? previous?.requested : undefined,
+          entries: { ...entries, [id]: result },
         };
       });
       return true;
@@ -306,12 +313,20 @@ export function useTypographyPreference(release: string | undefined, role: Typog
 
   const available = typographyPreferenceScopes.filter((scope) => ids[scope]);
   const defaultScope = ids.album ? "album" : available[0];
-  const valueAt = (scope: TypographyPreferenceScope) => {
+  const entryAt = (scope: TypographyPreferenceScope) => {
     const id = ids[scope];
-    return id && saved && saved.account === getToken ? saved.entries[id]?.value ?? null : null;
+    return id && saved?.account === getToken ? saved?.entries[id] : undefined;
   };
-  const scope = available.find((item) => valueAt(item));
-  return { value: scope ? valueAt(scope) : null, valueAt, save, release, available, defaultScope, scope };
+  const valueAt = (scope: TypographyPreferenceScope) => entryAt(scope)?.value ?? null;
+  const scope = available.find((item) => {
+    const value = valueAt(item);
+    return value && Object.values(value).some((field) => field !== undefined);
+  });
+  const failed = failure?.requested === requested && failure.attempt === attempt && failure.account === getToken;
+  const ready = !failed && saved?.requested === requested && available.length > 0 &&
+    available.every((item) => Boolean(entryAt(item)));
+  return { value: scope ? valueAt(scope) : null, valueAt, save, release, available, defaultScope, scope, ids, ready, failed,
+    retry: () => setAttempt((previous) => previous + 1), account: getToken };
 }
 
 export function withReviewedTypography(reviewed: AlbumTypographyProfile, inferred: AlbumTypographyProfile | null | undefined) {

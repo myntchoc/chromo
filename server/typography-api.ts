@@ -4,7 +4,7 @@ import { assetHash, feedbackRequest, fontId, overrideRequest, releaseReference, 
 import type { typographyRepository } from "./db/typography";
 import { readBoundedJson } from "./read-json";
 
-export const typographyPublicPaths = new Set(["/api/typography/profile", "/api/typography/catalog", "/api/typography/font", "/api/typography/asset"]);
+export const typographyPublicPaths = new Set(["/api/typography/profile", "/api/typography/catalog", "/api/typography/cover-fonts", "/api/typography/font", "/api/typography/asset"]);
 export const typographyPrivatePaths = new Set(["/api/typography/override", "/api/typography/feedback"]);
 
 type Repository = ReturnType<typeof typographyRepository>;
@@ -38,6 +38,9 @@ export async function handleTypography(
   if (url.pathname === "/api/typography/catalog") {
     const query = z.string().trim().max(80).safeParse(url.searchParams.get("q") ?? "");
     return query.success ? json({ fonts: await repository.catalog(query.data) }, 30) : invalid();
+  }
+  if (url.pathname === "/api/typography/cover-fonts") {
+    return json(await repository.coverFontCatalog(), 30);
   }
   if (url.pathname === "/api/typography/font") {
     const id = fontId.safeParse(url.searchParams.get("id"));

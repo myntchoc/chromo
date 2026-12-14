@@ -59,6 +59,12 @@ export const renderingFont = z.object({
 });
 export type RenderingFont = z.infer<typeof renderingFont>;
 
+export const coverFontCatalog = z.object({
+  version: assetHash.nullable(),
+  fonts: renderingFont.array().max(24),
+});
+export type CoverFontCatalog = z.infer<typeof coverFontCatalog>;
+
 export const fontVariantOrigin = renderingFont.pick({ family: true, variant: true, weight: true, italic: true })
   .extend({ familyId: fontId });
 

@@ -21,7 +21,7 @@ import { createTypographyDiscoveryBatch, type TypographyKnowledgeProvider } from
 import { lookupMusicBrainzRelease } from "../server/typography-musicbrainz";
 import type { Env } from "../server/env";
 import { userId } from "../shared/contracts";
-import { type AlbumTypographyProfile, type KnowledgeClaim, type ReleaseEdition, neutralDirection, preferredFontHash, profileResponse, renderingFont, typographyRoles } from "../shared/typography";
+import { type AlbumTypographyProfile, type KnowledgeClaim, type ReleaseEdition, coverFontCatalog, neutralDirection, preferredFontHash, profileResponse, renderingFont, typographyRoles } from "../shared/typography";
 
 const profileBody = z.object({ profile: profileResponse });
 const engine = new PGlite();
@@ -54,6 +54,30 @@ const request = (path: string, options?: RequestInit) =>
 const payload = (owner: string, value: unknown) => ({
   method: "PATCH", headers: { authorization: `Bearer ${owner}`, "content-type": "application/json" },
   body: JSON.stringify({ release: release.key, role: "album-title", value }),
+});
+
+it("lists only active, deliverable display faces approved for cover analysis", async () => {
+  const [open] = await db.select().from(typographyCatalog).where(eq(typographyCatalog.key, "open.regular"));
+  if (!open) throw new Error("Fixture font is missing");
+  const keys = ["match.approved", "match.web-only", "match.analysis-only", "match.retired", "match.reading"] as const;
+  const entry = { ...open.entry, license: { analysis: true, web: true } };
+  await db.insert(typographyCatalog).values([
+    { ...open, key: keys[0], entry },
+    { ...open, key: keys[1], entry: { ...entry, license: { analysis: false, web: true } } },
+    { ...open, key: keys[2], entry: { ...entry, license: { analysis: true, web: false } }, renderHash: null },
+    { ...open, key: keys[3], entry, active: false },
+    { ...open, key: keys[4], entry: { ...entry, classification: "reading" } },
+  ]);
+  try {
+    const response = await request("cover-fonts");
+    expect(response.status).toBe(200);
+    const result = coverFontCatalog.parse(await response.json());
+    expect(result.version).toBe(catalog);
+    expect(result.fonts.map(({ id }) => id)).toEqual([keys[0]]);
+    expect(result.fonts[0]?.hash).toBe(asset);
+  } finally {
+    await db.delete(typographyCatalog).where(inArray(typographyCatalog.key, keys));
+  }
 });
 
 it("delivers only covers with matching display and palette-analysis permission", async () => {

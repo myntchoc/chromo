@@ -8,7 +8,7 @@ import { type openAlbumArtwork, openAlbumTypography } from "../../shared/open-al
 import { imageDigest, OpenArtworkSourceUnavailable, readOpenAlbumImage } from "../open-album-image";
 import type { UserId } from "../../shared/contracts";
 import {
-  type AlbumTypographyProfile, type KnowledgeClaim, type LetteringAsset, type Recognition,
+  type AlbumTypographyProfile, type CoverFontCatalog, type KnowledgeClaim, type LetteringAsset, type Recognition,
   type ReleaseEdition, type ReleaseReference, type RenderingFont, type TypographyFeedback, type TypographyOverride,
   type TypographyRole, assetHash, edition, catalogFont, compareFontVariants, coverTextKey, fontCovers, fontVariantOrigin, hasConflictingTypefaceClaims, hasIndependentTypefaceCorroboration, hasReviewedOriginalTypeface, knowledgeClaim, letteringAsset, matchingCoverLettering, neutralDirection, observedTitleStyle, publishedCover, recognitionFontIds, renderingFont, reviewedTypefaceClaims, typographyOverride, typographyRecognitionRoles, typographyRoles, visualSubstituteCandidate,
 } from "../../shared/typography";
@@ -460,6 +460,20 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
         const selected = authorizedFont(rows, row.key);
         return selected ? [catalogFont.parse(selected)] : [];
       });
+    },
+
+    async coverFontCatalog(): Promise<CoverFontCatalog> {
+      const rows = await db.select().from(typographyCatalog)
+        .where(and(eq(typographyCatalog.active, true),
+          sql`${typographyCatalog.renderHash} is not null and ${typographyCatalog.noticeHash} is not null`,
+          sql`${typographyCatalog.entry}->'license'->'analysis' = 'true'::jsonb
+            and ${typographyCatalog.entry}->'license'->'web' = 'true'::jsonb
+            and ${typographyCatalog.entry}->>'classification' <> 'reading'`,
+          sql`${typographyCatalog.key} not in ('dmsans.regular', 'instrumentserif.regular')`))
+        .orderBy(typographyCatalog.key).limit(24);
+      const version = rows[0]?.catalogVersion;
+      if (!version || rows.some((row) => row.catalogVersion !== version)) return { version: null, fonts: [] };
+      return { version, fonts: rows.flatMap((row) => authorizedFont(rows, row.key) ?? []) };
     },
 
     font,

@@ -43,7 +43,7 @@ test("listening views share uninterrupted demo playback and fit the viewport", {
   await page.screenshot({ path: info.outputPath("chromo-listening.png") });
 });
 
-test("two guest tabs preserve each other's playlist exports", async ({ page, context }) => {
+test("two guest tabs preserve each other's playlist exports", { tag: "@ci-single-viewport" }, async ({ page, context }) => {
   const second = await context.newPage();
   await Promise.all([page.goto("/import"), second.goto("/import")]);
   for (const [tab, title] of [[page, "Afternoon mix"], [second, "Evening mix"]] as const) {
@@ -60,7 +60,7 @@ test("two guest tabs preserve each other's playlist exports", async ({ page, con
   await expect(playlists.getByRole("link", { name: /Evening mix/ })).toBeVisible();
 });
 
-test("a playlist export waits until the signed-in session is known", async ({ page }) => {
+test("a playlist export waits until the signed-in session is known", { tag: "@ci-single-viewport" }, async ({ page }) => {
   await page.goto("http://127.0.0.1:4188/tests/browser/fixtures/playlist-import.html?pendingImport=1");
   await page.getByRole("button", { name: "Use export file" }).click();
   await expect(page.getByLabel("Chromo JSON playlist export")).toBeDisabled();

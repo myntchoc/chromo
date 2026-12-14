@@ -43,7 +43,7 @@ async function openFixtureRecording(page: Page) {
   await selectFixtureRecording(page);
 }
 
-test("uses a reviewed embedded ISRC for an explicit Unison lookup", async ({ page }) => {
+test("uses a reviewed embedded ISRC for an explicit Unison lookup", { tag: "@ci-single-viewport" }, async ({ page }) => {
   const origin = "http://127.0.0.1:4188";
   const lookups: string[] = [];
   await page.route(`${origin}/api/**`, (route) => {
@@ -85,7 +85,7 @@ test("uses a reviewed embedded ISRC for an explicit Unison lookup", async ({ pag
   await expect.poll(() => lookups).toEqual(["USAAA2400001"]);
 });
 
-test("Unison revalidates a cache hit and stops sending its validator after Clear cache", async ({ page }) => {
+test("Unison revalidates a cache hit and stops sending its validator after Clear cache", { tag: "@ci-single-viewport" }, async ({ page }) => {
   const origin = "http://127.0.0.1:4188";
   const etag = '"original-fixture"';
   const validators: (string | undefined)[] = [];
@@ -207,7 +207,7 @@ test("Settings keeps keyboard focus while a save fails and after retry succeeds"
   expect(changes).toEqual([{ highContrast: true }, { highContrast: true }]);
 });
 
-test("Settings can retry after its session token times out", async ({ page }) => {
+test("Settings can retry after its session token times out", { tag: "@ci-single-viewport" }, async ({ page }) => {
   const origin = "http://127.0.0.1:4188";
   let reads = 0;
   await page.route(`${origin}/api/**`, (route) => {
@@ -234,7 +234,7 @@ test("Settings can retry after its session token times out", async ({ page }) =>
   expect(reads).toBe(1);
 });
 
-test("local audio waits for session restoration before accepting a file", async ({ page }) => {
+test("local audio waits for session restoration before accepting a file", { tag: "@ci-single-viewport" }, async ({ page }) => {
   test.setTimeout(45_000);
   await page.goto("http://127.0.0.1:4188/tests/browser/fixtures/playlist-import.html?pendingLocalAudio");
   await expect(page.getByRole("heading", { name: "Play local audio" })).toBeVisible();
@@ -285,7 +285,7 @@ test("sign-in restores the canonical playlist link once and waits for an explici
   expect(await page.evaluate(() => sessionStorage.getItem("chromo-playlist-sign-in"))).toBeNull();
 });
 
-test("the export stays available when a signed-in account cannot import a service playlist", async ({ page }) => {
+test("the export stays available when a signed-in account cannot import a service playlist", { tag: "@ci-single-viewport" }, async ({ page }) => {
   const origin = "http://127.0.0.1:4188";
   const playlistCalls: string[] = [];
   await page.route(`${origin}/api/playlists/**`, (route) => {
@@ -309,7 +309,7 @@ test("the export stays available when a signed-in account cannot import a servic
   expect(playlistCalls.filter((path) => path !== "/api/playlists/saved")).toEqual(["/api/playlists/capabilities"]);
 });
 
-test("a signed-in session sees unavailable lyrics providers before sending recording details", async ({ page }) => {
+test("a signed-in session sees unavailable lyrics providers before sending recording details", { tag: "@ci-single-viewport" }, async ({ page }) => {
   const origin = "http://127.0.0.1:4188";
   const lookupPaths: string[] = [];
   await page.route(`${origin}/api/**`, (route) => {
@@ -388,11 +388,17 @@ test("protected preview loads settings and plays overlapping LRCLIB lyrics", asy
   await expect(page.getByRole("checkbox", { name: /High contrast/ })).toBeChecked();
   await page.goBack();
   await openFixtureRecording(page);
-  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
-  const lrclib = page.getByRole("button", { name: "Look up lyrics on LRCLIB" });
-  const unison = page.getByRole("button", { name: "Look up lyrics on Unison" });
-  const both = page.getByRole("button", { name: "Look up both sources" });
-  const retry = page.getByRole("button", { name: "Search again" });
+  const sourceButton = page.getByRole("button", { name: "Lyrics source", exact: true });
+  const sources = page.getByRole("dialog", { name: "Lyrics source", exact: true });
+  const openSources = async () => {
+    await sourceButton.press("Enter");
+    await expect(sources).toBeVisible();
+  };
+  await openSources();
+  const lrclib = sources.getByRole("button", { name: "Look up lyrics on LRCLIB" });
+  const unison = sources.getByRole("button", { name: "Look up lyrics on Unison" });
+  const both = sources.getByRole("button", { name: "Look up both sources" });
+  const retry = sources.getByRole("button", { name: "Search again" });
   await expect(unison).toBeEnabled();
   await unison.focus();
   await page.keyboard.press("Enter");
@@ -424,7 +430,7 @@ test("protected preview loads settings and plays overlapping LRCLIB lyrics", asy
   const retryElapsedMs = 20_001;
   lookupTime += retryElapsedMs;
   await page.clock.fastForward(retryElapsedMs);
-  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  await openSources();
   await expect(page.getByText("You can retry LRCLIB now.")).toBeVisible();
   await expect(lrclib).toBeEnabled();
   await expect(unison).toBeDisabled();
@@ -492,7 +498,7 @@ test("lyric lookup keeps keyboard focus while pending and at the end of a reques
   await expect.poll(() => calls.slice(1).sort()).toEqual(["/api/lyrics/lookup", "/api/lyrics/unison"]);
 });
 
-test("the player reports no match only after all available lyric lookups miss", async ({ page }) => {
+test("the player reports no match only after all available lyric lookups miss", { tag: "@ci-single-viewport" }, async ({ page }) => {
   const origin = "http://127.0.0.1:4188";
   let unisonTimesOut = true;
   await page.route(`${origin}/api/**`, (route) => {
@@ -533,7 +539,7 @@ test("the player reports no match only after all available lyric lookups miss", 
 });
 
 for (const action of ["boundary", "pause", "seek"] as const) {
-  test(`a better lyric source honors both offsets and upgrades at ${action}`, async ({ page }) => {
+  test(`a better lyric source honors both offsets and upgrades at ${action}`, { tag: "@ci-single-viewport" }, async ({ page }) => {
     const origin = "http://127.0.0.1:4188";
     await page.route(`${origin}/api/**`, (route) => {
       const { pathname } = new URL(route.request().url());

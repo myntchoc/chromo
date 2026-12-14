@@ -2,6 +2,8 @@ import { defineConfig } from "@playwright/test";
 
 const baseURL = "http://127.0.0.1:4187";
 const guestAssets = process.env.CHROMO_GUEST_ASSETS;
+const releaseMatrix = process.env.CHROMO_BROWSER_RELEASE_MATRIX === "1";
+const representativeProjects = new Set(["chromium-desktop", "webkit-mobile"]);
 const viewports = {
   desktop: { width: 1440, height: 900 },
   tablet: { width: 768, height: 1024 },
@@ -17,9 +19,14 @@ export default defineConfig({
   workers: 2,
   forbidOnly: Boolean(process.env.CI),
   use: { baseURL, reducedMotion: "reduce", trace: "retain-on-failure" },
-  projects: browsers.flatMap((browserName) => Object.entries(viewports).map(([size, viewport]) => ({
-    name: `${browserName}-${size}`, use: { browserName, viewport },
-  }))),
+  projects: browsers.flatMap((browserName) => Object.entries(viewports).map(([size, viewport]) => {
+    const name = `${browserName}-${size}`;
+    return {
+      name,
+      use: { browserName, viewport },
+      grepInvert: releaseMatrix && !representativeProjects.has(name) ? /@ci-single-viewport\b/ : undefined,
+    };
+  })),
   webServer: [{
     // CI supplies the same guest bundle to every browser shard.
     command: guestAssets

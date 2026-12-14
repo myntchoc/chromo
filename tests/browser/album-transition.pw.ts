@@ -259,7 +259,7 @@ test("slightly different encodings of the same album cover share the presentatio
 });
 
 
-test("near-identical covers with different accents keep their own lighting", async ({ page }) => {
+test("near-identical covers with different accents keep their own lighting", { tag: "@ci-single-viewport" }, async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await pairRecordings(page, [
     { ...recordings[0], color: "#080808", accent: "#ff2020" },
@@ -332,7 +332,7 @@ test("late artwork keeps the current lyric steady and activates at the next time
 });
 
 
-test("a provisional profile without a recognition job stops polling", async ({ page }) => {
+test("a provisional profile without a recognition job stops polling", { tag: "@ci-single-viewport" }, async ({ page }) => {
   await page.clock.install();
   await pairRecordings(page, recordings.slice(0, 1));
   let lookups = 0;
@@ -498,7 +498,7 @@ test("a catalog typography upgrade after the worker budget waits for the next ly
 });
 
 for (const source of ["OCR", "reviewed"]) {
-  test(`returning to an album checks whether its ${source} profile is still available`, async ({ page }) => {
+  test(`returning to an album checks whether its ${source} profile is still available`, { tag: "@ci-single-viewport" }, async ({ page }) => {
     await pairRecordings(page);
     const inspector = page.getByRole("button", { name: "Album theme", exact: true });
     let allowed = true;
@@ -541,7 +541,7 @@ for (const source of ["OCR", "reviewed"]) {
   });
 }
 
-test("a decoded cover from a discarded queue cannot take over the current sleeve", async ({ page }) => {
+test("a decoded cover from a discarded queue cannot take over the current sleeve", { tag: "@ci-single-viewport" }, async ({ page }) => {
   await holdArtwork(page, "afterimage.png");
   await pairRecordings(page, recordings.slice(0, 3), "afterimage");
   await expect(page.locator("html")).toHaveAttribute("data-fixture-artwork", "pending");
@@ -560,7 +560,7 @@ test("a decoded cover from a discarded queue cannot take over the current sleeve
   await expect(page.getByRole("heading", { name: "Porch Light" })).toBeFocused();
 });
 
-test("a cold same-album cover does not stop preloading the next distinct album", async ({ page }) => {
+test("a cold same-album cover does not stop preloading the next distinct album", { tag: "@ci-single-viewport" }, async ({ page }) => {
   await page.addInitScript(() => {
     const decode = window.createImageBitmap.bind(window);
     window.createImageBitmap = async (source) => {

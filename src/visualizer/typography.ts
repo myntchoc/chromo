@@ -434,23 +434,60 @@ export function useReadingFonts(lyrics: Lyrics, title: string) {
 }
 
 
-export function useLyricRoleFonts(lyrics: Lyrics, profile: AlbumTypographyProfile | null | undefined, forceReading: boolean) {
-  const samples = useMemo(() => {
-    const groups = { vocal: "", background: "", translation: "", romanization: "" };
+const lyricFontLanes = {
+  vocal: "primary-lyrics", background: "secondary-lyrics", translation: "translation", romanization: "romanization",
+} as const;
+
+export type LyricFontRole = (typeof lyricFontLanes)[keyof typeof lyricFontLanes];
+
+function useLyricFontSamples(lyrics: Lyrics) {
+  return useMemo(() => {
+    const groups: Record<LyricFontRole, { preview: string; coverage: string }> = {
+      "primary-lyrics": { preview: "", coverage: "" },
+      "secondary-lyrics": { preview: "", coverage: "" },
+      translation: { preview: "", coverage: "" },
+      romanization: { preview: "", coverage: "" },
+    };
     if (lyrics.kind === "none") return groups;
-    for (const line of lyrics.lines) {
-      groups[line.lane?.kind ?? "vocal"] += "kind" in line ? lineText(line) : line.text;
+    const transcript = lyrics.kind === "timed" ? [...(lyrics.untimedTranscript ?? []), ...(lyrics.untimedAnnotations ?? [])] : [];
+    for (const line of [...lyrics.lines, ...transcript]) {
+      const sample = groups[lyricFontLanes[line.lane?.kind ?? "vocal"]];
+      const text = "kind" in line ? lineText(line) : line.text;
+      if (!sample.preview) sample.preview = text;
+      // Separate lines without introducing a glyph requirement or composing across lines.
+      sample.coverage += `\u200B${text.normalize("NFC")}`;
     }
     return groups;
   }, [lyrics]);
-  const readingFace = (role: TypographyRole, text: string) => {
-    const font = profile?.roles[role]?.font;
-    return font && text && !forceReading && ["reading", "sans", "serif"].includes(font.classification) ? font : undefined;
-  };
-  const vocal = useTypographyFont(readingFace("primary-lyrics", samples.vocal), samples.vocal).family;
-  const background = useTypographyFont(readingFace("secondary-lyrics", samples.background), samples.background).family;
-  const translation = useTypographyFont(readingFace("translation", samples.translation), samples.translation).family;
-  const romanization = useTypographyFont(readingFace("romanization", samples.romanization), samples.romanization).family;
+}
+
+export function useLyricTypographyPreferences(release: string | undefined, lyrics: Lyrics, getToken?: () => Promise<string | null>) {
+  const samples = useLyricFontSamples(lyrics);
+  const vocal = useTypographyPreference(samples["primary-lyrics"].preview ? release : undefined, "primary-lyrics", getToken);
+  const background = useTypographyPreference(samples["secondary-lyrics"].preview ? release : undefined, "secondary-lyrics", getToken);
+  const translation = useTypographyPreference(samples.translation.preview ? release : undefined, "translation", getToken);
+  const romanization = useTypographyPreference(samples.romanization.preview ? release : undefined, "romanization", getToken);
+  return { samples, preferences: { "primary-lyrics": vocal, "secondary-lyrics": background, translation, romanization } };
+}
+
+function useLyricFace(text: string, automatic: RenderingFont | undefined, forceReading: boolean, fontId: string | undefined) {
+  const manual = useSelectedFont(forceReading ? undefined : fontId);
+  const reading = automatic && ["reading", "sans", "serif"].includes(automatic.classification) ? automatic : undefined;
+  const font = forceReading ? undefined : manual && fontCovers(manual, text) ? manual : reading;
+  return useTypographyFont(text ? font : undefined, text).family;
+}
+
+export function useLyricRoleFonts(lyrics: Lyrics, profile: AlbumTypographyProfile | null | undefined,
+  forceReading: boolean, preferences?: ReturnType<typeof useLyricTypographyPreferences>["preferences"]) {
+  const samples = useLyricFontSamples(lyrics);
+  const vocal = useLyricFace(samples["primary-lyrics"].coverage,
+    profile?.roles["primary-lyrics"]?.font, forceReading, preferences?.["primary-lyrics"].value?.fontId);
+  const background = useLyricFace(samples["secondary-lyrics"].coverage,
+    profile?.roles["secondary-lyrics"]?.font, forceReading, preferences?.["secondary-lyrics"].value?.fontId);
+  const translation = useLyricFace(samples.translation.coverage, profile?.roles.translation?.font,
+    forceReading, preferences?.translation.value?.fontId);
+  const romanization = useLyricFace(samples.romanization.coverage, profile?.roles.romanization?.font,
+    forceReading, preferences?.romanization.value?.fontId);
   return useMemo(() => {
     const style: Record<`--${string}`, string> = {};
     if (vocal) style["--vocal-role-font"] = `"${vocal}", var(--lyric-reading-family)`;

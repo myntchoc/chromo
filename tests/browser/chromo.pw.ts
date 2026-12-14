@@ -1525,6 +1525,7 @@ test("album typography searches licensed specimens, previews drafts and saves a 
   async function openEdition() {
     await page.getByLabel("Audio file", { exact: true }).setInputFiles({ name: "original-demo.wav", mimeType: "audio/wav", buffer: audio });
     await page.getByLabel("Recording title", { exact: true }).fill("North Window");
+    await page.getByLabel("Artist", { exact: true }).fill("Window Band");
     await page.getByLabel("Album", { exact: true }).fill("Night Glass");
     await page.getByLabel("Album artwork (optional)", { exact: true }).setInputFiles({
       name: "original-cover.png", mimeType: "image/png", buffer: art,
@@ -1569,4 +1570,49 @@ test("album typography searches licensed specimens, previews drafts and saves a 
   await expect(page.getByText("Automatic typography restored.", { exact: true })).toBeVisible();
   await expect(page.locator(".album-typography-preview [data-material=chrome]")).toHaveCount(0);
   await expect(title).not.toHaveCSS("font-family", new RegExp(hash));
+
+  await page.getByRole("button", { name: "Customize artist typography" }).click();
+  const artist = page.getByRole("group", { name: "Artist name typography" });
+  await artist.getByLabel("Material").selectOption("metal");
+  await artist.getByRole("button", { name: "Save typography", exact: true }).click();
+  await expect(artist).toBeHidden();
+  await page.getByRole("button", { name: "Back to lyrics", exact: true }).filter({ visible: true }).click();
+  const artistHeading = page.locator(".demo-now-playing").getByText("Window Band", { exact: true });
+  await expect(artistHeading).toHaveAttribute("data-material", "metal");
+
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  await page.getByRole("dialog", { name: "Lyrics source" }).getByRole("button", { name: "Import lyrics", exact: true }).click();
+  const importer = page.getByRole("dialog", { name: "Import lyrics" });
+  await importer.getByLabel("Import lyrics for this recording").setInputFiles({
+    name: "role-typography.ttml", mimeType: "application/ttml+xml",
+    buffer: Buffer.from(`<tt xmlns="http://www.w3.org/ns/ttml" xmlns:m="http://www.w3.org/ns/ttml#metadata">
+      <body><div><p begin="0s" end="4s">Quiet bay<span m:role="x-bg" dur="2s">Soft echo</span></p></div></body></tt>`),
+  });
+  await expect(importer.getByText("Imported and selected for this track.")).toBeVisible();
+  await importer.getByRole("button", { name: "Back to lyrics" }).click();
+  await page.getByRole("button", { name: "Album theme", exact: true }).click();
+  await page.getByText("Lyric typefaces", { exact: true }).click();
+  await page.getByRole("button", { name: "Customize primary lyrics" }).click();
+  const vocal = page.getByRole("group", { name: "Primary lyrics typography" });
+  await vocal.getByRole("searchbox").fill(searchTerm);
+  await vocal.getByRole("button", { name: /Catalog Fixture · Bold/ }).click();
+  await vocal.getByRole("button", { name: "Save typography", exact: true }).click();
+  await expect(vocal).toBeHidden();
+  await page.getByRole("button", { name: "Back to lyrics", exact: true }).filter({ visible: true }).click();
+  await expect(page.locator(".lyric-active")).toHaveCSS("font-family", new RegExp(hash));
+  const background = page.locator(".lyric-parallel");
+  await expect(background).toHaveText("Soft echo");
+  await expect(background).not.toHaveCSS("font-family", new RegExp(hash));
+  await expect(artistHeading).toHaveAttribute("data-material", "metal");
+
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByText("Font fallback", { exact: true }).click();
+  await page.getByRole("checkbox", { name: /Use a reading font for all lyrics/ }).check();
+  const saveSettings = page.getByRole("button", { name: "Save settings" });
+  await saveSettings.click();
+  await expect(saveSettings).toBeDisabled();
+  await page.getByRole("link", { name: "Open now playing" }).click();
+  await expect(page.locator(".lyric-active")).toHaveText("Quiet bay");
+  await expect(page.locator(".lyric-active")).toHaveCSS("font-family", /^"?Noto Sans"?,/);
+  await expect(artistHeading).toHaveAttribute("data-material", "metal");
 });

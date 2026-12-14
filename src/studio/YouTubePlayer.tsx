@@ -22,9 +22,10 @@ import { LyricTranscript } from "../visualizer/LyricTranscript";
 import { needsReadingFont } from "../visualizer/lyric-layout";
 import { useLyricAccess } from "../visualizer/remote-lyrics";
 import { tierLabels } from "../visualizer/SourcePanel";
-import { TypographyInspector } from "../visualizer/TypographyInspector";
+import { LyricTypographyInspectors, TypographyInspector } from "../visualizer/TypographyInspector";
 import { TypographyTitle } from "../visualizer/TypographyTitle";
-import { typographyDisplayCaption, typographyPresentation, useLyricRoleFonts, useReadingFonts, useSelectedFont, useTypographyFont, useTypographyPreference } from "../visualizer/typography";
+import { typographyDisplayCaption, typographyLabels, typographyPresentation, useLyricRoleFonts, useLyricTypographyPreferences,
+  useReadingFonts, useSelectedFont, useTypographyFont, useTypographyPreference } from "../visualizer/typography";
 import { atLyricBoundary, selectLyrics, type LyricCandidate } from "../visualizer/sources";
 import { maxTimingOffsetMs } from "../visualizer/source-options";
 
@@ -164,8 +165,13 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const artworkPalette = artwork?.profile ?? openCover?.palette ?? reviewedPalette;
   const cover = artwork?.preview ?? openCover?.album.url;
   const player = useRef<HTMLElement>(null);
-  const preference = useTypographyPreference(profile?.edition.key, "album-title", getToken);
-  const font = useSelectedFont(preference.value?.fontId);
+  const edition = profile?.edition.key;
+  const albumPreference = useTypographyPreference(edition, "album-title", getToken);
+  const trackPreference = useTypographyPreference(edition, "track-title", getToken);
+  const artistPreference = useTypographyPreference(edition, "artist-name", getToken);
+  const font = useSelectedFont(albumPreference.value?.fontId);
+  const chosenTrack = useSelectedFont(trackPreference.value?.fontId);
+  const chosenArtist = useSelectedFont(artistPreference.value?.fontId);
   const album = openCover?.album.title ?? profile?.edition.title ?? playback.album ?? reviewedStyle?.title ?? "";
   const [showTypography, setShowTypography] = useState(false);
   const artist = playback.artist ?? openCover?.album.artist ?? profile?.edition.artist ?? "YouTube Music";
@@ -196,24 +202,23 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
     (!profile?.roles["album-title"] || profile.roles["album-title"].method === "neutral-fallback"));
   const observedAlbum = hasReviewedTypeface ? undefined : coverMatch?.album;
   const observedArtist = coverMatch?.artist;
-  const selected = useMemo(() => typographyPresentation(profile, "album-title", openCover?.direction, preference.value, font, observedAlbum, album),
-    [album, observedAlbum, font, openCover?.direction, preference.value, profile]);
+  const selected = useMemo(() => typographyPresentation(profile, "album-title", openCover?.direction, albumPreference.value, font, observedAlbum, album),
+    [album, observedAlbum, font, openCover?.direction, albumPreference.value, profile]);
   const { family } = useTypographyFont(selected.font, album, contrast ? undefined : selected.direction.letterCase);
-  const track = useMemo(() => typographyPresentation(profile, "track-title", openCover?.direction, null, undefined, observedAlbum, title),
-    [observedAlbum, profile, openCover?.direction, title]);
-  const artistStyle = useMemo(() => typographyPresentation(profile, "artist-name", undefined, null, undefined, observedArtist, artist),
-    [artist, observedArtist, profile]);
+  const track = useMemo(() => typographyPresentation(profile, "track-title", openCover?.direction, trackPreference.value, chosenTrack, observedAlbum, title),
+    [chosenTrack, observedAlbum, profile, openCover?.direction, title, trackPreference.value]);
+  const artistStyle = useMemo(() => typographyPresentation(profile, "artist-name", undefined, artistPreference.value, chosenArtist, observedArtist, artist),
+    [artist, artistPreference.value, chosenArtist, observedArtist, profile]);
   const artistFamily = useTypographyFont(artistStyle.font, artist, contrast ? undefined : artistStyle.direction.letterCase).family;
   const trackFamily = useTypographyFont(track.font, title, contrast ? undefined : track.direction.letterCase).family;
   const [offsetOverride, setOffsetOverride] = useState<number>();
   const offsetMs = offsetOverride ?? preferences.manualLyricOffsetMs;
-  const reviewedTypeface = reviewedStyle && !selected.font && !selected.lettering && !preference.value &&
+  const reviewedTypeface = reviewedStyle && !selected.font && !selected.lettering && !albumPreference.value &&
     (!profile?.roles["album-title"] || profile.roles["album-title"].method === "neutral-fallback") ? reviewedStyle.typography : undefined;
   const reviewedTitle = reviewedTypeface && { ...reviewedTypeface, fontFamily: `${reviewedTypeface.family}, "DM Sans", sans-serif` };
-  const defaultTitleFont = albumFonts.sans;
-  const titleFont = reviewedTitle ? { family: reviewedTitle.fontFamily, style: "normal" } : defaultTitleFont;
-  useListeningTheme(player, { colors, lighting, contrast, reducedMotion, angular: recipe === "afterimage",
-    accent: Boolean(accentLight), family: titleFont.family, style: titleFont.style });
+  const reviewedTrackTitle = !profile?.roles["track-title"]?.font && !profile?.roles["track-title"]?.lettering
+    ? reviewedTitle : undefined;
+  const titleFont = reviewedTitle ? { family: reviewedTitle.fontFamily, style: "normal" } : albumFonts.sans;
   const host = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [lrclibLyrics, setLyrics] = useState<Exclude<Lyrics, { kind: "none" }>>();
@@ -266,14 +271,17 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
     return durationMs === undefined ? lyrics : lyricsWithDisplayEnds(lyrics, durationMs, "source");
   }, [lyrics, durationMs]);
   const readingStyle = useReadingFonts(lyrics ?? noLyrics, title);
-  const roleFonts = useLyricRoleFonts(lyrics ?? noLyrics, profile, preferences.preferReadingFont);
-  const edition = profile?.edition.key;
+  const lyricsTypography = useLyricTypographyPreferences(edition, lyrics ?? noLyrics, getToken);
+  const roleFonts = useLyricRoleFonts(lyrics ?? noLyrics, profile, preferences.preferReadingFont, lyricsTypography.preferences);
   const visual = useMemo(() => ({ selected, family, track, trackFamily, roleFonts, coverFile, edition }),
     [selected, family, track, trackFamily, roleFonts, coverFile, edition]);
   const [previousVisual, setShown] = useState(visual);
   const sourceChanged = (previousVisual.coverFile && previousVisual.coverFile !== coverFile) ||
     (previousVisual.edition && previousVisual.edition !== edition);
   const shown = sourceChanged ? visual : previousVisual;
+  const trackBaseFont = reviewedTrackTitle && shown.track.label !== typographyLabels.manual ? titleFont : albumFonts.sans;
+  useListeningTheme(player, { colors, lighting, contrast, reducedMotion, angular: recipe === "afterimage",
+    accent: Boolean(accentLight), family: trackBaseFont.family, style: trackBaseFont.style });
   const previousClock = useRef(position);
   useLayoutEffect(() => {
     const previous = previousClock.current;
@@ -579,7 +587,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const hasTrackTypography = Boolean(profile || openCover?.direction || shown.track.bundledFont || shown.track.font);
   const heading = hasTrackTypography ? <TypographyTitle text={title} direction={shown.track.direction}
     face={shown.track.font} bundledFont={shown.track.bundledFont} family={shown.trackFamily} axes={shown.track.axes} accessible={contrast} /> : title;
-  const artistHeading = artistFamily || artistStyle.bundledFont || artistStyle.lettering ? <TypographyTitle text={artist} direction={artistStyle.direction}
+  const artistHeading = artistFamily || artistStyle.bundledFont || artistStyle.lettering || artistStyle.label === typographyLabels.manual ? <TypographyTitle text={artist} direction={artistStyle.direction}
     face={artistStyle.font} bundledFont={artistStyle.bundledFont} family={artistFamily} axes={artistStyle.axes} lettering={artistStyle.lettering} accessible={contrast} /> : artist;
   const stage = useStageView(stageSettings);
   const [videoExpanded, setVideoExpanded] = useState(false);
@@ -697,9 +705,9 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
             : themeSource === "generated-album" ? albumId ? "Palette generated from the YouTube album link."
               : "Palette generated from album metadata."
             : "Palette generated from recording identity."}</p>
-          <p>{reviewedTitle && !shown.track.font && !shown.track.bundledFont
-            ? `Reviewed display typeface for the track title · ${reviewedTitle.family}`
-            : typographyDisplayCaption(shown.track, shown.trackFamily, { accessible: contrast, suffix: " for the track title" })}</p>
+          {!edition && <p>{reviewedTrackTitle && !shown.track.font && !shown.track.bundledFont
+            ? `Reviewed display typeface for the track title · ${reviewedTrackTitle.family}`
+            : typographyDisplayCaption(shown.track, shown.trackFamily, { accessible: contrast, suffix: " for the track title" })}</p>}
           {scan?.kind === "reading" && <p role="status">Reading cover lettering on this device…</p>}
           {coverMatch && !observedAlbum && !reviewedTitle && !shown.selected.font && !shown.selected.lettering &&
             <p>Cover lettering was read. No reliable album title typeface match was found.</p>}
@@ -712,7 +720,14 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
           {recognitionStatus && <p role="status">{recognitionStatus === "pending"
             ? "Cover lettering analysis in progress" : "Cover lettering analyzed"}</p>}
           {album && <TypographyInspector text={album} profile={profile}
-            observed={observedAlbum} accessible={contrast} provisional={openCover?.direction} reviewedTitle={reviewedTitle} preference={preference} getToken={getToken} />}
+            observed={observedAlbum} accessible={contrast} provisional={openCover?.direction} reviewedTitle={reviewedTitle} preference={albumPreference} getToken={getToken} />}
+          {edition && <>
+            <TypographyInspector text={title} titleRole="track-title" profile={profile} preference={trackPreference}
+              observed={observedAlbum} provisional={openCover?.direction} accessible={contrast} reviewedTitle={reviewedTrackTitle} />
+            <TypographyInspector text={artist} titleRole="artist-name" profile={profile} preference={artistPreference}
+              observed={observedArtist} accessible={contrast} />
+          </>}
+          <LyricTypographyInspectors lyricsTypography={lyricsTypography} profile={profile} accessible={contrast} />
         </>}
       </section>
       <div className="studio-actions">

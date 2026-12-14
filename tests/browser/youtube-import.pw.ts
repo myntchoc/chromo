@@ -26,6 +26,11 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
     } }));
     const fontBytes = await readFile("node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2");
     const hash = createHash("sha256").update(fontBytes).digest("hex");
+    const catalogFace = { id: "fixture.regular", family: "DM Sans", variant: "Regular", classification: "sans", scripts: ["Latn"] };
+    const face = { ...catalogFace, hash, notice: "a".repeat(64), weight: 400, italic: false, axes: [],
+      coverage: [[32, 126]], languages: ["en"] };
+    await page.route("**/api/typography/catalog?*", (route) => route.fulfill({ json: { fonts: [] } }));
+    await page.route("**/api/typography/font?id=fixture.regular", (route) => route.fulfill({ json: { font: face } }));
     await page.route(`**/api/typography/asset?hash=${hash}`, (route) =>
       route.fulfill({ body: fontBytes, contentType: "font/woff2" }));
     await page.route("**/api/typography/profile?*", (route) => route.fulfill({ json: {
@@ -36,10 +41,7 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
           references: [{ provider: "youtube", id }], evidence: "Browser fixture." },
         direction: neutralDirection, recognition: null, roles: { "album-title": profileKind === "neutral"
           ? { method: "neutral-fallback", alternatives: [] }
-          : { method: "verified-original", alternatives: [], font: {
-            id: "fixture.regular", family: "DM Sans", variant: "Regular", hash, notice: "a".repeat(64),
-            classification: "sans", weight: 400, italic: false, axes: [], coverage: [[32, 126]], scripts: ["Latn"], languages: ["en"],
-          } },
+          : { method: "verified-original", alternatives: [catalogFace], font: face },
         },
       },
     } }));
@@ -66,6 +68,9 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
       await expect(sample).toHaveCSS("font-family", serverFamily);
       await expect(inspector.getByText("Verified original · DM Sans Regular", { exact: true })).toBeVisible();
       await expect(website).toHaveCount(0);
+      await inspector.getByRole("button", { name: "Customize album typography" }).click();
+      const recommendation = inspector.getByRole("button", { name: /DM Sans · Regular.*Recommended/ });
+      await expect(recommendation.locator(".album-typography-title")).toHaveCSS("font-family", serverFamily);
       return;
     }
 

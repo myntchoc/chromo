@@ -78,6 +78,10 @@ export function compareFontVariants(original: Pick<RenderingFont, "weight" | "it
 export const catalogFont = z.object({
   id: fontId, family: label, variant: label, classification: z.string().max(60),
   scripts: z.array(z.string().length(4)).max(180),
+  provider: z.string().max(60).optional(),
+  weight: renderingFont.shape.weight.optional(),
+  italic: z.boolean().optional(),
+  languages: renderingFont.shape.languages.optional(),
 });
 const fraction = z.number().min(0).max(1);
 const candidate = z.object({

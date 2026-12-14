@@ -3,6 +3,7 @@ import type { UserId } from "../shared/contracts";
 import { assetHash, feedbackRequest, fontId, overrideRequest, releaseReference, typographyRole } from "../shared/typography";
 import type { typographyRepository } from "./db/typography";
 import { readBoundedJson } from "./read-json";
+import { fetchSourceFont } from "./typography-source-font";
 
 export const typographyPublicPaths = new Set(["/api/typography/profile", "/api/typography/catalog", "/api/typography/cover-fonts", "/api/typography/font", "/api/typography/asset"]);
 export const typographyPrivatePaths = new Set(["/api/typography/override", "/api/typography/feedback"]);
@@ -52,8 +53,8 @@ export async function handleTypography(
     const id = assetHash.safeParse(url.searchParams.get("hash"));
     if (!id.success) return invalid();
     const asset = await repository.asset(id.data);
-    if (!asset) return missing();
-    headers.set("content-type", asset.contentType === "text/plain" ? "text/plain; charset=utf-8" : asset.contentType);
+    const source = asset ? undefined : await repository.sourceFont(id.data);
+    if (!asset && !source) return missing();
     headers.set("cache-control", "private, no-cache");
     const etag = `"${id.data}"`;
     headers.set("etag", etag);
@@ -63,7 +64,14 @@ export async function handleTypography(
       tag === "*" || tag === etag || tag === `W/${etag}`)) {
       return new Response(null, { status: 304, headers });
     }
-    return new Response(Uint8Array.from(atob(asset.bytesBase64), (char) => char.charCodeAt(0)), { headers });
+    if (asset) {
+      headers.set("content-type", asset.contentType === "text/plain" ? "text/plain; charset=utf-8" : asset.contentType);
+      return new Response(Uint8Array.from(atob(asset.bytesBase64), (char) => char.charCodeAt(0)), { headers });
+    }
+    const loaded = source && await fetchSourceFont(source);
+    if (!loaded) return Response.json({ error: { code: "typography_provider_unavailable" } }, { status: 503, headers });
+    headers.set("content-type", loaded.contentType);
+    return new Response(loaded.bytes.buffer, { headers });
   }
 
   if (!owner) return Response.json({ error: { code: "authentication_required" } }, { status: 401, headers });

@@ -34,11 +34,21 @@ publishing. Only run these commands against the selected isolated environment.
 ## Expanded catalog and authorized release observations
 
 To expand the starter registry, check out pinned revisions from the official
-Google Fonts and Fontsource repositories outside Chromo. The supplemental
-Velvetyne adapter accepts individual foundry repositories. Bootstrap scans
-the original font files present in each checkout and checks them against the
-pinned Git objects. A sparse checkout limits a rehearsal. Discovery reports
-record the revision, unstaged files, duplicate sources, and quarantines.
+Google Fonts and Fontsource repositories outside Chromo. The Velvetyne adapter
+accepts individual foundry repositories and can be passed more than once.
+Bootstrap verifies original binaries, notices and source metadata against
+the checked-out Git objects. Google Fonts discovery covers its `ofl`,
+`apache` and `ufl` font trees. A full Google Fonts checkout needs several
+gigabytes for the repository and generated catalog. A partial clone with only
+these three directories checked out is sufficient.
+
+The checkout revisions used to exercise discovery are
+`97b86ff6f36da243cc5de16185f9e82eebec2970` for Google Fonts,
+`fa8c73271b90ac671cdbeb4524a934487d6a3efa` for Fontsource, and
+`344849db8495978f01d28cc9230f82a1628da7fe` for Velvetyne Mourier.
+Use the official HTTPS remotes. [Google Fonts](https://github.com/google/fonts) ·
+[Fontsource original files](https://github.com/fontsource/font-files) ·
+[Velvetyne Mourier](https://github.com/velvetyne/Mourier)
 
 ```sh
 python typography/bootstrap.py /tmp/chromo-font-sources \
@@ -49,16 +59,33 @@ python typography/catalog.py /tmp/chromo-font-sources/manifest.json /tmp/chromo-
 python typography/recognize.py --compile-index /tmp/chromo-catalog
 ```
 
+For a refresh, fetch each source repository, check out the exact new commit,
+and rerun the same commands with every source you want retained. Keep the
+previous manifest and catalog for rollback. Bootstrap and compilation reuse
+existing verified font bytes and generated artifacts by hash. An unchanged
+font keeps its variant ID. Review the reports for pinned revisions, missing
+files, duplicate sources and quarantines before publishing the replacement
+registry, which retires omitted entries. Use `--allow-sparse` only with a
+separate rehearsal output so a partial catalog cannot replace the active one
+by mistake. A supplemental rehearsal can stage only selected Fontsource
+families under `sources/`; publishing a complete source requires its tracked
+font files to be checked out.
+
 The recognition index is keyed by the catalog, recognition model and
 rasterizer versions. Build the catalog specimens and index in the same worker
 runtime used for recognition. Model v18 selects the same layout for ASCII
 specimens across Pillow builds. Matching non-ASCII text requires RAQM.
 OCR and cover-inspired case treatment are still available without it.
 Deferred delivery keeps discovered binaries out of the browser build and
-publishes an eligible asset only when a completed worker job selects its face.
-OFL notices declaring a Reserved Font Name remain analysis-only in the
-automatic import. Unrecognized notices and embedding restrictions require
-review. Rebuild and verify the registry before publishing a new catalog version.
+publishes eligible source descriptors and verified license notices. When playback
+selects a deferred face, the Pages asset route retrieves the pinned original
+TTF or OTF from GitHub, verifies it against the catalog SHA-256 and serves it
+from the Chromo origin. Original sources over 8 MiB or unavailable within the
+request timeout fall back to the reading style until an eligible worker job
+publishes a verified WOFF2. The worker still prepares WOFF2 for selected faces.
+The automatic import keeps Apache, Ubuntu and OFL faces with a declared
+Reserved Font Name analysis-only pending review. Unrecognized or missing
+notices and embedding restrictions require review before inclusion.
 
 A trusted metadata source can send an array of release observations to
 `typography.ts … observe <observations.json>`. Each record carries the exact

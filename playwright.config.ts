@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 const baseURL = "http://127.0.0.1:4187";
+const guestAssets = process.env.CHROMO_GUEST_ASSETS;
 const viewports = {
   desktop: { width: 1440, height: 900 },
   tablet: { width: 768, height: 1024 },
@@ -20,7 +21,10 @@ export default defineConfig({
     name: `${browserName}-${size}`, use: { browserName, viewport },
   }))),
   webServer: [{
-    command: "npm run build -- --outDir output/playwright-build && vite preview --outDir output/playwright-build --host 127.0.0.1 --port 4187 --strictPort",
+    // CI supplies the same guest bundle to every browser shard.
+    command: guestAssets
+      ? "vite preview --outDir \"$CHROMO_GUEST_ASSETS\" --host 127.0.0.1 --port 4187 --strictPort"
+      : "npm run build -- --outDir output/playwright-build && vite preview --outDir output/playwright-build --host 127.0.0.1 --port 4187 --strictPort",
     url: baseURL,
     env: { CF_PAGES: "0", VITE_CLERK_PUBLISHABLE_KEY: "" },
     reuseExistingServer: false,

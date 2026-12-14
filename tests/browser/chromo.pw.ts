@@ -239,7 +239,7 @@ test("the final enhanced LRC word fills to its paragraph end", async ({ page }) 
   await expect(activeWord).toHaveCSS("background-image", /linear-gradient/);
 });
 
-test("timed lyrics glide upward across a late frame and settle immediately on seek", async ({ page }) => {
+test("timed lyrics glide upward across a late frame and settle immediately on seek", { tag: "@ci-smoke" }, async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/player?track=porch-light");
   const audio = page.locator("audio");

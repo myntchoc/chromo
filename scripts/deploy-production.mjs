@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { productionUrl, smokeProduction } from "./production-smoke.mjs";
+import { checkEntryAsset, checkPagesSource, sha256, verifyCandidate } from "./pages-candidate.mjs";
 import { expectedPreviousBindings, typographyQueues } from "./pages-typography-deploy.mjs";
 
 const projectName = "chromo";
@@ -69,6 +70,9 @@ async function waitForDeployment(previousId) {
 }
 
 assert.equal(git("rev-parse", "HEAD"), sha);
+const candidateDirectory = process.env.CHROMO_CANDIDATE_DIR;
+assert.ok(candidateDirectory || !process.env.CIRCLECI, "CircleCI deployments require a tested Pages candidate");
+const candidate = candidateDirectory ? await verifyCandidate(candidateDirectory, "production") : undefined;
 const project = await pages();
 assert.equal(project.production_branch, branch);
 assert.ok(project.domains.includes(new URL(productionUrl).host), "Cloudflare project is missing the production domain");
@@ -79,6 +83,14 @@ const expected = bindings(production.env_vars);
 const activeBindings = bindings(previous.env_vars);
 verifyBindings(activeBindings, expectedPreviousBindings(expected, activeBindings), "Active deployment");
 const producers = typographyQueues(production, "production");
+if (candidate) {
+  const clerkKey = expected.CLERK_PUBLISHABLE_KEY?.value;
+  assert.ok(clerkKey?.startsWith("pk_live_"), "Pages is missing the production Clerk public key");
+  assert.equal(candidate.clerkKeyHash, sha256(clerkKey), "Candidate Clerk key differs from the production binding");
+  assert.equal(candidate.compatibility_date, production.compatibility_date, "Candidate compatibility date differs from Pages");
+  assert.deepEqual([...candidate.compatibility_flags].sort(), [...production.compatibility_flags].sort());
+  checkPagesSource(project, await pages("/deployments?per_page=10"));
+}
 
 const supportedSettings = new Set([
   "env_vars", "compatibility_date", "compatibility_flags", "always_use_latest_compatibility_date",
@@ -102,9 +114,12 @@ try {
       .filter(([, value]) => value.type === "plain_text").map(([name, value]) => [name, value.value])),
   };
   await Promise.all([
-    ...["dist", "functions", "server", "shared", "package.json", "tsconfig.json"].map((name) =>
-      cp(name, join(release, name), { recursive: true })),
-    symlink(resolve("node_modules"), join(release, "node_modules"), "junction"),
+    cp(candidate?.dist ?? "dist", join(release, "dist"), { recursive: true }),
+    ...(!candidate ? [
+      ...["functions", "server", "shared", "package.json", "tsconfig.json"].map((name) =>
+        cp(name, join(release, name), { recursive: true })),
+      symlink(resolve("node_modules"), join(release, "node_modules"), "junction"),
+    ] : []),
     writeFile(join(release, "wrangler.json"), JSON.stringify(config), { mode: 0o600 }),
   ]);
 
@@ -123,7 +138,7 @@ try {
   } else {
     try {
       execFileSync(process.execPath, [
-        resolve("node_modules/wrangler/bin/wrangler.js"), "pages", "deploy", "dist",
+        resolve("node_modules/wrangler/bin/wrangler.js"), "pages", "deploy", "dist", ...(candidate ? ["--no-bundle"] : []),
         "--project-name", projectName, "--branch", branch, "--commit-hash", sha,
         "--commit-message", git("log", "-1", "--format=%s"), "--commit-dirty=false",
       ], { cwd: release, stdio: "inherit", env: { ...process.env, WRANGLER_SEND_METRICS: "false" } });
@@ -132,6 +147,7 @@ try {
       verifyBindings(bindings(deployed.active.env_vars), expected, "Deployment");
       assert.deepEqual(typographyQueues(deployed.project.deployment_configs.production, "production"), producers);
       await smokeProduction();
+      if (candidate) await checkEntryAsset(productionUrl, candidate.dist);
       console.log(`Verified production deployment ${deployed.active.id} for ${sha}`);
     } catch (error) {
       const current = (await pages()).canonical_deployment;

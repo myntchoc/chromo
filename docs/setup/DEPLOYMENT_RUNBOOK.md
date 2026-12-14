@@ -33,7 +33,13 @@ For a branch that uses the private preview gate, configure Cloudflare Access as 
 
 Set `ENABLE_PUBLIC_YOUTUBE_IMPORT=true` in the Pages Preview bindings to allow signed-in users to import public YouTube playlists on the canonical dev site. Private imports and lyric lookups still use the owner allowlist.
 
-## GitHub Actions deployments
+## CircleCI Pages releases
+
+Use the [CircleCI runbook](CIRCLECI.md#pages-artifacts-and-rollout) to configure branch restrictions, check for Cloudflare Git builds, and deploy the tested Pages artifact. Turn on each target only during its approved cutover. CircleCI owns release verification and upload after the cutover. Pages still owns runtime bindings and domains.
+
+## Legacy GitHub Actions deployments
+
+These procedures describe the old release path during cutover and recovery. Keep a single publisher per branch.
 
 ### Automated dev preview
 
@@ -58,11 +64,11 @@ still requires a separate authenticated test. If the smoke check
 fails after upload, inspect the recorded deployment before correcting
 and redeploying.
 
-### Production
+### Historical production path
 
-The **Deploy chromo.live** job runs on pushes to `main` after `verify` and `repo-security` pass. It builds the checked commit, uploads to the existing `chromo` Pages project, compares the active deployment’s bindings with the previous production configuration, and runs the public smoke test. A failed binding check or smoke test rolls back an active release from that run to the previous deployment and fails the job.
+Before the CircleCI verification cutover, the **Deploy chromo.live** job ran on pushes to `main` after `verify` and `repo-security` pass. It builds the checked commit, uploads to the existing `chromo` Pages project, compares the active deployment’s bindings with the previous production configuration, and runs the public smoke test. A failed binding check or smoke test rolls back an active release from that run to the previous deployment and fails the job.
 
-The GitHub Actions `production` environment is restricted to `main`. It uses the `CLOUDFLARE_ACCOUNT_ID` and `VITE_CLERK_PUBLISHABLE_KEY` variables and the `CLOUDFLARE_API_TOKEN` secret. Scope the token to Pages Edit on the Chromo Cloudflare account. Keep server credentials in the existing Pages project. Run `node scripts/production-smoke.mjs` to repeat the read-only browser and API checks from a checkout with Chromium installed.
+The historical GitHub Actions `production` environment was restricted to `main`. It used the `CLOUDFLARE_ACCOUNT_ID` and `VITE_CLERK_PUBLISHABLE_KEY` variables and the `CLOUDFLARE_API_TOKEN` secret. Scope the token to Pages Edit on the Chromo Cloudflare account. Keep server credentials in the existing Pages project. Run `node scripts/production-smoke.mjs` to repeat the read-only browser and API checks from a checkout with Chromium installed.
 
 ## Automatic artwork typography
 

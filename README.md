@@ -95,7 +95,7 @@ npx playwright install chromium webkit
 npm run test:browser
 ```
 
-The suite covers demo playback, lyric and theme selection, local playlist pairing, and cover contrast at desktop, tablet, and two mobile widths in both engines. It uses generated audio and artwork. The GitHub `verify` job runs the same suite. On Linux, use `npx playwright install --with-deps chromium webkit` if browser system dependencies are missing.
+The suite covers demo playback, lyric and theme selection, local playlist pairing, and cover contrast at desktop, tablet, and two mobile widths in both engines. It uses generated audio and artwork. See the [CircleCI setup and cutover guide](docs/setup/CIRCLECI.md) for hosted verification and deployment. On Linux, use `npx playwright install --with-deps chromium webkit` if browser system dependencies are missing.
 
 See the [architecture decisions](docs/adr) and [Figma frame references](docs/FIGMA_IMPLEMENTATION.md).
 

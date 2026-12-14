@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("listening views share uninterrupted demo playback and fit the viewport", async ({ page }, info) => {
+test("listening views share uninterrupted demo playback and fit the viewport", { tag: "@ci-smoke" }, async ({ page }, info) => {
   await page.goto("/player");
   const player = page.locator(".chromo-stage");
   await expect(player.locator("canvas")).toBeVisible();

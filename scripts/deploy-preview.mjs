@@ -5,6 +5,7 @@ import { cp, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { checkPagesSource, sha256, verifyCandidate } from "./pages-candidate.mjs";
 import { typographyQueues } from "./pages-typography-deploy.mjs";
 
 const projectName = "chromo-dev";
@@ -23,15 +24,21 @@ function git(...args) {
   return execFileSync("git", args, { encoding: "utf8" }).trim();
 }
 
-async function project() {
-  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/pages/projects/${projectName}`, {
+async function pages(path = "") {
+  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/pages/projects/${projectName}${path}`, {
     headers: { authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(15_000),
   });
   assert.ok(response.ok, `Cloudflare Pages read failed with HTTP ${response.status}`);
   const body = await response.json();
-  assert.ok(body.success && body.result?.name === projectName, "Unexpected Cloudflare Pages project");
-  assert.equal(body.result.production_branch, "production-disabled");
+  assert.ok(body.success && body.result, "Unexpected Cloudflare Pages response");
   return body.result;
+}
+
+async function project() {
+  const result = await pages();
+  assert.equal(result.name, projectName);
+  assert.equal(result.production_branch, "production-disabled");
+  return result;
 }
 
 function verifyBindings(actual, expected) {
@@ -49,6 +56,9 @@ function isProtected(response) {
 }
 
 assert.equal(git("rev-parse", "HEAD"), sha);
+const candidateDirectory = process.env.CHROMO_CANDIDATE_DIR;
+assert.ok(candidateDirectory || !process.env.CIRCLECI, "CircleCI deployments require a tested Pages candidate");
+const candidate = candidateDirectory ? await verifyCandidate(candidateDirectory, "preview") : undefined;
 const current = await project();
 const config = current.deployment_configs.preview;
 const expected = config.env_vars;
@@ -59,22 +69,32 @@ for (const name of ["CLERK_SECRET_KEY", "DATABASE_URL"]) {
   assert.equal(expected[name]?.type, "secret_text", `Missing encrypted preview binding: ${name}`);
 }
 assert.ok(config.compatibility_flags?.includes("fetch_redirect_error"), "Missing preview redirect protection");
+if (candidate) {
+  assert.equal(candidate.clerkKeyHash, sha256(clerkKey), "Candidate Clerk key differs from the preview binding");
+  assert.equal(candidate.compatibility_date, config.compatibility_date, "Candidate compatibility date differs from Pages");
+  assert.deepEqual([...candidate.compatibility_flags].sort(), [...config.compatibility_flags].sort());
+  checkPagesSource(current, await pages("/deployments?per_page=10"));
+}
 const unsupported = Object.entries(config).filter(([key, value]) =>
   !["env_vars", "compatibility_date", "compatibility_flags", "always_use_latest_compatibility_date",
     "placement", "fail_open", "build_image_major_version", "usage_model", "wrangler_config_hash", "queue_producers"].includes(key) &&
   value != null && Object.keys(value).length > 0).map(([key]) => key);
 assert.equal(unsupported.length, 0, `Unexpected preview settings: ${unsupported.join(", ")}`);
 
-const script = (await readFile("dist/index.html", "utf8")).match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
+const dist = candidate?.dist ?? "dist";
+const script = (await readFile(join(dist, "index.html"), "utf8")).match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
 assert.ok(script, "Preview build has no entry asset");
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const builtAsset = digest(await readFile(`dist${script}`));
+const builtAsset = digest(await readFile(join(dist, script)));
 const release = await mkdtemp(join(tmpdir(), "chromo-preview-"));
 try {
   await Promise.all([
-    ...["dist", "functions", "server", "shared", "package.json", "tsconfig.json"].map((name) =>
-      cp(name, join(release, name), { recursive: true })),
-    symlink(resolve("node_modules"), join(release, "node_modules"), "junction"),
+    cp(dist, join(release, "dist"), { recursive: true }),
+    ...(!candidate ? [
+      ...["functions", "server", "shared", "package.json", "tsconfig.json"].map((name) =>
+        cp(name, join(release, name), { recursive: true })),
+      symlink(resolve("node_modules"), join(release, "node_modules"), "junction"),
+    ] : []),
     writeFile(join(release, "wrangler.json"), JSON.stringify({
       name: projectName, pages_build_output_dir: "dist", compatibility_date: config.compatibility_date,
       compatibility_flags: config.compatibility_flags, ...(config.placement?.mode ? { placement: config.placement } : {}),
@@ -89,13 +109,16 @@ try {
     authorization: `Bearer ${githubToken}`, accept: "application/vnd.github+json",
   });
   assert.ok(ref.ok, `GitHub dev ref check failed with HTTP ${ref.status}`);
-  if ((await ref.json()).object?.sha !== sha) {
+  const tip = await ref.json();
+  assert.equal(tip.ref, "refs/heads/dev");
+  assert.match(tip.object?.sha ?? "", /^[a-f0-9]{40}$/);
+  if (tip.object.sha !== sha) {
     console.log("Skipping preview deployment because dev has advanced.");
   } else {
     const wranglerEnv = { ...process.env, WRANGLER_SEND_METRICS: "false" };
     delete wranglerEnv.GH_TOKEN;
     execFileSync(process.execPath, [
-      resolve("node_modules/wrangler/bin/wrangler.js"), "pages", "deploy", "dist",
+      resolve("node_modules/wrangler/bin/wrangler.js"), "pages", "deploy", "dist", ...(candidate ? ["--no-bundle"] : []),
       "--project-name", projectName, "--branch", branch, "--commit-hash", sha, "--commit-dirty=false",
     ], { cwd: release, stdio: "inherit", env: wranglerEnv });
     let deployment;

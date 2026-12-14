@@ -152,7 +152,7 @@ test("Unison revalidates a cache hit and stops sending its validator after Clear
   await expect(page.getByText("Une lumière sur la baie", { exact: false })).toBeVisible();
 });
 
-test("Settings waits for session restoration before accepting edits", async ({ page }) => {
+test("Settings waits for session restoration before accepting edits", { tag: "@ci-smoke" }, async ({ page }) => {
   await page.goto("http://127.0.0.1:4188/tests/browser/fixtures/playlist-import.html?pendingAccount");
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await expect(page.getByText("Checking your Chromo account…", { exact: true })).toBeVisible();

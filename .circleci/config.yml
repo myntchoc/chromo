@@ -304,16 +304,12 @@ workflows:
           target: production
           context: chromo-pages-production-build
           filters: &production-release pipeline.parameters.deploy-production and pipeline.event.name == "push" and pipeline.git.branch == "main" and pipeline.config.ref == "refs/heads/main" and pipeline.config.sha == pipeline.git.revision
-      - approve-production:
-          type: approval
-          requires: [verify, build-production-candidate]
-          filters: *production-release
       - deploy-pages:
           name: deploy-production
           target: production
           context: chromo-pages-production
           serial-group: << pipeline.project.slug >>/pages-production
-          requires: [approve-production]
+          requires: [verify, build-production-candidate]
           filters: *production-release
 
   classifier-benchmark:

@@ -1,6 +1,10 @@
 import { defineConfig } from "@playwright/test";
 
-const baseURL = "http://127.0.0.1:4187";
+const previewPort = Number(process.env.CHROMO_PLAYWRIGHT_PORT ?? 4187);
+if (!Number.isInteger(previewPort) || previewPort < 1024 || previewPort > 65_535 || previewPort === 4188) {
+  throw new Error("CHROMO_PLAYWRIGHT_PORT must be an integer between 1024 and 65535 other than the fixture port 4188.");
+}
+const baseURL = `http://127.0.0.1:${previewPort}`;
 const guestAssets = process.env.CHROMO_GUEST_ASSETS;
 const releaseMatrix = process.env.CHROMO_BROWSER_RELEASE_MATRIX === "1";
 const representativeProjects = new Set(["chromium-desktop", "webkit-mobile"]);
@@ -30,8 +34,8 @@ export default defineConfig({
   webServer: [{
     // CI supplies the same guest bundle to every browser shard.
     command: guestAssets
-      ? "vite preview --outDir \"$CHROMO_GUEST_ASSETS\" --host 127.0.0.1 --port 4187 --strictPort"
-      : "npm run build -- --outDir output/playwright-build && vite preview --outDir output/playwright-build --host 127.0.0.1 --port 4187 --strictPort",
+      ? `vite preview --outDir "$CHROMO_GUEST_ASSETS" --host 127.0.0.1 --port ${previewPort} --strictPort`
+      : `npm run build -- --outDir output/playwright-build && vite preview --outDir output/playwright-build --host 127.0.0.1 --port ${previewPort} --strictPort`,
     url: baseURL,
     env: { CF_PAGES: "0", VITE_CLERK_PUBLISHABLE_KEY: "" },
     reuseExistingServer: false,

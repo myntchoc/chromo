@@ -25,7 +25,7 @@ import { type ArtworkCache, artworkFont, useLocalArtwork } from "./local-artwork
 import { listeningColors, sleeveColors, type ThemeRecipe } from "./palette";
 import { TypographyTitle } from "./TypographyTitle";
 import { typographyLabels, typographyPresentation, useLocalTypographyRelease, useLyricRoleFonts, useLyricTypographyPreferences,
-  useReadingFonts, useSelectedFont, useTypographyFont, useTypographyPreference, useTypographyProfile } from "./typography";
+  useReadingFonts, useSelectedFont, useTypographyFont, useTypographyScopeIds, useTypographyPreference, useTypographyProfile } from "./typography";
 import "./typography.css";
 import { formatTime } from "./media-time";
 import type { PlaybackTrack } from "./playback";
@@ -333,10 +333,11 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
   const typography = artworkTypography ?? (sourceMatchesCover || sourceWithoutCover ? sourceTypography : undefined);
   const providerEdition = sourceWithoutCover ? sourceTypography?.edition.key : undefined;
   const typographyKey = localTrack ? providerEdition ?? localRelease.key : undefined;
-  const albumPreference = useTypographyPreference(typographyKey, "album-title", getToken);
-  const trackPreference = useTypographyPreference(typographyKey, "track-title", getToken);
-  const artistPreference = useTypographyPreference(typographyKey, "artist-name", getToken);
-  const lyricsTypography = useLyricTypographyPreferences(typographyKey, lyrics, getToken);
+  const scopes = useTypographyScopeIds(typographyKey, localTrack?.artist, localTrack && `local:${localTrack.id}`);
+  const albumPreference = useTypographyPreference(typographyKey, "album-title", getToken, scopes);
+  const trackPreference = useTypographyPreference(typographyKey, "track-title", getToken, scopes);
+  const artistPreference = useTypographyPreference(typographyKey, "artist-name", getToken, scopes);
+  const lyricsTypography = useLyricTypographyPreferences(typographyKey, lyrics, getToken, scopes);
   const chosenArtist = useSelectedFont(artistPreference.value?.fontId);
   const chosenAlbum = useSelectedFont(albumPreference.value?.fontId);
   const chosenTrack = useSelectedFont(trackPreference.value?.fontId);

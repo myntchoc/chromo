@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import {
   type AlbumTypographyProfile, type ReleaseReference, type RenderingFont,
@@ -182,55 +182,118 @@ export function useSelectedFontResult(id: string | undefined) {
   return { font: current?.font, failed: Boolean(current && !current.font) };
 }
 
-export function useTypographyPreference(release: string | undefined, role: TypographyRole, getToken?: () => Promise<string | null>) {
-  const key = release ? `chromo-typography-1:${release}:${role}` : undefined;
-  const [saved, setSaved] = useState<{ key: string; account?: typeof getToken; version: number; value: TypographyOverride | null }>();
+export const typographyPreferenceScopes = ["track", "album", "artist", "global"] as const;
+export type TypographyPreferenceScope = (typeof typographyPreferenceScopes)[number];
+type ScopeIds = Partial<Record<TypographyPreferenceScope, string>>;
+const scopeOverridePayload = z.object({ overrides: overridePayload.extend({ release: z.string() }).array().max(4) });
+type StoredOverride = z.infer<typeof overridePayload>;
+
+export function useTypographyScopeIds(album: string | undefined, artist: string | undefined, recording: string | undefined) {
+  const name = artist?.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase() || undefined;
+  const identity = recording ? JSON.stringify([name, recording]) : undefined;
+  const [resolved, setResolved] = useState<{ identity: string; ids: ScopeIds }>();
   useEffect(() => {
-    if (!key || !release) return;
+    if (!identity || !recording) return;
+    let active = true;
+    const id = (scope: TypographyPreferenceScope, value: string) =>
+      hashBytes(new TextEncoder().encode(JSON.stringify(["chromo-typography-scope", scope, value])).buffer);
+    void Promise.all([id("global", ""), id("track", recording), name ? id("artist", name) : undefined])
+      .then(([global, track, artist]) => {
+        if (active) setResolved({ identity, ids: { global, track, artist } });
+      }).catch(() => {});
+    return () => { active = false; };
+  }, [identity, name, recording]);
+  return useMemo<ScopeIds>(() => ({
+    album, ...(identity && resolved?.identity === identity ? resolved.ids : undefined),
+  }), [album, identity, resolved]);
+}
+
+export function useTypographyPreference(release: string | undefined, role: TypographyRole,
+  getToken?: () => Promise<string | null>, scopes?: ScopeIds) {
+  const ids = useMemo<ScopeIds>(() => scopes ?? { album: release }, [release, scopes]);
+  const requested = useMemo(() => Array.from(new Set(typographyPreferenceScopes.flatMap((scope) =>
+    ids[scope] ? [ids[scope]] : []))), [ids]);
+  const account = useRef(getToken);
+  account.current = getToken;
+  const [saved, setSaved] = useState<{ account?: typeof getToken; entries: Record<string, StoredOverride> }>();
+  useEffect(() => {
+    if (!requested.length) return;
     const controller = new AbortController();
+    function store(entries: Record<string, StoredOverride>) {
+      if (controller.signal.aborted) return;
+      setSaved((previous) => {
+        const combined = previous && previous.account === getToken ? { ...previous.entries } : {};
+        for (const [id, entry] of Object.entries(entries)) {
+          if ((combined[id]?.version ?? 0) <= entry.version) combined[id] = entry;
+        }
+        return { account: getToken, entries: combined };
+      });
+    }
     if (!getToken) {
-      try {
-        const parsed = typographyOverride.nullable().safeParse(JSON.parse(localStorage.getItem(key) ?? "null"));
-        setSaved({ key, version: 0, value: parsed.success ? parsed.data : null });
-      } catch { setSaved({ key, version: 0, value: null }); }
+      store(Object.fromEntries(requested.map((id) => {
+        let value: TypographyOverride | null = null;
+        try {
+          const parsed = typographyOverride.nullable().safeParse(JSON.parse(localStorage.getItem(`chromo-typography-1:${id}:${role}`) ?? "null"));
+          if (parsed.success) value = parsed.data;
+        } catch {}
+        return [id, { version: 0, value }];
+      })));
     } else {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]);
       void readSessionToken(getToken, signal).then(async (token) => {
         if (!token) return;
-        const path = `override?${new URLSearchParams({ release, role })}`;
-        const result = overridePayload.parse(await typographyJson(path, signal, { headers: { authorization: `Bearer ${token}` } }));
-        if (!controller.signal.aborted) setSaved((previous) =>
-          previous?.key === key && previous.account === getToken && previous.version > result.version ?
-            previous : { key, account: getToken, ...result });
+        const query = new URLSearchParams({ role });
+        for (const id of requested) query.append("release", id);
+        const response = await typographyJson(`override?${query}`, signal, { headers: { authorization: `Bearer ${token}` } });
+        const [id] = requested;
+        store(requested.length === 1 && id ? { [id]: overridePayload.parse(response) } : Object.fromEntries(
+          scopeOverridePayload.parse(response).overrides.filter((entry) => requested.includes(entry.release))
+            .map(({ release, version, value }) => [release, { version, value }]),
+        ));
       }).catch(() => {});
     }
     return () => controller.abort();
-  }, [getToken, key, release, role]);
+  }, [getToken, requested, role]);
 
-  async function save(value: TypographyOverride | null) {
-    if (!key || !release) return false;
+  async function save(value: TypographyOverride | null, scope = defaultScope) {
+    const id = scope && ids[scope];
+    if (!id) return false;
     const parsed = typographyOverride.nullable().parse(value);
     try {
+      let result: StoredOverride;
       if (getToken) {
         const signal = AbortSignal.timeout(6_000);
         const token = await readSessionToken(getToken, signal);
         if (!token) return false;
-        const result = overridePayload.parse(await typographyJson("override", signal, {
+        result = overridePayload.parse(await typographyJson("override", signal, {
           method: "PATCH", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-          body: JSON.stringify({ release, role, value: parsed }),
+          body: JSON.stringify({ release: id, role, value: parsed }),
         }));
-        setSaved((previous) => previous?.key === key && previous.account === getToken && previous.version > result.version ?
-          previous : { key, account: getToken, ...result });
       } else {
+        const key = `chromo-typography-1:${id}:${role}`;
         if (parsed) localStorage.setItem(key, JSON.stringify(parsed));
         else localStorage.removeItem(key);
-        setSaved({ key, version: 0, value: parsed });
+        result = { version: 0, value: parsed };
       }
+      if (account.current !== getToken) return true;
+      setSaved((previous) => {
+        const entries = previous && previous.account === getToken ? previous.entries : {};
+        return (entries[id]?.version ?? 0) > result.version ? previous : {
+          account: getToken, entries: { ...entries, [id]: result },
+        };
+      });
       return true;
     } catch { return false; }
   }
 
-  return { value: key && saved?.key === key && saved.account === getToken ? saved.value : null, save, release };
+  const available = typographyPreferenceScopes.filter((scope) => ids[scope]);
+  const defaultScope = ids.album ? "album" : available[0];
+  const valueAt = (scope: TypographyPreferenceScope) => {
+    const id = ids[scope];
+    return id && saved && saved.account === getToken ? saved.entries[id]?.value ?? null : null;
+  };
+  const scope = available.find((item) => valueAt(item));
+  return { value: scope ? valueAt(scope) : null, valueAt, save, release, available, defaultScope, scope };
 }
 
 export function withReviewedTypography(reviewed: AlbumTypographyProfile, inferred: AlbumTypographyProfile | null | undefined) {
@@ -461,12 +524,13 @@ function useLyricFontSamples(lyrics: Lyrics) {
   }, [lyrics]);
 }
 
-export function useLyricTypographyPreferences(release: string | undefined, lyrics: Lyrics, getToken?: () => Promise<string | null>) {
+export function useLyricTypographyPreferences(release: string | undefined, lyrics: Lyrics,
+  getToken?: () => Promise<string | null>, scopes?: ScopeIds) {
   const samples = useLyricFontSamples(lyrics);
-  const vocal = useTypographyPreference(samples["primary-lyrics"].preview ? release : undefined, "primary-lyrics", getToken);
-  const background = useTypographyPreference(samples["secondary-lyrics"].preview ? release : undefined, "secondary-lyrics", getToken);
-  const translation = useTypographyPreference(samples.translation.preview ? release : undefined, "translation", getToken);
-  const romanization = useTypographyPreference(samples.romanization.preview ? release : undefined, "romanization", getToken);
+  const vocal = useTypographyPreference(samples["primary-lyrics"].preview ? release : undefined, "primary-lyrics", getToken, samples["primary-lyrics"].preview ? scopes : undefined);
+  const background = useTypographyPreference(samples["secondary-lyrics"].preview ? release : undefined, "secondary-lyrics", getToken, samples["secondary-lyrics"].preview ? scopes : undefined);
+  const translation = useTypographyPreference(samples.translation.preview ? release : undefined, "translation", getToken, samples.translation.preview ? scopes : undefined);
+  const romanization = useTypographyPreference(samples.romanization.preview ? release : undefined, "romanization", getToken, samples.romanization.preview ? scopes : undefined);
   return { samples, preferences: { "primary-lyrics": vocal, "secondary-lyrics": background, translation, romanization } };
 }
 

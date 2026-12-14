@@ -1566,19 +1566,31 @@ test("album typography searches licensed specimens, previews drafts and saves a 
   await expect(page.getByText("Manually selected · Catalog Fixture Bold", { exact: true })).toBeVisible();
   await expect(title).toHaveCSS("font-family", new RegExp(hash));
   await customize.click();
-  await page.getByRole("button", { name: "Restore automatic typography" }).click();
-  await expect(page.getByText("Automatic typography restored.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Clear this preference" }).click();
+  await expect(page.getByText("Typography preference cleared for this scope.", { exact: true })).toBeVisible();
   await expect(page.locator(".album-typography-preview [data-material=chrome]")).toHaveCount(0);
   await expect(title).not.toHaveCSS("font-family", new RegExp(hash));
 
   await page.getByRole("button", { name: "Customize artist typography" }).click();
   const artist = page.getByRole("group", { name: "Artist name typography" });
+  await artist.getByLabel("Apply to").selectOption("global");
+  await artist.getByLabel("Material").selectOption("glass");
+  await artist.getByRole("button", { name: "Save typography", exact: true }).click();
+  await expect(artist).toBeHidden();
+  await page.getByRole("button", { name: "Customize artist typography" }).click();
+  await artist.getByLabel("Apply to").selectOption("artist");
   await artist.getByLabel("Material").selectOption("metal");
   await artist.getByRole("button", { name: "Save typography", exact: true }).click();
   await expect(artist).toBeHidden();
   await page.getByRole("button", { name: "Back to lyrics", exact: true }).filter({ visible: true }).click();
   const artistHeading = page.locator(".demo-now-playing").getByText("Window Band", { exact: true });
   await expect(artistHeading).toHaveAttribute("data-material", "metal");
+  await page.getByRole("button", { name: "Album theme", exact: true }).click();
+  await page.getByRole("button", { name: "Customize artist typography" }).click();
+  await expect(artist.getByLabel("Apply to")).toHaveValue("artist");
+  await artist.getByRole("button", { name: "Clear this preference" }).click();
+  await page.getByRole("button", { name: "Back to lyrics", exact: true }).filter({ visible: true }).click();
+  await expect(artistHeading).toHaveAttribute("data-material", "glass");
 
   await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
   await page.getByRole("dialog", { name: "Lyrics source" }).getByRole("button", { name: "Import lyrics", exact: true }).click();
@@ -1603,7 +1615,7 @@ test("album typography searches licensed specimens, previews drafts and saves a 
   const background = page.locator(".lyric-parallel p[data-reading-role=background]");
   await expect(background).toHaveText("Soft echo");
   await expect(background).not.toHaveCSS("font-family", new RegExp(hash));
-  await expect(artistHeading).toHaveAttribute("data-material", "metal");
+  await expect(artistHeading).toHaveAttribute("data-material", "glass");
 
   await page.getByRole("button", { name: "Album theme", exact: true }).click();
   await page.getByText("Lyric typefaces", { exact: true }).click();
@@ -1625,5 +1637,5 @@ test("album typography searches licensed specimens, previews drafts and saves a 
   await page.getByRole("link", { name: "Open now playing" }).click();
   await expect(page.locator(".lyric-active")).toHaveText("Quiet bay");
   await expect(page.locator(".lyric-active")).toHaveCSS("font-family", /^"?Noto Sans"?,/);
-  await expect(artistHeading).toHaveAttribute("data-material", "metal");
+  await expect(artistHeading).toHaveAttribute("data-material", "glass");
 });

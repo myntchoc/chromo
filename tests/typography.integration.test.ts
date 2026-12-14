@@ -1782,6 +1782,50 @@ it("persists personal overrides and reset without exposing writes to other accou
   expect(await (await fetchOverride("user_alice")).json()).toEqual({ version: 2, value: null });
 });
 
+it("reads the latest scoped and existing edition overrides for the signed-in account", async () => {
+  const owner = "user_scopedA";
+  const other = "user_scopedB";
+  const keyFor = (key: string) => createHash("sha256").update(key).digest("hex");
+  const scope = keyFor("scope");
+  const reset = keyFor("reset");
+  const missing = keyFor("missing");
+  const save = (user: string, release: string, value: unknown, role = "album-title") => request("override", {
+    ...payload(user, value),
+    body: JSON.stringify({ release, role, value }),
+  });
+  const fetchBatch = (releases: string[], user?: string) => {
+    const query = new URLSearchParams({ role: "album-title" });
+    for (const release of releases) query.append("release", release);
+    return request(`override?${query}`, user ? { headers: { authorization: `Bearer ${user}` } } : {});
+  };
+  const keys = [scope, release.key, missing, reset];
+  const choice = { fontId: "open.regular", tracking: .02 };
+  expect(await save(owner, release.key, choice)).toHaveProperty("status", 200);
+  expect(await save(owner, scope, { tracking: .03 })).toHaveProperty("status", 200);
+  expect(await save(owner, scope, choice)).toHaveProperty("status", 200);
+  expect(await save(owner, reset, choice)).toHaveProperty("status", 200);
+  expect(await save(owner, reset, null)).toHaveProperty("status", 200);
+  expect(await save(owner, missing, choice, "artist-name")).toHaveProperty("status", 200);
+  expect(await save(other, scope, { tracking: .04 })).toHaveProperty("status", 200);
+
+  expect(await fetchBatch(keys)).toHaveProperty("status", 401);
+  const response = await fetchBatch(keys, owner);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.json()).toEqual({ overrides: [
+    { release: scope, version: 2, value: choice },
+    { release: release.key, version: 1, value: choice },
+    { release: missing, version: 0, value: null },
+    { release: reset, version: 2, value: null },
+  ] });
+  expect(await (await fetchBatch([scope, release.key], other)).json()).toEqual({ overrides: [
+    { release: scope, version: 1, value: { tracking: .04 } },
+    { release: release.key, version: 0, value: null },
+  ] });
+  for (const invalid of [[], [scope, scope], [scope, "invalid release"], [...keys, "extra"]]) {
+    expect(await fetchBatch(invalid, owner)).toHaveProperty("status", 400);
+  }
+});
+
 it("keeps factual reports separate from reviewed knowledge", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   try {

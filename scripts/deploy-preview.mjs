@@ -16,7 +16,6 @@ const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token, GITHUB_SHA:
 assert.match(account ?? "", /^[a-f0-9]{32}$/, "Set the preview Cloudflare account ID");
 assert.match(sha ?? "", /^[a-f0-9]{40}$/, "Expected the verified GitHub commit SHA");
 assert.ok(token, "Set the preview deployment token");
-assert.ok(githubToken, "Set a GitHub token with read access to this repository");
 assert.equal(process.env.GITHUB_REF, "refs/heads/dev");
 assert.equal(process.env.GITHUB_REPOSITORY, "myntchoc/chromo");
 
@@ -82,6 +81,26 @@ const unsupported = Object.entries(config).filter(([key, value]) =>
 assert.equal(unsupported.length, 0, `Unexpected preview settings: ${unsupported.join(", ")}`);
 
 const dist = candidate?.dist ?? "dist";
+async function currentDevTip() {
+  const refName = "refs/heads/dev";
+  if (candidate) {
+    // CircleCI checkout already has repository-scoped read access.
+    const [revision, ref] = git("ls-remote", "--exit-code", "origin", refName).split("\t");
+    assert.equal(ref, refName);
+    assert.match(revision ?? "", /^[a-f0-9]{40}$/);
+    return revision;
+  }
+  assert.ok(githubToken, "Set a GitHub token with read access to this repository");
+  const response = await request("https://api.github.com/repos/myntchoc/chromo/git/ref/heads/dev", {
+    authorization: `Bearer ${githubToken}`, accept: "application/vnd.github+json",
+  });
+  assert.ok(response.ok, `GitHub dev ref check failed with HTTP ${response.status}`);
+  const tip = await response.json();
+  assert.equal(tip.ref, refName);
+  assert.match(tip.object?.sha ?? "", /^[a-f0-9]{40}$/);
+  return tip.object.sha;
+}
+
 const script = (await readFile(join(dist, "index.html"), "utf8")).match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
 assert.ok(script, "Preview build has no entry asset");
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -105,14 +124,7 @@ try {
       } },
     }), { mode: 0o600 }),
   ]);
-  const ref = await request("https://api.github.com/repos/myntchoc/chromo/git/ref/heads/dev", {
-    authorization: `Bearer ${githubToken}`, accept: "application/vnd.github+json",
-  });
-  assert.ok(ref.ok, `GitHub dev ref check failed with HTTP ${ref.status}`);
-  const tip = await ref.json();
-  assert.equal(tip.ref, "refs/heads/dev");
-  assert.match(tip.object?.sha ?? "", /^[a-f0-9]{40}$/);
-  if (tip.object.sha !== sha) {
+  if (await currentDevTip() !== sha) {
     console.log("Skipping preview deployment because dev has advanced.");
   } else {
     const wranglerEnv = { ...process.env, WRANGLER_SEND_METRICS: "false" };

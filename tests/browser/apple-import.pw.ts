@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("a failed continuation keeps imported rows in their original positions", async ({ page }) => {
+test("a failed continuation keeps imported rows in their original positions", { tag: "@ci-smoke" }, async ({ page }) => {
   const origin = "http://127.0.0.1:4188";
   const playlistUrl = "https://music.apple.com/us/playlist/pl.fixture";
   const playlist = { title: "Partial fixture playlist", origin: { provider: "apple", id: "pl.fixture", storefront: "us" } };

@@ -33,11 +33,13 @@ For a branch that uses the private preview gate, configure Cloudflare Access as 
 
 Set `ENABLE_PUBLIC_YOUTUBE_IMPORT=true` in the Pages Preview bindings to allow signed-in users to import public YouTube playlists on the canonical dev site. Private imports and lyric lookups still use the owner allowlist.
 
-## CircleCI migration
+## CircleCI Pages releases
 
-Follow the [CircleCI setup and cutover guide](CIRCLECI.md) to run hosted verification, configure Pages deployment contexts, and migrate each branch without running two deploy jobs.
+Use the [CircleCI runbook](CIRCLECI.md#pages-artifacts-and-rollout) to configure branch restrictions, check for Cloudflare Git builds, and deploy the tested Pages artifact. Turn on each target only during its approved cutover. CircleCI owns release verification and upload after the cutover. Pages still owns runtime bindings and domains.
 
-## GitHub Actions deployments
+## Legacy GitHub Actions deployments
+
+These procedures describe the old release path during cutover and recovery. Keep a single publisher per branch.
 
 ### Automated dev preview
 

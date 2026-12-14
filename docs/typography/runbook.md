@@ -23,7 +23,7 @@ npm exec -- tsx scripts/typography.ts local:/tmp/chromo-type-db publish /tmp/chr
 
 Install `pytest==9.0.2` in the same virtual environment and run
 `/tmp/chromo-typography-python/bin/python -m pytest typography`
-to reproduce the Python regression check in GitHub Actions.
+to reproduce the Python regression check in CircleCI.
 
 `local:` uses a disposable PGlite directory and applies the checked-in migration.
 The `neon` target needs `TYPOGRAPHY_DATABASE_URL` and `TYPOGRAPHY_NEON_DATABASE_HOST`
@@ -275,6 +275,9 @@ need to be configured for a public rollout.
   each other's queued jobs stale.
 
 ## Independent artwork benchmark
+
+The [CircleCI classifier benchmark](../setup/CIRCLECI.md#classifier-benchmark) runs this corpus separately from app verification. Before promoting classifier, OCR, scoring, or catalog changes to the Vercel worker, require a successful matched report for the candidate commit and the catalog archive approved for that promotion. Record both in the release notes. Aggregate CI evidence does not replace the artwork and typeface rights review.
+
 
 The [corpus manifest](../../typography/corpus-independent.json) records the
 original cover source, exact bytes, creator credit, and a fixed Commons license

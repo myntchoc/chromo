@@ -1,4 +1,6 @@
-# Disposable verification on the Mac
+# Historical verification on the Mac
+
+The managed [CircleCI workflow](CIRCLECI.md) supersedes this procedure. The commands below record how to restore the deferred runner if the owner explicitly chooses to do so.
 
 Chromo verification queues seven jobs on repository-scoped ARM64 Linux runners. The original PR and push triggers, four browser shards, and required `verify` and `repo-security` checks remain in place. The deploy jobs still use GitHub-hosted compute and run only for their existing push events. Exhausted hosted minutes can block deployment after verification succeeds, including on `dev` and `main`.
 

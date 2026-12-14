@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { cp, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
@@ -8,41 +8,21 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import packageInfo from "../package.json" with { type: "json" };
+import { buildPagesAssets } from "./pages-build-assets.mjs";
 
 const preview = process.argv.includes("--preview");
 const project = await mkdtemp(join(tmpdir(), "chromo-pages-"));
 const assets = join(project, "dist");
-const canaries = {
-  PREVIEW_ACCESS_DIGEST: createHash("sha256").update(randomUUID()).digest("hex"),
-  DATABASE_URL: `postgresql://smoke:chromo-canary-${randomUUID()}@example.invalid/db`,
-  CLERK_SECRET_KEY: `sk_test_chromo_canary_${randomUUID()}`,
-  RESEND_API_KEY: `re_chromo_canary_${randomUUID()}`,
-  APPLE_MUSIC_DEVELOPER_TOKEN: `chromo.apple.${randomUUID()}`,
-  APPLE_MUSIC_WEB_DEVELOPER_TOKEN: `chromo.apple-web.${randomUUID()}`,
-  TAVILY_API_KEY: `tvly-chromo-canary-${randomUUID()}`,
-  YOUTUBE_DATA_API_KEY: `chromo-youtube-${randomUUID()}`,
-  YOUTUBE_OAUTH_CLIENT_SECRET: `chromo-youtube-oauth-${randomUUID()}`,
-};
 let pages;
 let logs = "";
 
 try {
-  execFileSync(process.execPath, ["node_modules/vite/bin/vite.js", "build", "--outDir", assets, "--emptyOutDir"], {
-    env: {
-      ...process.env,
-      ...canaries,
-      VITE_CLERK_PUBLISHABLE_KEY: preview ? `pk_test_${Buffer.from("clerk.example.test$").toString("base64")}` : "",
-      CF_PAGES: preview ? "1" : "0",
-      CHROMO_BUILD_ENV: preview ? "preview" : "local",
-    },
-    stdio: "inherit",
-  });
-  for (const asset of await readdir(assets, { recursive: true, withFileTypes: true })) {
-    if (!asset.isFile()) continue;
-    const source = await readFile(join(asset.parentPath, asset.name), "utf8");
-    for (const [name, secret] of Object.entries(canaries)) {
-      assert.ok(!source.includes(secret), `${name} exposed in browser asset ${asset.name}`);
-    }
+  const prebuilt = process.env.CHROMO_GUEST_ASSETS;
+  if (prebuilt && !preview) {
+    await cp(resolve(prebuilt), assets, { recursive: true });
+  } else {
+    await buildPagesAssets(assets, preview ? "preview" : "local",
+      preview ? `pk_test_${Buffer.from("clerk.example.test$").toString("base64")}` : "");
   }
 
   await Promise.all([

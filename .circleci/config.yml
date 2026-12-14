@@ -1,0 +1,264 @@
+version: 2.1
+
+parameters:
+  deploy-preview:
+    type: boolean
+    default: true
+
+  full-browser:
+    type: boolean
+    default: false
+
+executors:
+  node:
+    docker:
+      - image: node:24.21.0-bookworm
+    resource_class: medium
+    environment:
+      CI: "true"
+
+commands:
+  check-node:
+    steps:
+      - run:
+          name: Verify the repository Node version
+          command: test "$(node -p 'process.versions.node.split(".")[0]')" = "$(cat .node-version)"
+  install-node-dependencies:
+    steps:
+      - check-node
+      - run:
+          name: Install locked npm dependencies
+          command: npm ci --no-audit --no-fund
+
+  attach-guest:
+    steps:
+      - attach_workspace:
+          at: .
+      - run:
+          name: Require the shared guest build
+          command: test -s output/guest/index.html
+
+jobs:
+  build-guest:
+    executor: node
+    steps:
+      - checkout
+      - install-node-dependencies
+      - run:
+          name: Build the credential-free guest assets
+          command: >-
+            node --input-type=module -e 'import { buildPagesAssets } from "./scripts/pages-build-assets.mjs"; await buildPagesAssets("output/guest", "local", "", { browserFixtures: true });'
+      - persist_to_workspace:
+          root: .
+          paths: [output/guest]
+
+  checks:
+    executor: node
+    steps:
+      - checkout
+      - install-node-dependencies
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run db:check
+      - run: npm test -- --maxWorkers=1 --hookTimeout=60000 --testTimeout=30000
+      - attach-guest
+      - run: CHROMO_GUEST_ASSETS=output/guest npm run test:pages
+      - run: npm run test:pages -- --preview
+
+  typography:
+    docker:
+      - image: python:3.11-bookworm
+    resource_class: medium
+    steps:
+      - checkout
+      - run:
+          name: Test typography catalog, recognition, and scoring
+          command: |
+            apt-get update
+            apt-get install -y --no-install-recommends libgomp1 tesseract-ocr tesseract-ocr-eng
+            python -m venv /tmp/chromo-typography
+            /tmp/chromo-typography/bin/python -m pip install --no-cache-dir --only-binary=:all: -r typography/requirements.txt pytest==9.0.2
+            /tmp/chromo-typography/bin/python -m pytest typography
+
+  browser:
+    parameters:
+      engine:
+        type: enum
+        enum: [chromium, webkit]
+      projects:
+        type: string
+      suite:
+        type: enum
+        enum: [smoke, full]
+    executor: node
+    environment:
+      LP_NUM_THREADS: "1"
+      CHROMO_GUEST_ASSETS: output/guest
+      PLAYWRIGHT_JUNIT_OUTPUT_FILE: output/playwright-junit.xml
+      PLAYWRIGHT_JSON_OUTPUT_FILE: output/playwright-results.json
+      BROWSER_ENGINE: << parameters.engine >>
+      BROWSER_PROJECTS: << parameters.projects >>
+      BROWSER_SUITE: << parameters.suite >>
+    steps:
+      - checkout
+      - install-node-dependencies
+      - attach-guest
+      - run:
+          name: Install Playwright browser and Linux dependencies
+          command: ./node_modules/.bin/playwright install --with-deps --only-shell "$BROWSER_ENGINE"
+      - run:
+          name: Run the selected browser coverage and check the report
+          command: |
+            read -r -a projects < <(printf '%s\n' "$BROWSER_PROJECTS")
+            args=()
+            for project in "${projects[@]}"; do
+              args+=(--project="$project")
+            done
+            if [[ "$BROWSER_SUITE" == smoke ]]; then
+              args+=(--grep=@ci-smoke)
+            fi
+            npm run test:browser -- --reporter=dot,json,junit --workers=1 "${args[@]}"
+            node scripts/check-circleci-browser.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE" "$BROWSER_SUITE" "${projects[@]}"
+      - store_test_results:
+          path: output/playwright-junit.xml
+      - store_artifacts:
+          path: output/playwright
+          destination: playwright
+
+  repo-security:
+    executor: node
+    steps:
+      - checkout:
+          method: full
+      - run:
+          name: Scan Git history for credentials
+          command: |
+            git fetch --no-recurse-submodules --tags origin '+refs/heads/*:refs/remotes/origin/*'
+            scanner=$(mktemp -d)
+            trap 'rm -rf "$scanner"' EXIT
+            archive="$scanner/gitleaks.tar.gz"
+            curl --fail --silent --show-error --location --proto '=https' \
+              https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+              --output "$archive"
+            echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $archive" | sha256sum --check
+            tar -xzf "$archive" -C "$scanner" gitleaks
+            "$scanner/gitleaks" git --redact=100 --no-banner --log-opts="--all --full-history"
+      - check-node
+      - run: npm audit --audit-level=high
+
+  verify:
+    executor: node
+    resource_class: small
+    steps:
+      - run: echo "Checks, typography, browser tests, and repository security passed"
+
+  build-candidate:
+    parameters:
+      target:
+        type: enum
+        enum: [preview]
+    executor: node
+    environment:
+      GITHUB_SHA: << pipeline.git.revision >>
+      CHROMO_CONFIG_SHA: << pipeline.config.sha >>
+    steps:
+      - checkout
+      - install-node-dependencies
+      - run:
+          name: Build and smoke-test the Pages candidate
+          command: node scripts/build-pages-candidate.mjs << parameters.target >> output/candidate
+      - persist_to_workspace:
+          root: .
+          paths: [output/candidate]
+
+  deploy-pages:
+    parameters:
+      target:
+        type: enum
+        enum: [preview]
+    executor: node
+    environment:
+      CHROMO_CANDIDATE_DIR: output/candidate
+      CHROMO_CONFIG_SHA: << pipeline.config.sha >>
+      GITHUB_REPOSITORY: << pipeline.git.repo_owner >>/<< pipeline.git.repo_name >>
+      GITHUB_REF: refs/heads/<< pipeline.git.branch >>
+      GITHUB_SHA: << pipeline.git.revision >>
+    steps:
+      - checkout
+      - install-node-dependencies
+      - attach_workspace:
+          at: .
+      - run:
+          name: Deploy and smoke-test the verified Pages build
+          command: node scripts/deploy-<< parameters.target >>.mjs
+
+workflows:
+  pr-verification:
+    when: not pipeline.parameters.full-browser and not (pipeline.event.name == "push" and pipeline.git.branch == "dev")
+    jobs:
+      - build-guest
+      - checks:
+          requires: [build-guest]
+      - typography
+      - repo-security
+      - browser:
+          name: smoke-chromium
+          engine: chromium
+          projects: chromium-desktop
+          suite: smoke
+          requires: [build-guest]
+      - browser:
+          name: smoke-webkit
+          engine: webkit
+          projects: webkit-mobile
+          suite: smoke
+          requires: [build-guest]
+      - verify:
+          requires: [checks, typography, repo-security, smoke-chromium, smoke-webkit]
+
+  release-verification:
+    when: (pipeline.parameters.full-browser or (pipeline.event.name == "push" and pipeline.git.branch == "dev"))
+    jobs:
+      - build-guest
+      - checks:
+          requires: [build-guest]
+      - typography
+      - repo-security
+      - browser:
+          name: chromium-desktop-compact
+          engine: chromium
+          projects: chromium-desktop chromium-compact
+          suite: full
+          requires: [checks, typography, repo-security]
+      - browser:
+          name: chromium-tablet-mobile
+          engine: chromium
+          projects: chromium-tablet chromium-mobile
+          suite: full
+          requires: [checks, typography, repo-security]
+      - browser:
+          name: webkit-desktop-compact
+          engine: webkit
+          projects: webkit-desktop webkit-compact
+          suite: full
+          requires: [checks, typography, repo-security]
+      - browser:
+          name: webkit-tablet-mobile
+          engine: webkit
+          projects: webkit-tablet webkit-mobile
+          suite: full
+          requires: [checks, typography, repo-security]
+      - verify:
+          requires: [chromium-desktop-compact, chromium-tablet-mobile, webkit-desktop-compact, webkit-tablet-mobile]
+      - build-candidate:
+          name: build-preview-candidate
+          target: preview
+          context: chromo-pages-preview-build
+          filters: &preview-release pipeline.parameters.deploy-preview and pipeline.event.name == "push" and pipeline.git.branch == "dev" and pipeline.config.ref == "refs/heads/dev" and pipeline.config.sha == pipeline.git.revision
+      - deploy-pages:
+          name: deploy-preview
+          target: preview
+          context: chromo-pages-preview
+          serial-group: << pipeline.project.slug >>/pages-preview
+          requires: [verify, build-preview-candidate]
+          filters: *preview-release

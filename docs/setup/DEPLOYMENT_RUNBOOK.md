@@ -27,6 +27,8 @@ The mock test covers requests and idempotency. For a live test, obtain approval 
 
 For an approved provider test on a Direct Upload preview, put non-secret switches in the operator's preview Wrangler config under `env.preview.vars`. Keep test-account allowlists and credentials in encrypted preview bindings. A Direct Upload using Wrangler can replace preview variables set only in the dashboard. Verify each integration from the running preview after deployment, then restore temporary settings and redeploy when the test is complete. [Pages configuration](https://developers.cloudflare.com/pages/functions/wrangler-configuration/)
 
+Follow the [CircleCI hosted-dev rehearsal](CIRCLECI_PREVIEW.md) to release and verify the tested candidate.
+
 ## GitHub Actions deployments
 
 ### Automated dev preview

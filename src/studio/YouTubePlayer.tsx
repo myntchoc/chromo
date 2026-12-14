@@ -25,7 +25,7 @@ import { tierLabels } from "../visualizer/SourcePanel";
 import { LyricTypographyInspectors, TypographyInspector } from "../visualizer/TypographyInspector";
 import { TypographyTitle } from "../visualizer/TypographyTitle";
 import { typographyDisplayCaption, typographyLabels, typographyPresentation, useLyricRoleFonts, useLyricTypographyPreferences,
-  useReadingFonts, useSelectedFont, useTypographyFont, useTypographyPreference } from "../visualizer/typography";
+  useReadingFonts, useSelectedFont, useTypographyFont, useTypographyPreference, useTypographyScopeIds } from "../visualizer/typography";
 import { atLyricBoundary, selectLyrics, type LyricCandidate } from "../visualizer/sources";
 import { maxTimingOffsetMs } from "../visualizer/source-options";
 
@@ -166,9 +166,10 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   const cover = artwork?.preview ?? openCover?.album.url;
   const player = useRef<HTMLElement>(null);
   const edition = profile?.edition.key;
-  const albumPreference = useTypographyPreference(edition, "album-title", getToken);
-  const trackPreference = useTypographyPreference(edition, "track-title", getToken);
-  const artistPreference = useTypographyPreference(edition, "artist-name", getToken);
+  const scopes = useTypographyScopeIds(edition, playback.artist ?? openCover?.album.artist ?? profile?.edition.artist, `youtube:${id}`);
+  const albumPreference = useTypographyPreference(edition, "album-title", getToken, scopes);
+  const trackPreference = useTypographyPreference(edition, "track-title", getToken, scopes);
+  const artistPreference = useTypographyPreference(edition, "artist-name", getToken, scopes);
   const font = useSelectedFont(albumPreference.value?.fontId);
   const chosenTrack = useSelectedFont(trackPreference.value?.fontId);
   const chosenArtist = useSelectedFont(artistPreference.value?.fontId);
@@ -271,7 +272,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
     return durationMs === undefined ? lyrics : lyricsWithDisplayEnds(lyrics, durationMs, "source");
   }, [lyrics, durationMs]);
   const readingStyle = useReadingFonts(lyrics ?? noLyrics, title);
-  const lyricsTypography = useLyricTypographyPreferences(edition, lyrics ?? noLyrics, getToken);
+  const lyricsTypography = useLyricTypographyPreferences(edition, lyrics ?? noLyrics, getToken, scopes);
   const roleFonts = useLyricRoleFonts(lyrics ?? noLyrics, profile, preferences.preferReadingFont, lyricsTypography.preferences);
   const visual = useMemo(() => ({ selected, family, track, trackFamily, roleFonts, coverFile, edition }),
     [selected, family, track, trackFamily, roleFonts, coverFile, edition]);
@@ -721,7 +722,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
             ? "Cover lettering analysis in progress" : "Cover lettering analyzed"}</p>}
           {album && <TypographyInspector text={album} profile={profile}
             observed={observedAlbum} accessible={contrast} provisional={openCover?.direction} reviewedTitle={reviewedTitle} preference={albumPreference} getToken={getToken} />}
-          {edition && <>
+          {trackPreference.available.length > 0 && <>
             <TypographyInspector text={title} titleRole="track-title" profile={profile} preference={trackPreference}
               observed={observedAlbum} provisional={openCover?.direction} accessible={contrast} reviewedTitle={reviewedTrackTitle} />
             <TypographyInspector text={artist} titleRole="artist-name" profile={profile} preference={artistPreference}

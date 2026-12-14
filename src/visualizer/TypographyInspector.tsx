@@ -9,7 +9,7 @@ import { type AlbumFont, albumFonts } from "./album-fonts";
 import { TypographyTitle } from "./TypographyTitle";
 import {
   typographyAsset, typographyDisplayCaption, typographyJson, typographyPresentation, useSelectedFontResult,
-  useTypographyFont, type LyricFontRole, type useLyricTypographyPreferences, type useTypographyPreference,
+  useTypographyFont, type LyricFontRole, type TypographyPreferenceScope, type useLyricTypographyPreferences, type useTypographyPreference,
 } from "./typography";
 
 const catalogResponse = z.object({ fonts: z.array(catalogFont).max(30), next: catalogCursor.optional() });
@@ -27,6 +27,10 @@ const customizeLabels = {
   "artist-name": "Customize artist typography", "primary-lyrics": "Customize primary lyrics",
   "secondary-lyrics": "Customize background lyrics", translation: "Customize translation", romanization: "Customize romanization",
 } satisfies Record<TypographyRole, string>;
+
+const scopeLabels = {
+  track: "This track", album: "This album", artist: "This artist", global: "All recordings",
+} satisfies Record<TypographyPreferenceScope, string>;
 
 function TypefaceSpecimen({ candidate, text, coverageText, isRecommended, active, onSelect }: {
   candidate: CatalogFont;
@@ -144,6 +148,17 @@ export function TypographyInspector({ text, coverageText = text, profile, titleR
   const isLyricRole = titleRole !== "album-title" && titleRole !== "track-title" && titleRole !== "artist-name";
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<TypographyOverride>({});
+  const [editingTarget, setEditingTarget] = useState<{
+    scope: TypographyPreferenceScope; id: string; account: typeof preference.account;
+  }>();
+  const currentTarget = editingTarget && preference.ids[editingTarget.scope] === editingTarget.id &&
+    preference.account === editingTarget.account ? editingTarget : undefined;
+  function editScope(scope: TypographyPreferenceScope) {
+    const id = preference.ids[scope];
+    if (!id || !preference.ready) return;
+    setEditingTarget({ scope, id, account: preference.account });
+    setDraft(preference.valueAt(scope) ?? {});
+  }
   const [notice, setNotice] = useState("");
   const [reporting, setReporting] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -157,9 +172,11 @@ export function TypographyInspector({ text, coverageText = text, profile, titleR
   const identification = profile?.roles[titleRole]?.identification;
 
   async function save(value: TypographyOverride | null) {
+    if (!currentTarget) return;
     setSaving(true);
-    const success = await preference.save(value);
-    setNotice(success ? (value ? "Typography saved." : "Automatic typography restored.") : "Typography could not be saved.");
+    const success = await preference.save(value, currentTarget.scope, currentTarget.id);
+    setNotice(success ? (value ? "Typography saved." : preference.available.length > 1
+      ? "Typography preference cleared for this scope." : "Automatic typography restored.") : "Typography could not be saved.");
     setSaving(false);
     if (success) setEditing(false);
   }
@@ -192,13 +209,22 @@ export function TypographyInspector({ text, coverageText = text, profile, titleR
       <ul>{identification.claims.map((claim) =>
         <li key={`${claim.source}:${claim.fontId}:${claim.tier}:${claim.citedOn}`}><a href={claim.source} rel="noreferrer" target="_blank">{claim.note}</a></li>)}</ul>
     </details>}
-    {!editing && preference.release && <button type="button" onClick={() => {
-      setDraft(preference.value ?? {});
+    {!editing && preference.available.length > 0 && <button type="button" disabled={!preference.ready} onClick={() => {
+      const initial = preference.scope ?? preference.defaultScope;
+      if (!initial) return;
+      editScope(initial);
       setNotice("");
       setEditing(true);
     }}>{customizeLabels[titleRole]}</button>}
+    {preference.failed && <button type="button" onClick={preference.retry}>Retry loading typography preferences</button>}
     {editing && <fieldset disabled={saving}>
       <legend>{roleLabels[titleRole]} typography</legend>
+      {preference.available.length > 1 && <label>Apply to <select value={editingTarget?.scope} disabled={!preference.ready} onChange={(event) => {
+        const next = preference.available.find((name) => name === event.currentTarget.value);
+        if (next) editScope(next);
+      }}>
+        {preference.available.map((name) => <option key={name} value={name}>{scopeLabels[name]}</option>)}
+      </select></label>}
       <TypefacePicker text={text} coverageText={coverageText} alternatives={alternatives} fontId={draft.fontId}
         onSelect={(fontId) => setDraft({ ...draft, fontId })} />
       {!isLyricRole && <>
@@ -218,10 +244,12 @@ export function TypographyInspector({ text, coverageText = text, profile, titleR
       </>}
       {draft.fontId && !selectedReady && <p role="status">{selectionFailed || (selected && (loaded.failed || !fontCovers(selected, coverageText.normalize("NFC"))))
         ? "This typeface cannot display this text." : "Loading selected typeface…"}</p>}
+      {!currentTarget && <p role="status">The typography settings changed. Reopen the editor to continue.</p>}
       <div className="studio-actions">
-        <button type="button" disabled={Boolean(draft.fontId && !selectedReady)}
+        <button type="button" disabled={!currentTarget || !preference.ready || Boolean(draft.fontId && !selectedReady)}
           onClick={() => { void save(choice); }}>Save typography</button>
-        <button type="button" onClick={() => { void save(null); }}>Restore automatic typography</button>
+        <button type="button" disabled={!currentTarget || !preference.ready} onClick={() => { void save(null); }}>{preference.available.length > 1
+          ? "Clear this preference" : "Restore automatic typography"}</button>
         <button type="button" onClick={() => setEditing(false)}>Cancel</button>
       </div>
     </fieldset>}
@@ -266,7 +294,7 @@ export function LyricTypographyInspectors({ lyricsTypography, profile, accessibl
   accessible: boolean;
 }) {
   const roles = (Object.keys(lyricsTypography.samples) as LyricFontRole[])
-    .filter((role) => lyricsTypography.preferences[role].release);
+    .filter((role) => lyricsTypography.preferences[role].available.length > 0);
   if (!roles.length) return null;
   return <details className="album-lyric-typography">
     <summary>Lyric typefaces</summary>

@@ -9,6 +9,8 @@ export const typographyPublicPaths = new Set(["/api/typography/profile", "/api/t
 export const typographyPrivatePaths = new Set(["/api/typography/override", "/api/typography/feedback"]);
 
 type Repository = ReturnType<typeof typographyRepository>;
+const overrideReleases = z.tuple([fontId]).rest(fontId).refine((releases) =>
+  releases.length <= 4 && new Set(releases).size === releases.length);
 
 export async function handleTypography(
   request: Request, repository: Repository, headers: Headers, owner?: UserId,
@@ -77,10 +79,11 @@ export async function handleTypography(
 
   if (!owner) return Response.json({ error: { code: "authentication_required" } }, { status: 401, headers });
   if (request.method === "GET") {
-    const release = fontId.safeParse(url.searchParams.get("release"));
+    const releases = overrideReleases.safeParse(url.searchParams.getAll("release"));
     const role = typographyRole.safeParse(url.searchParams.get("role"));
-    if (!release.success || !role.success) return invalid();
-    return json(await repository.getOverride(owner, release.data, role.data));
+    if (!releases.success || !role.success) return invalid();
+    if (releases.data.length === 1) return json(await repository.getOverride(owner, releases.data[0], role.data));
+    return json({ overrides: await repository.getOverrides(owner, releases.data, role.data) });
   }
   if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
     return Response.json({ error: { code: "unsupported_media_type" } }, { status: 415, headers });

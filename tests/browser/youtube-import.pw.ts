@@ -49,9 +49,16 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
       },
     } }));
     let overrideVersion = 0;
+    let releasePreferences = () => {};
+    const preferencesReady = new Promise<void>((resolve) => { releasePreferences = resolve; });
     const overrideWrites: { release: string; role: string; value: unknown }[] = [];
-    await page.route("**/api/typography/override*", (route) => {
-      if (route.request().method() !== "PATCH") return route.fulfill({ json: { version: overrideVersion, value: null } });
+    await page.route("**/api/typography/override*", async (route) => {
+      if (route.request().method() !== "PATCH") {
+        if (profileKind === "neutral") await preferencesReady;
+        const releases = new URL(route.request().url()).searchParams.getAll("release");
+        const empty = { version: overrideVersion, value: null };
+        return route.fulfill({ json: releases.length === 1 ? empty : { overrides: releases.map((release) => ({ release, ...empty })) } });
+      }
       expect(route.request().headers().authorization).toBe("Bearer fixture-clerk-session");
       const write = route.request().postDataJSON();
       overrideWrites.push(write);
@@ -90,9 +97,11 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
     expect(await page.evaluate(async () => (await document.fonts.load("400 16px Oxanium", "Submarine")).length)).toBe(1);
     const customize = inspector.getByRole("button", { name: "Customize album typography" });
     if (profileKind === "missing") {
-      await expect(customize).toHaveCount(0);
+      await expect(customize).toBeVisible();
       return;
     }
+    await expect(customize).toBeDisabled();
+    releasePreferences();
     await customize.click();
     await inspector.getByLabel("Material").selectOption("chrome");
     await inspector.getByRole("button", { name: "Save typography", exact: true }).click();
@@ -100,7 +109,7 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
     await expect(website).toHaveCount(0);
     await expect(title).not.toHaveCSS("font-family", /Oxanium/);
     await customize.click();
-    await inspector.getByRole("button", { name: "Restore automatic typography" }).click();
+    await inspector.getByRole("button", { name: "Clear this preference" }).click();
     await expect(website).toBeVisible();
     await expect(title).toHaveCSS("font-family", /Oxanium/);
     await expect(inspector.getByText("Reviewed display typeface for the track title · Oxanium", { exact: true })).toBeVisible();
@@ -1110,10 +1119,11 @@ async function mockRemoteArtwork(page: Page, includeRelated: boolean) {
   await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ body: "" }));
   await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ body: "" }));
   await page.route("**/api/typography/override?*", (route) => {
-    const release = new URL(route.request().url()).searchParams.get("release");
-    return route.fulfill({ json: { version: 1,
-      value: state.sameCuratedEdition && release === "fixture.reviewed-cover" ? { material: "chrome" } : null,
-    } });
+    const releases = new URL(route.request().url()).searchParams.getAll("release");
+    const entries = releases.map((release) => ({
+      release, version: 1, value: state.sameCuratedEdition && release === "fixture.reviewed-cover" ? { material: "chrome" } : null,
+    }));
+    return route.fulfill({ json: entries.length === 1 ? entries[0] : { overrides: entries } });
   });
   await page.route("**/api/typography/profile?*", (route) => {
     const id = new URL(route.request().url()).searchParams.get("id");

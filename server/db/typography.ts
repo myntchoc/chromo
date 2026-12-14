@@ -519,6 +519,15 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
 
     getOverride,
 
+    async getOverrides(owner: UserId, releases: string[], role: TypographyRole) {
+      const { editionKey, version, value } = typographyOverrides;
+      const latest = await db.selectDistinctOn([editionKey], { release: editionKey, version, value })
+        .from(typographyOverrides)
+        .where(and(eq(typographyOverrides.owner, owner), inArray(editionKey, releases), eq(typographyOverrides.role, role)))
+        .orderBy(editionKey, desc(version));
+      return releases.map((release) => latest.find((row) => row.release === release) ?? { release, version: 0, value: null });
+    },
+
     async saveOverride(owner: UserId, release: string, role: TypographyRole, value: TypographyOverride | null) {
       if (!assetHash.safeParse(release).success) {
         const [edition] = await db.select({ key: typographyEditions.key }).from(typographyEditions)

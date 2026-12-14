@@ -366,6 +366,9 @@ p:dir(rtl) > .lyric-lane-label { text-align: right; }
   gap: .6em;
 }
 .lyric-plain p { text-wrap: pretty; }
+:is(.lyric-plain, .lyric-parallel, .lyric-reading-window) p[data-reading-role] {
+  font-family: var(--role-family, inherit);
+}
 
 .demo-now-playing,
 .demo-visual-options { position: relative; z-index: 1; }

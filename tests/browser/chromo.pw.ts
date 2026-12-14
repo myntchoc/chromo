@@ -1600,10 +1600,21 @@ test("album typography searches licensed specimens, previews drafts and saves a 
   await expect(vocal).toBeHidden();
   await page.getByRole("button", { name: "Back to lyrics", exact: true }).filter({ visible: true }).click();
   await expect(page.locator(".lyric-active")).toHaveCSS("font-family", new RegExp(hash));
-  const background = page.locator(".lyric-parallel");
+  const background = page.locator(".lyric-parallel p[data-reading-role=background]");
   await expect(background).toHaveText("Soft echo");
   await expect(background).not.toHaveCSS("font-family", new RegExp(hash));
   await expect(artistHeading).toHaveAttribute("data-material", "metal");
+
+  await page.getByRole("button", { name: "Album theme", exact: true }).click();
+  await page.getByText("Lyric typefaces", { exact: true }).click();
+  await page.getByRole("button", { name: "Customize background lyrics" }).click();
+  const backgroundEditor = page.getByRole("group", { name: "Background lyrics typography" });
+  await backgroundEditor.getByRole("searchbox").fill(searchTerm);
+  await backgroundEditor.getByRole("button", { name: /Catalog Fixture · Bold/ }).click();
+  await backgroundEditor.getByRole("button", { name: "Save typography", exact: true }).click();
+  await expect(backgroundEditor).toBeHidden();
+  await page.getByRole("button", { name: "Back to lyrics", exact: true }).filter({ visible: true }).click();
+  await expect(background).toHaveCSS("font-family", new RegExp(hash));
 
   await page.getByRole("link", { name: "Settings" }).click();
   await page.getByText("Font fallback", { exact: true }).click();

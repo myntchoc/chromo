@@ -17,11 +17,12 @@ afterEach(async () => {
 });
 
 async function configureRelease(branchTip) {
+  vi.resetModules();
   const sha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   directory = await mkdtemp(join(tmpdir(), "chromo-release-guard-"));
   const env = {
     CHROMO_CANDIDATE_DIR: directory, GITHUB_SHA: sha, CHROMO_CONFIG_SHA: sha, GITHUB_REF: "refs/heads/main",
-    GITHUB_REPOSITORY: "myntchoc/chromo", GH_TOKEN: "fixture", CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
+    GITHUB_REPOSITORY: "myntchoc/chromo", GH_TOKEN: undefined, CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
     CLOUDFLARE_API_TOKEN: "fixture", CIRCLECI: "true",
   };
   for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
@@ -45,7 +46,14 @@ async function configureRelease(branchTip) {
   let active = healthy;
   vi.doMock("node:child_process", () => ({
     execFileSync(command, args) {
-      if (command === "git") return args[0] === "rev-parse" ? sha : "test release";
+      if (command === "git") {
+        if (args[0] === "rev-parse") return sha;
+        if (args[0] === "ls-remote") {
+          expect(args).toEqual(["ls-remote", "--exit-code", "origin", "refs/heads/main"]);
+          return branchTip ?? `${sha}\trefs/heads/main\n`;
+        }
+        return "test release";
+      }
       expect(args).toContain("--no-bundle");
       operations.push("upload");
       active = attempted;
@@ -62,9 +70,6 @@ async function configureRelease(branchTip) {
   }));
   vi.stubGlobal("fetch", async (url, options) => {
     const path = new URL(url).pathname;
-    if (path === "/repos/myntchoc/chromo/git/ref/heads/main") {
-      return Response.json({ ref: "refs/heads/main", object: { sha: branchTip ?? sha } });
-    }
     if (path.endsWith("/deployments")) return Response.json({ success: true, result: [] });
     if (path.endsWith("/deployments/previous/rollback")) {
       expect(options.method).toBe("POST");
@@ -84,8 +89,14 @@ async function configureRelease(branchTip) {
 
 describe("CircleCI production deploy guards", () => {
   it("does not upload a candidate superseded on main", async () => {
-    const operations = await configureRelease("0".repeat(40));
+    const operations = await configureRelease(`${"0".repeat(40)}\trefs/heads/main\n`);
     await import("../scripts/deploy-production.mjs");
+    expect(operations).toEqual([]);
+  });
+
+  it("rejects an unexpected remote ref before uploading", async () => {
+    const operations = await configureRelease(`${"0".repeat(40)}\trefs/heads/dev\n`);
+    await expect(import("../scripts/deploy-production.mjs")).rejects.toThrow("Expected the requested remote branch ref");
     expect(operations).toEqual([]);
   });
 

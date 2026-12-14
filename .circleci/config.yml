@@ -6,7 +6,7 @@ parameters:
     default: false
   deploy-production:
     type: boolean
-    default: false
+    default: true
 
   full-browser:
     type: boolean
@@ -173,6 +173,18 @@ jobs:
     steps:
       - checkout
       - install-node-dependencies
+      - when:
+          condition:
+            equal: [production, << parameters.target >>]
+          steps:
+            - run:
+                name: Verify production checkout can read the current main tip
+                command: |
+                  node --input-type=module <<'NODE'
+                  import assert from "node:assert/strict";
+                  import { remoteBranchTip } from "./scripts/pages-candidate.mjs";
+                  assert.equal(remoteBranchTip("main"), process.env.GITHUB_SHA, "Main advanced before the candidate build");
+                  NODE
       - run:
           name: Build and smoke-test the Pages candidate
           command: node scripts/build-pages-candidate.mjs << parameters.target >> output/candidate
@@ -304,12 +316,16 @@ workflows:
           target: production
           context: chromo-pages-production-build
           filters: &production-release pipeline.parameters.deploy-production and pipeline.event.name == "push" and pipeline.git.branch == "main" and pipeline.config.ref == "refs/heads/main" and pipeline.config.sha == pipeline.git.revision
+      - approve-production:
+          type: approval
+          requires: [verify, build-production-candidate]
+          filters: *production-release
       - deploy-pages:
           name: deploy-production
           target: production
           context: chromo-pages-production
           serial-group: << pipeline.project.slug >>/pages-production
-          requires: [verify, build-production-candidate]
+          requires: [approve-production]
           filters: *production-release
 
   classifier-benchmark:

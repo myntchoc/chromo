@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { productionUrl, smokeProduction } from "./production-smoke.mjs";
-import { checkEntryAsset, checkPagesSource, sha256, verifyCandidate } from "./pages-candidate.mjs";
+import { checkEntryAsset, checkPagesSource, remoteBranchTip, sha256, verifyCandidate } from "./pages-candidate.mjs";
 import { expectedPreviousBindings, typographyQueues } from "./pages-typography-deploy.mjs";
 
 const projectName = "chromo";
@@ -16,12 +16,26 @@ delete process.env.GH_TOKEN;
 assert.match(account ?? "", /^[a-f0-9]{32}$/, "Set the production CLOUDFLARE_ACCOUNT_ID variable");
 assert.ok(token, "Set the production CLOUDFLARE_API_TOKEN secret");
 assert.match(sha ?? "", /^[a-f0-9]{40}$/, "Expected a GitHub commit SHA");
-assert.ok(githubToken, "Set a GitHub token with read access to this repository");
+if (!process.env.CIRCLECI) assert.ok(githubToken, "Set a GitHub token with read access to this repository");
 assert.equal(process.env.GITHUB_REPOSITORY, "myntchoc/chromo");
 assert.equal(process.env.GITHUB_REF, `refs/heads/${branch}`);
 
 function git(...args) {
   return execFileSync("git", args, { encoding: "utf8" }).trim();
+}
+
+async function currentProductionTip() {
+  if (process.env.CIRCLECI) return remoteBranchTip(branch);
+  const response = await fetch(`https://api.github.com/repos/myntchoc/chromo/git/ref/heads/${branch}`, {
+    headers: { Authorization: `Bearer ${githubToken}`, Accept: "application/vnd.github+json" },
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
+  });
+  assert.ok(response.ok, `GitHub branch check failed with HTTP ${response.status}`);
+  const ref = await response.json();
+  assert.equal(ref.ref, `refs/heads/${branch}`);
+  assert.match(ref.object?.sha ?? "", /^[a-f0-9]{40}$/, "Expected a valid GitHub branch SHA");
+  return ref.object.sha;
 }
 
 async function pages(path = "", method = "GET", payload) {
@@ -124,16 +138,7 @@ try {
   ]);
 
   // A slow run or manual rerun must never deploy a commit superseded on main.
-  const response = await fetch(`https://api.github.com/repos/myntchoc/chromo/git/ref/heads/${branch}`, {
-    headers: { Authorization: `Bearer ${githubToken}`, Accept: "application/vnd.github+json" },
-    redirect: "error",
-    signal: AbortSignal.timeout(15_000),
-  });
-  assert.ok(response.ok, `GitHub branch check failed with HTTP ${response.status}`);
-  const ref = await response.json();
-  assert.equal(ref.ref, `refs/heads/${branch}`);
-  assert.match(ref.object?.sha ?? "", /^[a-f0-9]{40}$/, "Expected a valid GitHub branch SHA");
-  if (ref.object.sha !== sha) {
+  if (await currentProductionTip() !== sha) {
     console.log("Skipping production deployment because main has advanced.");
   } else {
     try {

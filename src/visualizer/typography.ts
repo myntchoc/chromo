@@ -188,6 +188,24 @@ type ScopeIds = Partial<Record<TypographyPreferenceScope, string>>;
 const scopeOverridePayload = z.object({ overrides: overridePayload.extend({ release: z.string() }).array().max(4) });
 type StoredOverride = z.infer<typeof overridePayload>;
 
+export function useLocalTypographyRecording(file: File | undefined) {
+  const [loaded, setLoaded] = useState<{ file: File; id: string }>();
+  useEffect(() => {
+    if (!file) return;
+    let active = true;
+    const size = 64 * 1024;
+    const midpoint = Math.max(0, Math.floor((file.size - size) / 2));
+    // shortcut: samples of large files can coincide, switch to a full streaming digest if exact file identity is required.
+    const sample = new Blob([String(file.size), file.slice(0, size),
+      file.slice(midpoint, midpoint + size), file.slice(-size)]);
+    void sample.arrayBuffer().then(hashBytes).then((hash) => {
+      if (active) setLoaded({ file, id: `local:${hash}` });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [file]);
+  return loaded?.file === file ? loaded?.id : undefined;
+}
+
 export function useTypographyScopeIds(album: string | undefined, artist: string | undefined, recording: string | undefined) {
   const name = artist?.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase() || undefined;
   const identity = recording ? JSON.stringify([name, recording]) : undefined;

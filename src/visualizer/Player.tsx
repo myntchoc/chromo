@@ -24,7 +24,7 @@ import { needsReadingFont, needsReadingFontForText } from "./lyric-layout";
 import { type ArtworkCache, artworkFont, useLocalArtwork } from "./local-artwork";
 import { listeningColors, sleeveColors, type ThemeRecipe } from "./palette";
 import { TypographyTitle } from "./TypographyTitle";
-import { typographyLabels, typographyPresentation, useLocalTypographyRelease, useLyricRoleFonts, useLyricTypographyPreferences,
+import { typographyLabels, typographyPresentation, useLocalTypographyRecording, useLocalTypographyRelease, useLyricRoleFonts, useLyricTypographyPreferences,
   useReadingFonts, useSelectedFont, useTypographyFont, useTypographyScopeIds, useTypographyPreference, useTypographyProfile } from "./typography";
 import "./typography.css";
 import { formatTime } from "./media-time";
@@ -333,7 +333,8 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
   const typography = artworkTypography ?? (sourceMatchesCover || sourceWithoutCover ? sourceTypography : undefined);
   const providerEdition = sourceWithoutCover ? sourceTypography?.edition.key : undefined;
   const typographyKey = localTrack ? providerEdition ?? localRelease.key : undefined;
-  const scopes = useTypographyScopeIds(typographyKey, localTrack?.artist, localTrack && `local:${localTrack.id}`);
+  const recording = useLocalTypographyRecording(localTrack?.file);
+  const scopes = useTypographyScopeIds(typographyKey, localTrack?.artist, recording);
   const albumPreference = useTypographyPreference(typographyKey, "album-title", getToken, scopes);
   const trackPreference = useTypographyPreference(typographyKey, "track-title", getToken, scopes);
   const artistPreference = useTypographyPreference(typographyKey, "artist-name", getToken, scopes);

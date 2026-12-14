@@ -71,6 +71,16 @@ function verifyBindings(actual, expected, name) {
   assert.equal(different.length, 0, `${name} binding mismatch: ${different.join(", ")}`);
 }
 
+function productionClerkKey(expected) {
+  const binding = expected.CLERK_PUBLISHABLE_KEY;
+  if (binding?.type !== "secret_text") return binding?.value;
+  const issuer = URL.parse(expected.CLERK_ISSUER?.value ?? "");
+  assert.ok(issuer?.protocol === "https:" && issuer.origin === expected.CLERK_ISSUER.value,
+    "Expected an HTTPS Clerk issuer to verify the encrypted publishable-key binding");
+  // Clerk live publishable keys encode the Frontend API hostname with a trailing dollar sign.
+  return `pk_live_${Buffer.from(`${issuer.host}$`).toString("base64")}`;
+}
+
 async function waitForDeployment(previousId) {
   for (let attempt = 0; attempt < 20; attempt += 1) {
     const project = await pages();
@@ -98,9 +108,9 @@ const activeBindings = bindings(previous.env_vars);
 verifyBindings(activeBindings, expectedPreviousBindings(expected, activeBindings), "Active deployment");
 const producers = typographyQueues(production, "production");
 if (candidate) {
-  const clerkKey = expected.CLERK_PUBLISHABLE_KEY?.value;
+  const clerkKey = productionClerkKey(expected);
   assert.ok(clerkKey?.startsWith("pk_live_"), "Pages is missing the production Clerk public key");
-  assert.equal(candidate.clerkKeyHash, sha256(clerkKey), "Candidate Clerk key differs from the production binding");
+  assert.equal(candidate.clerkKeyHash, sha256(clerkKey), "Candidate Clerk key differs from the production Clerk instance");
   assert.equal(candidate.compatibility_date, production.compatibility_date, "Candidate compatibility date differs from Pages");
   assert.deepEqual([...candidate.compatibility_flags].sort(), [...production.compatibility_flags].sort());
   checkPagesSource(project, await pages("/deployments?per_page=10"));

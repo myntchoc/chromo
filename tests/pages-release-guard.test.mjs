@@ -16,7 +16,7 @@ afterEach(async () => {
   if (directory) await rm(directory, { recursive: true, force: true });
 });
 
-async function configureRelease(branchTip) {
+async function configureRelease(branchTip, issuer, candidateHost = "clerk.chromo.example") {
   vi.resetModules();
   const sha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   directory = await mkdtemp(join(tmpdir(), "chromo-release-guard-"));
@@ -26,7 +26,7 @@ async function configureRelease(branchTip) {
     CLOUDFLARE_API_TOKEN: "fixture", CIRCLECI: "true",
   };
   for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
-  const clerk = "pk_live_fixture";
+  const clerk = issuer ? `pk_live_${Buffer.from(`${candidateHost}$`).toString("base64")}` : "pk_live_fixture";
   const { compatibility_date, compatibility_flags } = JSON.parse(await readFile("wrangler.jsonc", "utf8"));
   const lock = await readFile("package-lock.json");
   const files = { "index.html": "index", "_routes.json": "routes", "_worker.js/index.js": "worker" };
@@ -40,7 +40,10 @@ async function configureRelease(branchTip) {
   }));
 
   const operations = [];
-  const env_vars = { CLERK_PUBLISHABLE_KEY: { type: "plain_text", value: clerk } };
+  const env_vars = issuer ? {
+    CLERK_PUBLISHABLE_KEY: { type: "secret_text" },
+    CLERK_ISSUER: { type: "plain_text", value: issuer },
+  } : { CLERK_PUBLISHABLE_KEY: { type: "plain_text", value: clerk } };
   const healthy = { id: "previous", latest_stage: { status: "success" }, env_vars };
   const attempted = { ...healthy, id: "attempted", deployment_trigger: { metadata: { commit_hash: sha } } };
   let active = healthy;
@@ -97,6 +100,18 @@ describe("CircleCI production deploy guards", () => {
   it("rejects an unexpected remote ref before uploading", async () => {
     const operations = await configureRelease(`${"0".repeat(40)}\trefs/heads/dev\n`);
     await expect(import("../scripts/deploy-production.mjs")).rejects.toThrow("Expected the requested remote branch ref");
+    expect(operations).toEqual([]);
+  });
+
+  it("accepts an encrypted public key binding for the matching Clerk issuer", async () => {
+    const operations = await configureRelease(`${"0".repeat(40)}\trefs/heads/main\n`, "https://clerk.chromo.example");
+    await import("../scripts/deploy-production.mjs");
+    expect(operations).toEqual([]);
+  });
+
+  it("rejects a candidate for a different Clerk instance before uploading", async () => {
+    const operations = await configureRelease(undefined, "https://clerk.chromo.example", "clerk.other.example");
+    await expect(import("../scripts/deploy-production.mjs")).rejects.toThrow("Candidate Clerk key differs from the production Clerk instance");
     expect(operations).toEqual([]);
   });
 

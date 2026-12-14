@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | Local | [localhost:8788](http://localhost:8788) after `npm run dev` | Editing and debugging code, running the demo, or reproducing a bug with test data | Your working copy via Wrangler. Use `npm run dev:ui` for UI-only work. |
 | Hosted dev | [dev.chromo-dev.pages.dev](https://dev.chromo-dev.pages.dev) | Sharing upcoming changes, testing hosted playback and layout, or rehearsing sign-in and imports with test accounts | A verified push to `dev` deploys to the `chromo-dev` Cloudflare Pages project as a preview. |
-| Production | [chromo.live](https://chromo.live) | Everyday listening, sharing the released app, or checking a live user report | Cloudflare Pages serves the last approved release. Pushes to `main` verify in CircleCI while production deployment is paused for the cutover. |
+| Production | [chromo.live](https://chromo.live) | Everyday listening, sharing the released app, or checking a live user report | CircleCI deploys the tested candidate from a trusted `main` push after release verification. |
 
 Both hosted URLs open as a guest. Account features require signing in to Chromo. Share the stable dev URL for feedback. A link to an individual Pages deployment can be blocked. Hosted dev can differ from production in both code and provider configuration.
 

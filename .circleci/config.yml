@@ -65,7 +65,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run db:check
-      - run: npm test -- --maxWorkers=1 --hookTimeout=60000 --testTimeout=30000
+      - run: circleci testsuite run "JavaScript"
       - attach-guest
       - run: CHROMO_GUEST_ASSETS=output/guest npm run test:pages
       - run: npm run test:pages -- --preview
@@ -83,7 +83,11 @@ jobs:
             apt-get install -y --no-install-recommends libgomp1 tesseract-ocr tesseract-ocr-eng
             python -m venv /tmp/chromo-typography
             /tmp/chromo-typography/bin/python -m pip install --no-cache-dir --only-binary=:all: -r typography/requirements.txt pytest==9.0.2
-            /tmp/chromo-typography/bin/python -m pytest typography
+      - run:
+          name: Run the typography regression tests
+          command: |
+            export PATH="/tmp/chromo-typography/bin:$PATH"
+            circleci testsuite run "Typography"
 
   browser:
     parameters:

@@ -1,0 +1,20 @@
+---
+name: JavaScript
+discover: ./node_modules/.bin/vitest list --filesOnly
+run: >-
+  ./node_modules/.bin/vitest run --maxWorkers=1 --hookTimeout=60000 --testTimeout=30000
+  --reporter=junit --outputFile="<< outputs.junit >>" --bail 0 << test.atoms >>
+outputs:
+  junit: output/tests/javascript.xml
+options:
+  store-test-results: true
+---
+name: Typography
+discover: find typography -type f \( -name 'test_*.py' -o -name '*_test.py' \) | sort
+run: >-
+  python -m pytest --override-ini=junit_family=legacy
+  --junit-xml="<< outputs.junit >>" << test.atoms >>
+outputs:
+  junit: output/tests/typography.xml
+options:
+  store-test-results: true

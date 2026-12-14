@@ -3,7 +3,7 @@ version: 2.1
 parameters:
   deploy-preview:
     type: boolean
-    default: false
+    default: true
 
   full-browser:
     type: boolean

@@ -1,5 +1,5 @@
 import { neon } from "@neondatabase/serverless";
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-http";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { z } from "zod";
@@ -452,7 +452,7 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       return winner ? withRecognitionState(winner.profile) : analysis ? null : withRecognitionState(profile);
     },
 
-    async catalog(query: string) {
+    async catalog(query: string, after?: string) {
       const searchable = sql`lower(concat_ws(' ', ${typographyCatalog.entry}->>'family', ${typographyCatalog.entry}->>'variant',
         ${typographyCatalog.entry}->>'classification', ${typographyCatalog.entry}->>'aliases',
         ${typographyCatalog.entry}->>'languages', ${typographyCatalog.entry}->>'scripts',
@@ -462,12 +462,15 @@ export function typographyRepository(db: PgDatabase<PgQueryResultHKT>) {
       const rows = await db.select().from(typographyCatalog)
         .where(and(eq(typographyCatalog.active, true),
           deliverable,
+          after ? gt(typographyCatalog.key, after) : undefined,
           ...terms.map((term) => sql`strpos(${searchable}, ${term}) > 0`)))
-        .orderBy(typographyCatalog.key).limit(30);
-      return rows.flatMap((row) => {
-        const selected = authorizedFont(rows, row.key);
+        .orderBy(typographyCatalog.key).limit(31);
+      const page = rows.slice(0, 30);
+      const fonts = page.flatMap((row) => {
+        const selected = authorizedFont([row], row.key);
         return selected ? [catalogFont.parse({ ...selected, provider: row.entry.adapter })] : [];
       });
+      return { fonts, ...(rows.length > page.length && { next: page.at(-1)?.key }) };
     },
 
     async sourceFont(hash: string) {

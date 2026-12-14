@@ -29,7 +29,10 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
     const catalogFace = { id: "fixture.regular", family: "DM Sans", variant: "Regular", classification: "sans", scripts: ["Latn"] };
     const face = { ...catalogFace, hash, notice: "a".repeat(64), weight: 400, italic: false, axes: [],
       coverage: [[32, 126]], languages: ["en"] };
-    await page.route("**/api/typography/catalog?*", (route) => route.fulfill({ json: { fonts: [] } }));
+    await page.route("**/api/typography/catalog?*", (route) => {
+      const query = new URL(route.request().url()).searchParams.get("q");
+      return route.fulfill({ json: { fonts: query === "DM Sans" ? [catalogFace] : [] } });
+    });
     await page.route("**/api/typography/font?id=fixture.regular", (route) => route.fulfill({ json: { font: face } }));
     await page.route(`**/api/typography/asset?hash=${hash}`, (route) =>
       route.fulfill({ body: fontBytes, contentType: "font/woff2" }));
@@ -46,9 +49,14 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
       },
     } }));
     let overrideVersion = 0;
-    await page.route("**/api/typography/override*", (route) => route.fulfill({ json: route.request().method() === "PATCH"
-      ? { version: ++overrideVersion, value: route.request().postDataJSON().value }
-      : { version: overrideVersion, value: null } }));
+    const overrideWrites: { release: string; role: string; value: unknown }[] = [];
+    await page.route("**/api/typography/override*", (route) => {
+      if (route.request().method() !== "PATCH") return route.fulfill({ json: { version: overrideVersion, value: null } });
+      expect(route.request().headers().authorization).toBe("Bearer fixture-clerk-session");
+      const write = route.request().postDataJSON();
+      overrideWrites.push(write);
+      return route.fulfill({ json: { version: ++overrideVersion, value: write.value } });
+    });
 
     await page.goto("http://127.0.0.1:4188/tests/browser/fixtures/playlist-import.html");
     await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${id}`);
@@ -95,6 +103,32 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
     await inspector.getByRole("button", { name: "Restore automatic typography" }).click();
     await expect(website).toBeVisible();
     await expect(title).toHaveCSS("font-family", /Oxanium/);
+    await expect(inspector.getByText("Reviewed display typeface for the track title · Oxanium", { exact: true })).toBeVisible();
+    await expect(inspector.locator(".album-typography-preview").getByText("Ride", { exact: true })).toHaveCSS("font-family", /Oxanium/);
+
+    const trackCustomize = inspector.getByRole("button", { name: "Customize track typography" });
+    await trackCustomize.click();
+    const trackEditor = inspector.getByRole("group", { name: "Track title typography" });
+    await trackEditor.getByRole("searchbox").fill("DM Sans");
+    await trackEditor.getByRole("button", { name: /DM Sans · Regular/ }).click();
+    await trackEditor.getByRole("button", { name: "Save typography", exact: true }).click();
+    await expect(trackEditor).toBeHidden();
+    const nowPlaying = page.locator(".demo-now-playing");
+    const trackHeading = nowPlaying.getByRole("heading", { name: "Ride" }).locator(".album-typography-title");
+    await expect(trackHeading).toHaveCSS("font-family", new RegExp(hash));
+    await expect(title).toHaveCSS("font-family", /Oxanium/);
+
+    await inspector.getByRole("button", { name: "Customize artist typography" }).click();
+    const artistEditor = inspector.getByRole("group", { name: "Artist name typography" });
+    await artistEditor.getByLabel("Material").selectOption("metal");
+    await artistEditor.getByRole("button", { name: "Save typography", exact: true }).click();
+    await expect(artistEditor).toBeHidden();
+    await expect(nowPlaying.getByText("The Marías", { exact: true })).toHaveAttribute("data-material", "metal");
+    await expect(trackHeading).toHaveCSS("font-family", new RegExp(hash));
+    expect(overrideWrites.slice(-2)).toEqual([
+      { release, role: "track-title", value: { fontId: "fixture.regular" } },
+      { release, role: "artist-name", value: { material: "metal" } },
+    ]);
   });
 }
 

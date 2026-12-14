@@ -1,35 +1,48 @@
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import {
-  type AlbumTypographyProfile, type TypographyDirection, type TypographyOverride,
-  catalogFont, feedbackRequest, fontCovers, material, neutralDirection,
+  type AlbumTypographyProfile, type TypographyDirection, type TypographyOverride, type TypographyRole,
+  catalogFont, feedbackRequest, fontCovers, fontId as catalogCursor, material, neutralDirection,
 } from "../../shared/typography";
 import { readSessionToken } from "../session-token";
 import { type AlbumFont, albumFonts } from "./album-fonts";
 import { TypographyTitle } from "./TypographyTitle";
 import {
   typographyAsset, typographyDisplayCaption, typographyJson, typographyPresentation, useSelectedFontResult,
-  useTypographyFont, type useTypographyPreference,
+  useTypographyFont, type LyricFontRole, type useLyricTypographyPreferences, type useTypographyPreference,
 } from "./typography";
 
-const catalogResponse = z.object({ fonts: z.array(catalogFont).max(30) });
+const catalogResponse = z.object({ fonts: z.array(catalogFont).max(30), next: catalogCursor.optional() });
 type CatalogFont = z.infer<typeof catalogFont>;
 const specimensPerPage = 6;
 
-function TypefaceSpecimen({ candidate, text, isRecommended, active, onSelect }: {
+const roleLabels = {
+  "album-title": "Album title", "track-title": "Track title", "artist-name": "Artist name",
+  "primary-lyrics": "Primary lyrics", "secondary-lyrics": "Background lyrics",
+  translation: "Translation", romanization: "Romanization",
+} satisfies Record<TypographyRole, string>;
+
+const customizeLabels = {
+  "album-title": "Customize album typography", "track-title": "Customize track typography",
+  "artist-name": "Customize artist typography", "primary-lyrics": "Customize primary lyrics",
+  "secondary-lyrics": "Customize background lyrics", translation: "Customize translation", romanization: "Customize romanization",
+} satisfies Record<TypographyRole, string>;
+
+function TypefaceSpecimen({ candidate, text, coverageText, isRecommended, active, onSelect }: {
   candidate: CatalogFont;
   text: string;
+  coverageText: string;
   isRecommended: boolean;
   active: boolean;
   onSelect: () => void;
 }) {
   const { font, failed } = useSelectedFontResult(candidate.id);
   const sample = useTypographyFont(font, text);
-  const supportsTitle = !font || fontCovers(font, text.normalize("NFC"));
+  const supportsTitle = !font || fontCovers(font, coverageText.normalize("NFC"));
   const provider = candidate.provider === "google-fonts" ? "Google Fonts" : candidate.provider;
-  return <button type="button" className="album-typeface-specimen" aria-pressed={active} disabled={!sample.family} onClick={onSelect}>
+  return <button type="button" className="album-typeface-specimen" aria-pressed={active} disabled={!sample.family || !supportsTitle} onClick={onSelect}>
     <span>{candidate.family} · {candidate.variant}</span>
-    {sample.family ? <span className="album-typeface-title" aria-hidden="true">
+    {sample.family && supportsTitle ? <span className="album-typeface-title" aria-hidden="true">
       <TypographyTitle text={text} direction={neutralDirection} face={font} family={sample.family} />
     </span> : <small>{!supportsTitle ? "Missing characters for this title" :
       failed || sample.failed ? "Preview unavailable" : "Loading preview…"}</small>}
@@ -37,32 +50,38 @@ function TypefaceSpecimen({ candidate, text, isRecommended, active, onSelect }: 
   </button>;
 }
 
-function TypefacePicker({ text, alternatives, fontId, onSelect }: {
+function TypefacePicker({ text, coverageText, alternatives, fontId, onSelect }: {
   text: string;
+  coverageText: string;
   alternatives: readonly CatalogFont[];
   fontId?: string;
   onSelect: (fontId?: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
-  const [catalog, setCatalog] = useState<{ query: string; fonts?: CatalogFont[] }>();
+  const [previous, setPrevious] = useState<(string | undefined)[]>([]);
+  const [after, setAfter] = useState<string>();
+  const [catalog, setCatalog] = useState<{ query: string; after?: string; result?: z.infer<typeof catalogResponse> }>();
   const term = query.trim();
 
   useEffect(() => {
     const controller = new AbortController();
     const timer = setTimeout(() => {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]);
-      void typographyJson(`catalog?q=${encodeURIComponent(term)}`, signal).then((result) => {
-        if (!controller.signal.aborted) setCatalog({ query: term, fonts: catalogResponse.parse(result).fonts });
+      const params = new URLSearchParams({ q: term });
+      if (after) params.set("after", after);
+      void typographyJson(`catalog?${params}`, signal).then((result) => {
+        if (!controller.signal.aborted) setCatalog({ query: term, after, result: catalogResponse.parse(result) });
       }).catch(() => {
-        if (!controller.signal.aborted) setCatalog({ query: term });
+        if (!controller.signal.aborted) setCatalog({ query: term, after });
       });
     }, 230);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [term]);
+  }, [after, term]);
 
-  const result = catalog?.query === term ? catalog : undefined;
-  const recommendations = term ? [] : alternatives;
+  const settled = catalog?.query === term && catalog.after === after;
+  const result = settled ? catalog.result : undefined;
+  const recommendations = term || after ? [] : alternatives;
   const options = new Map(result?.fonts?.map((font) => [font.id, font]));
   const recommended = new Set(recommendations.map((font) => font.id));
   const choices = [...recommendations.map((font) => options.get(font.id) ?? font),
@@ -75,28 +94,45 @@ function TypefacePicker({ text, alternatives, fontId, onSelect }: {
     <label>Search the font catalog <input type="search" maxLength={80} value={query}
       placeholder="e.g. serif italic or sans 700" onChange={(event) => {
         setQuery(event.currentTarget.value);
+        setPrevious([]);
+        setAfter(undefined);
         setPage(0);
       }} /></label>
     <button type="button" className="album-typeface-automatic" aria-pressed={!fontId} onClick={() => onSelect()}>Automatic typeface</button>
     <div role="status">
-      {!result ? "Searching font catalog…" : !result.fonts ? "Font catalog unavailable." :
-        !choices.length ? "No matching typefaces." : `Showing ${first + 1}–${Math.min(first + specimensPerPage, choices.length)} of ${choices.length} typefaces.`}
+      {!settled ? "Searching font catalog…" : !result ? "Font catalog unavailable." :
+        !choices.length ? "No matching typefaces." : `Showing ${Math.min(specimensPerPage, choices.length - first)} typefaces.`}
     </div>
     <div className="album-typeface-choices">
       {choices.slice(first, first + specimensPerPage).map((font) => <TypefaceSpecimen key={font.id} candidate={font}
-        text={text} isRecommended={recommended.has(font.id)} active={fontId === font.id} onSelect={() => onSelect(font.id)} />)}
+        text={text} coverageText={coverageText} isRecommended={recommended.has(font.id)} active={fontId === font.id} onSelect={() => onSelect(font.id)} />)}
     </div>
-    {pageCount > 1 && <div className="studio-actions">
-      <button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous typefaces</button>
-      <button type="button" disabled={currentPage === pageCount - 1} onClick={() => setPage(currentPage + 1)}>More typefaces</button>
+    {(pageCount > 1 || previous.length > 0 || result?.next) && <div className="studio-actions">
+      <button type="button" disabled={!settled || (currentPage === 0 && previous.length === 0)} onClick={() => {
+        if (currentPage > 0) setPage(currentPage - 1);
+        else {
+          setAfter(previous.at(-1));
+          setPrevious(previous.slice(0, -1));
+          setPage(Number.POSITIVE_INFINITY);
+        }
+      }}>Previous typefaces</button>
+      <button type="button" disabled={!settled || (currentPage >= pageCount - 1 && !result?.next)} onClick={() => {
+        if (currentPage < pageCount - 1) setPage(currentPage + 1);
+        else {
+          setPrevious([...previous, after]);
+          setAfter(result?.next);
+          setPage(0);
+        }
+      }}>More typefaces</button>
     </div>}
   </>;
 }
 
-export function TypographyInspector({ text, profile, titleRole = "album-title", provisional, reviewedTitle, observed, fallback = "sans", accessible = false, preference, getToken }: {
+export function TypographyInspector({ text, coverageText = text, profile, titleRole = "album-title", provisional, reviewedTitle, observed, fallback = "sans", accessible = false, preference, getToken }: {
   text: string;
+  coverageText?: string;
   profile: AlbumTypographyProfile | null | undefined;
-  titleRole?: "album-title" | "track-title";
+  titleRole?: TypographyRole;
   provisional?: TypographyDirection;
   observed?: Parameters<typeof typographyPresentation>[5];
   fallback?: AlbumFont;
@@ -105,6 +141,7 @@ export function TypographyInspector({ text, profile, titleRole = "album-title", 
   preference: ReturnType<typeof useTypographyPreference>;
   getToken?: () => Promise<string | null>;
 }) {
+  const isLyricRole = titleRole !== "album-title" && titleRole !== "track-title" && titleRole !== "artist-name";
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<TypographyOverride>({});
   const [notice, setNotice] = useState("");
@@ -115,7 +152,7 @@ export function TypographyInspector({ text, profile, titleRole = "album-title", 
   const { font: selected, failed: selectionFailed } = useSelectedFontResult(choice?.fontId);
   const display = typographyPresentation(profile, titleRole, provisional, choice, selected, reviewed ? undefined : observed, text);
   const loaded = useTypographyFont(display.font, text, accessible ? undefined : display.direction.letterCase);
-  const selectedReady = selected?.id === draft.fontId && Boolean(loaded.family) && !loaded.failed;
+  const selectedReady = selected?.id === draft.fontId && Boolean(loaded.family) && !loaded.failed && Boolean(selected && fontCovers(selected, coverageText.normalize("NFC")));
   const alternatives = profile?.roles[titleRole]?.alternatives ?? [];
   const identification = profile?.roles[titleRole]?.identification;
 
@@ -134,9 +171,11 @@ export function TypographyInspector({ text, profile, titleRole = "album-title", 
         axes={display.axes} lettering={display.lettering} bundledFont={display.bundledFont} accessible={accessible} />
     </div>
     {reviewed ? <>
-      <p>Reviewed display typeface · {reviewed.family}</p>
-      <p><a href={reviewed.source} rel="noreferrer" target="_blank">{reviewed.sourceLabel}</a></p>
-      <a href={reviewed.licenseUrl}>Font license</a>
+      <p>Reviewed display typeface{titleRole === "track-title" ? " for the track title" : ""} · {reviewed.family}</p>
+      {titleRole === "album-title" && <>
+        <p><a href={reviewed.source} rel="noreferrer" target="_blank">{reviewed.sourceLabel}</a></p>
+        <a href={reviewed.licenseUrl}>Font license</a>
+      </>}
     </> : <p>{typographyDisplayCaption(display, loaded.family, { fallback, accessible })}</p>}
     {display.sameFamilyOriginal && <p>Original typeface: {display.sameFamilyOriginal.family} {display.sameFamilyOriginal.variant}</p>}
     {display.substitute && <>
@@ -157,26 +196,28 @@ export function TypographyInspector({ text, profile, titleRole = "album-title", 
       setDraft(preference.value ?? {});
       setNotice("");
       setEditing(true);
-    }}>Customize {titleRole === "album-title" ? "album" : "track"} typography</button>}
+    }}>{customizeLabels[titleRole]}</button>}
     {editing && <fieldset disabled={saving}>
-      <legend>{titleRole === "album-title" ? "Album title typography" : "Track title typography"}</legend>
-      <TypefacePicker text={text} alternatives={alternatives} fontId={draft.fontId}
+      <legend>{roleLabels[titleRole]} typography</legend>
+      <TypefacePicker text={text} coverageText={coverageText} alternatives={alternatives} fontId={draft.fontId}
         onSelect={(fontId) => setDraft({ ...draft, fontId })} />
-      <label>Material <select value={draft.material ?? ""} onChange={(event) => {
-        const result = material.safeParse(event.currentTarget.value);
-        setDraft({ ...draft, material: result.success ? result.data : undefined });
-      }}>
-        <option value="">Automatic material</option>
-        {material.options.map((name) => <option key={name} value={name}>{name}</option>)}
-      </select></label>
-      <label>Letter spacing <input type="range" min={-.035} max={.08} step={.005}
-        value={draft.tracking ?? display.direction.tracking}
-        onChange={(event) => setDraft({ ...draft, tracking: event.currentTarget.valueAsNumber })} /></label>
-      <label>Texture <input type="range" min={0} max={1} step={.05}
-        value={draft.texture ?? display.direction.texture}
-        onChange={(event) => setDraft({ ...draft, texture: event.currentTarget.valueAsNumber })} /></label>
-      {draft.fontId && !selectedReady && <p role="status">{selectionFailed || (selected && loaded.failed)
-        ? "This typeface cannot display the title." : "Loading selected typeface…"}</p>}
+      {!isLyricRole && <>
+        <label>Material <select value={draft.material ?? ""} onChange={(event) => {
+          const result = material.safeParse(event.currentTarget.value);
+          setDraft({ ...draft, material: result.success ? result.data : undefined });
+        }}>
+          <option value="">Automatic material</option>
+          {material.options.map((name) => <option key={name} value={name}>{name}</option>)}
+        </select></label>
+        <label>Letter spacing <input type="range" min={-.035} max={.08} step={.005}
+          value={draft.tracking ?? display.direction.tracking}
+          onChange={(event) => setDraft({ ...draft, tracking: event.currentTarget.valueAsNumber })} /></label>
+        <label>Texture <input type="range" min={0} max={1} step={.05}
+          value={draft.texture ?? display.direction.texture}
+          onChange={(event) => setDraft({ ...draft, texture: event.currentTarget.valueAsNumber })} /></label>
+      </>}
+      {draft.fontId && !selectedReady && <p role="status">{selectionFailed || (selected && (loaded.failed || !fontCovers(selected, coverageText.normalize("NFC"))))
+        ? "This typeface cannot display this text." : "Loading selected typeface…"}</p>}
       <div className="studio-actions">
         <button type="button" disabled={Boolean(draft.fontId && !selectedReady)}
           onClick={() => { void save(choice); }}>Save typography</button>
@@ -217,4 +258,20 @@ export function TypographyInspector({ text, profile, titleRole = "album-title", 
     </details>}
     {notice && <p role="status">{notice}</p>}
   </div>;
+}
+
+export function LyricTypographyInspectors({ lyricsTypography, profile, accessible }: {
+  lyricsTypography: ReturnType<typeof useLyricTypographyPreferences>;
+  profile?: AlbumTypographyProfile | null;
+  accessible: boolean;
+}) {
+  const roles = (Object.keys(lyricsTypography.samples) as LyricFontRole[])
+    .filter((role) => lyricsTypography.preferences[role].release);
+  if (!roles.length) return null;
+  return <details className="album-lyric-typography">
+    <summary>Lyric typefaces</summary>
+    {roles.map((role) => <TypographyInspector key={role} titleRole={role}
+      text={lyricsTypography.samples[role].preview} coverageText={lyricsTypography.samples[role].coverage}
+      preference={lyricsTypography.preferences[role]} profile={profile} accessible={accessible} />)}
+  </details>;
 }

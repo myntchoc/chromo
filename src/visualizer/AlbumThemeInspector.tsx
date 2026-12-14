@@ -6,8 +6,8 @@ import type { useLocalArtwork } from "./local-artwork";
 import { isThemeRecipe, mascotPalettes, type ThemeRecipe } from "./palette";
 import type { PlaybackTrack } from "./playback";
 import type { AlbumTypographyProfile } from "../../shared/typography";
-import { TypographyInspector } from "./TypographyInspector";
-import type { typographyPresentation, useTypographyPreference } from "./typography";
+import { LyricTypographyInspectors, TypographyInspector } from "./TypographyInspector";
+import type { typographyPresentation, useLyricTypographyPreferences, useTypographyPreference } from "./typography";
 import "./album-inspector.css";
 
 const themes = Object.keys(albumLabels).filter(isThemeRecipe);
@@ -17,9 +17,11 @@ const colorRoles = [
   ["Accent", "--inspect-accent"], ["Active lyric", "--inspect-lyric"], ["Chromo", "--inspect-mascot"],
 ];
 
-export function AlbumThemeInspector({ track, album, recipe, fontId, local, override, readingFont, preferReadingFont, onOverride, onBack, typography, observed, accessible, albumPreference, trackPreference, canLookup, onLookup, getToken }: {
+export function AlbumThemeInspector({ track, album, artist, recipe, fontId, local, override, readingFont, preferReadingFont,
+  onOverride, onBack, typography, observed, observedArtist, accessible, albumPreference, trackPreference, artistPreference, lyricsTypography, canLookup, onLookup, getToken }: {
   track: PlaybackTrack;
   album: string;
+  artist: string;
   recipe: ThemeRecipe;
   fontId: AlbumFont;
   local: ReturnType<typeof useLocalArtwork>;
@@ -30,9 +32,12 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
   onBack: () => void;
   typography?: AlbumTypographyProfile | null;
   observed?: Parameters<typeof typographyPresentation>[5];
+  observedArtist?: Parameters<typeof typographyPresentation>[5];
   accessible: boolean;
   albumPreference: ReturnType<typeof useTypographyPreference>;
   trackPreference: ReturnType<typeof useTypographyPreference>;
+  artistPreference: ReturnType<typeof useTypographyPreference>;
+  lyricsTypography: ReturnType<typeof useLyricTypographyPreferences>;
   canLookup: boolean;
   onLookup: () => void;
   getToken?: () => Promise<string | null>;
@@ -108,6 +113,9 @@ export function AlbumThemeInspector({ track, album, recipe, fontId, local, overr
           <TypographyInspector text={album} getToken={getToken} profile={typography} preference={albumPreference} observed={observed} fallback={fontId} accessible={accessible} provisional={override ? undefined : artwork?.direction} />
           <TypographyInspector text={track.title} titleRole="track-title" profile={typography} preference={trackPreference} observed={observed} fallback={fontId} accessible={accessible}
             provisional={override ? undefined : artwork?.direction} />
+          <TypographyInspector text={artist} titleRole="artist-name" profile={typography} preference={artistPreference}
+            observed={observedArtist} accessible={accessible} />
+          <LyricTypographyInspectors lyricsTypography={lyricsTypography} profile={typography} accessible={accessible} />
           {canLookup && <button type="button" onClick={onLookup}>Check the catalog for this cover</button>}
           {canLookup && <p>Shares a fingerprint of the cover with Chromo.</p>}
           {typography === null && <p>Chromo has no catalog profile for this cover.</p>}

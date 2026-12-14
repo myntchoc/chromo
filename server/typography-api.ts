@@ -38,7 +38,8 @@ export async function handleTypography(
   }
   if (url.pathname === "/api/typography/catalog") {
     const query = z.string().trim().max(80).safeParse(url.searchParams.get("q") ?? "");
-    return query.success ? json({ fonts: await repository.catalog(query.data) }, 30) : invalid();
+    const after = fontId.optional().safeParse(url.searchParams.get("after") ?? undefined);
+    return query.success && after.success ? json(await repository.catalog(query.data, after.data), 30) : invalid();
   }
   if (url.pathname === "/api/typography/cover-fonts") {
     return json(await repository.coverFontCatalog(), 30);

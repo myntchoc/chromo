@@ -121,6 +121,25 @@ it("searches and fetches pinned licensed fonts on demand without storing their b
   }
 });
 
+it("finds font matches beyond the first catalog page", async () => {
+  const [open] = await db.select().from(typographyCatalog).where(eq(typographyCatalog.key, "open.regular"));
+  if (!open) throw new Error("Fixture font is missing");
+  const keys = Array.from({ length: 32 }, (_, index) => `pagination.${String(index).padStart(2, "0")}`);
+  await db.insert(typographyCatalog).values(keys.map((key) => ({ ...open, key, entry: { ...open.entry, family: "Pagination" } })));
+  const page = z.object({ fonts: z.array(z.object({ id: z.string() })), next: z.string().optional() });
+  try {
+    const first = page.parse(await (await request("catalog?q=pagination")).json());
+    expect(first.fonts.map(({ id }) => id)).toEqual(keys.slice(0, 30));
+    expect(first.next).toBe(keys[29]);
+    const second = page.parse(await (await request(`catalog?q=pagination&after=${first.next}`)).json());
+    expect(second.fonts.map(({ id }) => id)).toEqual(keys.slice(30));
+    expect(second.next).toBeUndefined();
+    expect((await request("catalog?q=pagination&after=%20")).status).toBe(400);
+  } finally {
+    await db.delete(typographyCatalog).where(inArray(typographyCatalog.key, keys));
+  }
+});
+
 it("delivers only covers with matching display and palette-analysis permission", async () => {
   const dir = await mkdtemp(join(tmpdir(), "chromo-cover-test-"));
   const bytes = await readFile(new URL("./browser/fixtures/typography-wordmark.png", import.meta.url));

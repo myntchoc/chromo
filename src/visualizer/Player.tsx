@@ -24,8 +24,8 @@ import { needsReadingFont, needsReadingFontForText } from "./lyric-layout";
 import { type ArtworkCache, artworkFont, useLocalArtwork } from "./local-artwork";
 import { listeningColors, sleeveColors, type ThemeRecipe } from "./palette";
 import { TypographyTitle } from "./TypographyTitle";
-import { typographyPresentation, useLocalTypographyRelease, useLyricRoleFonts, useReadingFonts, useSelectedFont, useTypographyFont,
-  useTypographyPreference, useTypographyProfile } from "./typography";
+import { typographyLabels, typographyPresentation, useLocalTypographyRelease, useLyricRoleFonts, useLyricTypographyPreferences,
+  useReadingFonts, useSelectedFont, useTypographyFont, useTypographyPreference, useTypographyProfile } from "./typography";
 import "./typography.css";
 import { formatTime } from "./media-time";
 import type { PlaybackTrack } from "./playback";
@@ -335,10 +335,13 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
   const typographyKey = localTrack ? providerEdition ?? localRelease.key : undefined;
   const albumPreference = useTypographyPreference(typographyKey, "album-title", getToken);
   const trackPreference = useTypographyPreference(typographyKey, "track-title", getToken);
+  const artistPreference = useTypographyPreference(typographyKey, "artist-name", getToken);
+  const lyricsTypography = useLyricTypographyPreferences(typographyKey, lyrics, getToken);
+  const chosenArtist = useSelectedFont(artistPreference.value?.fontId);
   const chosenAlbum = useSelectedFont(albumPreference.value?.fontId);
   const chosenTrack = useSelectedFont(trackPreference.value?.fontId);
   const provisional = options.theme ? undefined : artwork?.direction;
-  const roleFonts = useLyricRoleFonts(lyrics, typography, preferences.preferReadingFont);
+  const roleFonts = useLyricRoleFonts(lyrics, typography, preferences.preferReadingFont, lyricsTypography.preferences);
   const albumDirection = useMemo(() => typographyPresentation(typography, "album-title", provisional, albumPreference.value, chosenAlbum, observedAlbum, album),
     [album, observedAlbum, albumPreference.value, chosenAlbum, provisional, typography]);
   const trackDirection = useMemo(() => typographyPresentation(typography, "track-title", provisional, trackPreference.value, chosenTrack, observedAlbum, track.title),
@@ -346,8 +349,8 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
   const contrast = preferences.highContrast || systemContrast;
   const albumFace = useTypographyFont(albumDirection.font, album, contrast ? undefined : albumDirection.direction.letterCase);
   const trackFace = useTypographyFont(trackDirection.font, track.title, contrast ? undefined : trackDirection.direction.letterCase);
-  const artistDirection = useMemo(() => typographyPresentation(typography, "artist-name", undefined, null, undefined, observedArtist, artist),
-    [artist, observedArtist, typography]);
+  const artistDirection = useMemo(() => typographyPresentation(typography, "artist-name", undefined, artistPreference.value, chosenArtist, observedArtist, artist),
+    [artist, artistPreference.value, chosenArtist, observedArtist, typography]);
   const artistFace = useTypographyFont(artistDirection.font, artist, contrast ? undefined : artistDirection.direction.letterCase);
   const sample = useMemo(() => albumFontSample(track.title, noLyrics), [track.title]);
   const layout = useMemo<AlbumLayout>(() => ({
@@ -369,7 +372,8 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
   const colors = useMemo(() => listeningColors(recipe, palette, lighting, profile?.dominant), [recipe, palette, lighting, profile?.dominant]);
   const angular = recipe === "afterimage" || (!options.theme && Boolean(treatment?.accentLight) && treatment?.alignment === "end");
   const titleFont = needsReadingFontForText(track.title) ? albumFonts.sans : font;
-  const artistPresentation = display?.artist && (display.artist.family || display.artist.lettering || display.artist.bundledFont) ?
+  const artistPresentation = display?.artist && (display.artist.family || display.artist.lettering || display.artist.bundledFont ||
+    display.artist.label === typographyLabels.manual) ?
     <TypographyTitle text={artist} accessible={contrast} direction={display.artist.direction} family={display.artist.family}
       face={display.artist.font} bundledFont={display.artist.bundledFont} axes={display.artist.axes} lettering={display.artist.lettering} /> : artist;
   const title = display?.track ? <TypographyTitle text={track.title} accessible={contrast} direction={display.track.direction} family={display.track.family}
@@ -611,10 +615,11 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
   const stage = useStageView(stageSettings);
   useStageChrome(playerRef, playbackState === "playing" && !miniature && !inspecting && !fullscreen.active && !reducedMotion);
   return (<>
-    {inspecting && <AlbumThemeInspector track={track} album={album} recipe={recipe} fontId={fontId} local={local}
-      observed={observedAlbum} accessible={contrast} override={options.theme} readingFont={readingFont} preferReadingFont={preferences.preferReadingFont}
+    {inspecting && <AlbumThemeInspector track={track} album={album} artist={artist} recipe={recipe} fontId={fontId} local={local}
+      observed={observedAlbum} observedArtist={observedArtist} accessible={contrast} override={options.theme} readingFont={readingFont} preferReadingFont={preferences.preferReadingFont}
       onOverride={(theme) => changeOptions((before) => ({ ...before, theme }))}
       typography={typography} getToken={getToken} albumPreference={albumPreference} trackPreference={trackPreference}
+      artistPreference={artistPreference} lyricsTypography={lyricsTypography}
       canLookup={Boolean(localRelease.hash) && !artworkLookup && !sourceMatchesCover}
       onLookup={() => setApprovedCoverHash(localRelease.hash)}
       onBack={() => setInspecting(false)} />}

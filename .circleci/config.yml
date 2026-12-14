@@ -10,7 +10,7 @@ parameters:
 
   full-browser:
     type: boolean
-    default: false
+    default: true
   typography-benchmark:
     type: boolean
     default: false

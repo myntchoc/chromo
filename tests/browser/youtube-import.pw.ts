@@ -1119,9 +1119,10 @@ async function mockRemoteArtwork(page: Page, includeRelated: boolean) {
   await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ body: "" }));
   await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ body: "" }));
   await page.route("**/api/typography/override?*", (route) => {
-    const releases = new URL(route.request().url()).searchParams.getAll("release");
+    const params = new URL(route.request().url()).searchParams;
+    const releases = params.getAll("release");
     const entries = releases.map((release) => ({
-      release, version: 1, value: state.sameCuratedEdition && release === "fixture.reviewed-cover" ? { material: "chrome" } : null,
+      release, version: 1, value: params.get("role") === "album-title" && state.sameCuratedEdition && release === "fixture.reviewed-cover" ? { material: "chrome" } : null,
     }));
     return route.fulfill({ json: entries.length === 1 ? entries[0] : { overrides: entries } });
   });

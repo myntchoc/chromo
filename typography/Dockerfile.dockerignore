@@ -21,12 +21,14 @@ server/**
 !server/retry-after.ts
 !server/typography-musicbrainz.ts
 !server/typography-knowledge-providers.ts
+!server/typography-source-font.ts
 !server/db
 server/db/**
 !server/db/schema.ts
 !server/db/typography.ts
 !server/db/typography-job.ts
 !server/db/typography-provider-state.ts
+!server/db/typography-source-check.ts
 !shared
 !shared/**
 !drizzle

@@ -208,7 +208,7 @@ async function prepareFontRenditions(db: Db, folder: string, release: ReleaseEdi
     const style = role === "album-title" && !release.direction ? observedTitleStyle(regions, text) : undefined;
     return style && eligible(style.fontId) ? [style.fontId] : [];
   }));
-  const entries = catalog.filter(({ key, renderHash, entry }) => ids.has(key) && !(renderHash ?? entry.remoteHash));
+  const entries = catalog.filter(({ key, renderHash }) => ids.has(key) && !renderHash);
   return materializeFontRenditions(folder, analysis.catalogVersion, entries);
 }
 
@@ -284,7 +284,7 @@ async function deliverReviewedFonts(db: Db, folder: string, catalogVersion: stri
       ?.filter(({ row, id }) => id !== original && eligible(row))
       .sort((first, second) => compareFontVariants(origin, first, second))[0]?.row;
     const choice = eligible(originalRow) ? originalRow : sibling ?? (eligible(mapped) ? mapped : undefined);
-    if (choice && !(choice.renderHash ?? choice.entry.remoteHash)) selected.set(choice.key, choice);
+    if (choice && !choice.renderHash) selected.set(choice.key, choice);
   }
   const pending = [...selected.values()].sort((left, right) => left.key.localeCompare(right.key));
   for (const row of pending.slice(0, limit)) {

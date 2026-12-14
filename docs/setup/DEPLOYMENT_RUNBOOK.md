@@ -35,7 +35,7 @@ Set `ENABLE_PUBLIC_YOUTUBE_IMPORT=true` in the Pages Preview bindings to allow s
 
 ## CircleCI Pages releases
 
-Use the [CircleCI runbook](CIRCLECI.md#pages-artifacts-and-rollout) to configure branch restrictions, check for Cloudflare Git builds, and deploy the tested Pages artifact. Turn on each target only during its approved cutover. CircleCI owns release verification and upload after the cutover. Pages still owns runtime bindings and domains.
+Use the [CircleCI runbook](CIRCLECI.md#pages-artifacts-and-rollout) to configure branch restrictions, check for Cloudflare Git builds, and deploy the tested Pages artifact. On `main`, CircleCI prepares the production candidate and runs the full browser checks before offering `approve-production`. Approve the current `main` push workflow once the release checklist is complete. Verify the active SHA, asset bytes, runtime bindings and smoke results on `chromo.live`. Pages owns runtime bindings and domains.
 
 ## Legacy GitHub Actions deployments
 

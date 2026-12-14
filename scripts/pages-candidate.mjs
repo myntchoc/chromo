@@ -8,6 +8,19 @@ import { buildPagesAssets } from "./pages-build-assets.mjs";
 export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 export const wrangler = resolve("node_modules/wrangler/bin/wrangler.js");
 
+export function remoteBranchTip(branch) {
+  const ref = `refs/heads/${branch}`;
+  const [sha, actualRef] = execFileSync("git", ["ls-remote", "--exit-code", "origin", ref], {
+    encoding: "utf8",
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    stdio: ["ignore", "pipe", "ignore"],
+    timeout: 15_000,
+  }).trim().split("\t");
+  assert.equal(actualRef, ref, "Expected the requested remote branch ref");
+  assert.match(sha ?? "", /^[a-f0-9]{40}$/, "Expected a valid GitHub branch SHA");
+  return sha;
+}
+
 async function inventory(root) {
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
   for (const entry of entries) {

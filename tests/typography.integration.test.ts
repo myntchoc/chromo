@@ -58,10 +58,18 @@ const payload = (owner: string, value: unknown) => ({
   body: JSON.stringify({ release: release.key, role: "album-title", value }),
 });
 
+function onScopeExit(action: () => PromiseLike<unknown>) {
+  return { async [Symbol.asyncDispose]() { await action(); } };
+}
+
 const updateFont = (key: string, values: PgUpdateSetSource<typeof typographyCatalog>) =>
   db.update(typographyCatalog).set(values).where(eq(typographyCatalog.key, key));
 const jobsFor = (key: string) => db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
-const readProfile = async (path: string) => profileBody.parse(await (await request(path)).json()).profile;
+async function readProfile(path: string) {
+  const response = await request(path);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  return profileBody.parse(await response.json()).profile;
+}
 const feedback = (owner: string, release: string, kind: "factual-correction" | "rendering-quality", text: string, evidence?: string) =>
   request("feedback", {
     method: "POST", headers: { authorization: `Bearer ${owner}`, "content-type": "application/json" },
@@ -551,34 +559,32 @@ it("scopes the original BRAT lettering to its cover edition and retires shared A
   const standardManifest = "typography/knowledge/charli-xcx-brat-2024.json";
   const originalCover = "ab55ac76-eee5-4f89-ac14-7bb9aa837bc8";
   const folder = await fixtureDirectory("legacy-brat");
-  try {
-    const previous = JSON.parse(await readFile(standardManifest, "utf8"));
-    previous.release.references = [{ provider: "apple", id: "1739079974" }, { provider: "apple", id: "1739079976" }];
-    const previousManifest = join(folder, "brat.json");
-    await importManifest(previousManifest, previous);
-    expect((await readProfile("profile?provider=apple&id=1739079974")).edition.key).toBe(standardKey);
+  await using _editions = onScopeExit(() => db.delete(typographyEditions)
+    .where(inArray(typographyEditions.key, [standardKey, expandedKey])));
+  const previous = JSON.parse(await readFile(standardManifest, "utf8"));
+  previous.release.references = [{ provider: "apple", id: "1739079974" }, { provider: "apple", id: "1739079976" }];
+  const previousManifest = join(folder, "brat.json");
+  await importManifest(previousManifest, previous);
+  expect((await readProfile("profile?provider=apple&id=1739079974")).edition.key).toBe(standardKey);
 
-    await importRelease(db, standardManifest);
-    await importRelease(db, "typography/knowledge/charli-xcx-brat-2024-expanded.json");
-    const standard = await readProfile(`profile?provider=musicbrainz-release&id=${originalCover}`);
-    expect(standard.edition.key).toBe(standardKey);
-    expect(standard.roles["album-title"]?.identification).toMatchObject({ status: "verified", fontId: "arial.family" });
-    for (const reference of ["provider=apple&id=1739079974", "provider=apple&id=1739079976",
-      "provider=spotify&id=2lIZef4lzdvZkiiCzvPKj7", "provider=barcode&id=075679666130",
-      "provider=musicbrainz-release&id=9551f126-abe9-4cbb-a12e-7e5980015af4"]) {
-      expect(await (await request(`profile?${reference}`)).json()).toEqual({ profile: null });
-    }
-
-    const expanded = await readProfile("profile?provider=apple&id=1750468119");
-    expect(expanded.edition.key).toBe(expandedKey);
-    expect(expanded.roles["album-title"]).toMatchObject({ method: "neutral-fallback" });
-    expect(expanded.roles["album-title"]?.identification).toBeUndefined();
-
-    const conflicting = await request(`profile?provider=musicbrainz-release&id=${originalCover}&provider=apple&id=1750468119`);
-    expect(await conflicting.json()).toEqual({ profile: null });
-  } finally {
-    await db.delete(typographyEditions).where(inArray(typographyEditions.key, [standardKey, expandedKey]));
+  await importRelease(db, standardManifest);
+  await importRelease(db, "typography/knowledge/charli-xcx-brat-2024-expanded.json");
+  const standard = await readProfile(`profile?provider=musicbrainz-release&id=${originalCover}`);
+  expect(standard.edition.key).toBe(standardKey);
+  expect(standard.roles["album-title"]?.identification).toMatchObject({ status: "verified", fontId: "arial.family" });
+  for (const reference of ["provider=apple&id=1739079974", "provider=apple&id=1739079976",
+    "provider=spotify&id=2lIZef4lzdvZkiiCzvPKj7", "provider=barcode&id=075679666130",
+    "provider=musicbrainz-release&id=9551f126-abe9-4cbb-a12e-7e5980015af4"]) {
+    expect(await (await request(`profile?${reference}`)).json()).toEqual({ profile: null });
   }
+
+  const expanded = await readProfile("profile?provider=apple&id=1750468119");
+  expect(expanded.edition.key).toBe(expandedKey);
+  expect(expanded.roles["album-title"]).toMatchObject({ method: "neutral-fallback" });
+  expect(expanded.roles["album-title"]?.identification).toBeUndefined();
+
+  const conflicting = await request(`profile?provider=musicbrainz-release&id=${originalCover}&provider=apple&id=1750468119`);
+  expect(await conflicting.json()).toEqual({ profile: null });
 });
 
 it("accepts canonical release identifiers at the profile API without guessing an edition", async () => {
@@ -601,21 +607,19 @@ it.each([
     citedOn: "2026-12-11", tier: "official", status: "reviewed", ...treatment,
     claimVersion: 1, note: "The designer confirms the typeface and describes a low-resolution treatment.",
   } satisfies KnowledgeClaim;
-  await db.insert(typographyKnowledge).values({ id: "modified-typeface-fixture", editionKey: release.key, claim });
-  try {
-    const profile = await repo.profile({ provider: "spotify", id: "s123" });
-    expect(profile?.roles["album-title"]?.identification).toMatchObject({ status: "verified", fontId: "closed.regular" });
-    expect(profile?.roles["album-title"]?.method).toBe("neutral-fallback");
-    await db.update(typographyKnowledge).set({ claim: { ...claim, fontId: "open.regular" } })
-      .where(eq(typographyKnowledge.id, "modified-typeface-fixture"));
-    expect((await repo.profile({ provider: "spotify", id: "s123" }))?.roles["album-title"]).toMatchObject({
-      method: "licensed-base-face",
-      identification: { status: "verified", fontId: "open.regular", letteringTreatment: "modified-typeface" },
-      font: { id: "open.regular" },
-    });
-  } finally {
-    await db.delete(typographyKnowledge).where(eq(typographyKnowledge.id, "modified-typeface-fixture"));
-  }
+  const id = "modified-typeface-fixture";
+  await db.insert(typographyKnowledge).values({ id, editionKey: release.key, claim });
+  await using _claim = onScopeExit(() => db.delete(typographyKnowledge).where(eq(typographyKnowledge.id, id)));
+  const profile = await repo.profile({ provider: "spotify", id: "s123" });
+  expect(profile?.roles["album-title"]?.identification).toMatchObject({ status: "verified", fontId: "closed.regular" });
+  expect(profile?.roles["album-title"]?.method).toBe("neutral-fallback");
+  await db.update(typographyKnowledge).set({ claim: { ...claim, fontId: "open.regular" } })
+    .where(eq(typographyKnowledge.id, id));
+  expect((await repo.profile({ provider: "spotify", id: "s123" }))?.roles["album-title"]).toMatchObject({
+    method: "licensed-base-face",
+    identification: { status: "verified", fontId: "open.regular", letteringTreatment: "modified-typeface" },
+    font: { id: "open.regular" },
+  });
 });
 
 // 8c2d7177: conflicts must be independent of claim order and spelling case.
@@ -632,13 +636,10 @@ it.each(pairs)("compares reviewed typeface variants %s and %s", async (left, rig
     { id: "variant-conflict-first", editionKey: release.key, claim: claim(left) },
     { id: "variant-conflict-second", editionKey: release.key, claim: claim(right) },
   ]);
-  try {
-    expect((await repo.profile({ provider: "spotify", id: "s123" }))?.roles["album-title"]?.identification?.status).toBe(
-      left.toLowerCase() === right.toLowerCase() ? "verified" : "conflicting");
-  } finally {
-    await db.delete(typographyKnowledge).where(inArray(typographyKnowledge.id,
-      ["variant-conflict-first", "variant-conflict-second"]));
-  }
+  await using _claims = onScopeExit(() => db.delete(typographyKnowledge).where(inArray(typographyKnowledge.id,
+    ["variant-conflict-first", "variant-conflict-second"])));
+  expect((await repo.profile({ provider: "spotify", id: "s123" }))?.roles["album-title"]?.identification?.status).toBe(
+    left.toLowerCase() === right.toLowerCase() ? "verified" : "conflicting");
 });
 
 // e825bb73: paths and reprints do not create independent publications.
@@ -874,12 +875,11 @@ it("reads current profile inputs together before reusing the persisted snapshot"
   expect(statements).toHaveLength(3);
 
   await updateFont("closed.regular", { catalogVersion: "b".repeat(64) });
-  try {
+  {
+    await using _catalogVersion = onScopeExit(() => updateFont("closed.regular", { catalogVersion: catalog }));
     const mixedCatalog = await instrumented.profile(reference);
     expect(mixedCatalog?.catalogVersion).toBeNull();
     expect(mixedCatalog?.id).not.toBe(previous?.id);
-  } finally {
-    await updateFont("closed.regular", { catalogVersion: catalog });
   }
   expect(await instrumented.profile(reference)).toEqual(previous);
 });
@@ -891,9 +891,7 @@ it("keeps restricted verified identification and font delivery independent", asy
       citedOn: "2026-12-10", tier: "official", status: "reviewed", customModification: false,
       claimVersion: 1, note: "Designer credits the face." },
   });
-  const profileResponse = await request("profile?provider=apple&id=a123");
-  expect(profileResponse.headers.get("cache-control")).toBe("no-store");
-  const title = profileBody.parse(await profileResponse.json()).profile.roles["album-title"];
+  const title = (await readProfile("profile?provider=apple&id=a123")).roles["album-title"];
   expect(title?.identification?.status).toBe("verified");
   expect(title?.identification?.fontId).toBe("closed.regular");
   expect(title?.originalDelivery).toBe("no-delivery-asset");
@@ -910,11 +908,8 @@ it("keeps restricted verified identification and font delivery independent", asy
   const conditional = { headers: { "if-none-match": `"unrelated", W/${etag}` } };
   expect(await request(`asset?hash=${asset}`, conditional)).toHaveProperty("status", 304);
   await updateFont("open.regular", { active: false });
-  try {
-    expect(await request(`asset?hash=${asset}`, conditional)).toHaveProperty("status", 404);
-  } finally {
-    await updateFont("open.regular", { active: true });
-  }
+  await using _availability = onScopeExit(() => updateFont("open.regular", { active: true }));
+  expect(await request(`asset?hash=${asset}`, conditional)).toHaveProperty("status", 404);
 });
 
 it("renders only a covered and authorized reviewed substitute for the attributed edition", async () => {
@@ -1009,18 +1004,15 @@ it("serves only active font subsets and selects them for covered text", async ()
   await updateFont("open.regular", {
     entry: sql`entry || ${JSON.stringify({ subset: { sha256: compact, coverage: [[65, 65]] } })}::jsonb`,
   });
-  try {
-    const body = await (await request("font?id=open.regular")).json();
-    const { font } = z.object({ font: renderingFont }).parse(body);
-    expect(preferredFontHash(font, "A")).toBe(compact);
-    expect(preferredFontHash(font, "AB")).toBe(asset);
-    expect(preferredFontHash(font, "A\ufe00")).toBe(asset);
-    expect(await request(`asset?hash=${compact}`)).toHaveProperty("status", 200);
-    await updateFont("open.regular", { active: false });
-    expect(await request(`asset?hash=${compact}`)).toHaveProperty("status", 404);
-  } finally {
-    await updateFont("open.regular", { active: true, entry: sql`entry - 'subset'` });
-  }
+  await using _subset = onScopeExit(() => updateFont("open.regular", { active: true, entry: sql`entry - 'subset'` }));
+  const body = await (await request("font?id=open.regular")).json();
+  const { font } = z.object({ font: renderingFont }).parse(body);
+  expect(preferredFontHash(font, "A")).toBe(compact);
+  expect(preferredFontHash(font, "AB")).toBe(asset);
+  expect(preferredFontHash(font, "A\ufe00")).toBe(asset);
+  expect(await request(`asset?hash=${compact}`)).toHaveProperty("status", 200);
+  await updateFont("open.regular", { active: false });
+  expect(await request(`asset?hash=${compact}`)).toHaveProperty("status", 404);
 });
 
 it("uses authorized lettering only in its exact edition role and keeps conflicting claims visible", async () => {
@@ -1093,8 +1085,7 @@ it("deduplicates jobs, restricts unapproved art, and recovers an expired lease",
   await db.update(typographyJobs).set({ availableAt: sql`now() - interval '1 minute'` })
     .where(eq(typographyJobs.editionKey, queueKey));
   await claimTypography(db, catalog, "remote");
-  const [local] = await jobsFor(queueKey);
-  expect(local).toMatchObject({ status: "pending", attempts: 0, lease: null });
+  expect((await jobsFor(queueKey))[0]).toMatchObject({ status: "pending", attempts: 0, lease: null });
   const working = await claimTypography(db, catalog);
   if (!working) throw new Error("The queue fixture should be claimable");
   expect(working.editionKey).toBe(queueKey);
@@ -1114,6 +1105,12 @@ it("deduplicates jobs, restricts unapproved art, and recovers an expired lease",
   expect(failed).toMatchObject({ status: "failed", attempts: 3, lease: null });
 });
 
+function expectArtistJob(jobs: Awaited<ReturnType<typeof jobsFor>>, status: "pending" | "completed") {
+  expect(jobs.map(({ roleScope, status }) => [roleScope, status])).toEqual(expect.arrayContaining([
+    [["album-title", "artist-name"], "stale"], [["artist-name"], status],
+  ]));
+}
+
 it("skips title OCR for reviewed editions and still queues unknown editions", async () => {
   const knownKey = "knowledge-first.known";
   const unknownKey = "knowledge-first.unknown";
@@ -1129,15 +1126,11 @@ it("skips title OCR for reviewed editions and still queues unknown editions", as
   expect((await jobsFor(knownKey)).map(({ status }) => status)).toEqual(["completed"]);
 
   await repo.profile(unknown);
-  const unknownJobs = await jobsFor(unknownKey);
-  expect(unknownJobs).toHaveLength(1);
-  expect(unknownJobs[0]).toMatchObject({ status: "pending", roleScope: ["album-title", "artist-name"] });
+  expect(await jobsFor(unknownKey)).toMatchObject([{ status: "pending", roleScope: ["album-title", "artist-name"] }]);
 
   await db.update(typographyJobs).set({ status: "pending" }).where(eq(typographyJobs.editionKey, knownKey));
   await enqueueTypography(db, catalog);
-  expect((await jobsFor(knownKey)).map(({ roleScope, status }) => [roleScope, status])).toEqual(expect.arrayContaining([
-    [["album-title", "artist-name"], "stale"], [["artist-name"], "pending"],
-  ]));
+  expectArtistJob(await jobsFor(knownKey), "pending");
   expect((await jobsFor(unknownKey)).map(({ status }) => status)).toEqual(["pending"]);
 });
 
@@ -1188,53 +1181,43 @@ it("recognizes an unresolved artist role when a reviewed title no longer needs O
     model_version, status) select ${typographyJobId(catalog)}, e.key, e.release->>'artworkHash',
     ${catalog}, ${typographyModelVersion}, 'pending' from typography_editions e where e.key = ${key}`);
 
-  const pendingResponse = await request(profilePath);
-  expect(pendingResponse.headers.get("cache-control")).toBe("no-store");
-  const pendingProfile = profileBody.parse(await pendingResponse.json()).profile;
+  const pendingProfile = await readProfile(profilePath);
   expect(pendingProfile).toMatchObject({ status: "resolved", recognitionPending: true });
   expect(pendingProfile?.roles["album-title"]?.method).toBe("verified-original");
   const pendingJobs = await jobsFor(key);
-  expect(pendingJobs.map(({ roleScope, status }) => [roleScope, status])).toEqual(expect.arrayContaining([
-    [["album-title", "artist-name"], "stale"], [["artist-name"], "pending"],
-  ]));
+  expectArtistJob(pendingJobs, "pending");
   const job = pendingJobs.find(({ roleScope }) => roleScope.join() === "artist-name");
   if (!job) throw new Error("The artist-only job should have been queued");
   expect(job).toMatchObject({ status: "pending", roleScope: ["artist-name"] });
   await db.update(typographyJobs).set({ status: "completed", result: artistResult(artworkHash) })
     .where(eq(typographyJobs.id, job.id));
 
-  const finishedResponse = await request(profilePath);
-  expect(finishedResponse.headers.get("cache-control")).toBe("no-store");
-  const profile = profileBody.parse(await finishedResponse.json()).profile;
+  const profile = await readProfile(profilePath);
   expect(profile?.roles["album-title"]?.identification).toMatchObject({ status: "verified", fontId: "open.regular" });
   expect(profile?.roles["artist-name"]?.method).toBe("visual-match");
   expect(profile?.recognition).toBeNull();
   expect(profile?.recognitionPending).toBeUndefined();
-  expect((await jobsFor(key)).map(({ roleScope, status }) => [roleScope, status])).toEqual(expect.arrayContaining([
-    [["album-title", "artist-name"], "stale"], [["artist-name"], "completed"],
-  ]));
+  expectArtistJob(await jobsFor(key), "completed");
 });
 
 it("reactivates stale role work when reviewed knowledge is withdrawn", async () => {
-  const key = "role-scope.withdrawn-artist-claim";
-  const { reference } = await fixtureEdition(key, "Reviewed Title", "9", "Claim withdrawal fixture.");
-  const review = (id: string, role: "album-title" | "artist-name") =>
-    reviewedFace(id, key, role, "closed.regular", role, `The source identifies the ${role} typeface.`);
-  await review("role-scope-withdrawn-title", "album-title");
-  await repo.profile(reference);
-  const [artistJob] = await jobsFor(key);
-  if (!artistJob) throw new Error("Expected profile to enqueue the unresolved artist role");
-  expect(artistJob).toMatchObject({ status: "pending", roleScope: ["artist-name"] });
-
-  await review("role-scope-reviewed-artist", "artist-name");
-  await repo.profile(reference);
-  expect((await db.select().from(typographyJobs).where(eq(typographyJobs.id, artistJob.id)))[0]?.status)
-    .toBe("stale");
-
-  await db.delete(typographyKnowledge).where(eq(typographyKnowledge.id, "role-scope-reviewed-artist"));
-  await repo.profile(reference);
-  const [reactivated] = await jobsFor(key);
-  expect(reactivated).toMatchObject({ id: artistJob.id, status: "pending", roleScope: ["artist-name"] });
+  for (const [known, withdrawn] of [["album-title", "artist-name"], ["artist-name", "album-title"]] as const) {
+    const key = `role-scope.withdrawn-${withdrawn}-claim`;
+    const { reference } = await fixtureEdition(key, "Reviewed Title", "9", "Claim withdrawal fixture.");
+    const review = (role: typeof known) =>
+      reviewedFace(`${key}-${role}`, key, role, "closed.regular", role, `The source identifies the ${role} typeface.`);
+    await review(known);
+    await repo.profile(reference);
+    const [job] = await jobsFor(key);
+    if (!job) throw new Error(`Expected profile to enqueue ${withdrawn}`);
+    expect(job).toMatchObject({ status: "pending", roleScope: [withdrawn] });
+    await review(withdrawn);
+    await repo.profile(reference);
+    expect(await jobsFor(key)).toMatchObject([{ id: job.id, status: "stale" }]);
+    await db.delete(typographyKnowledge).where(eq(typographyKnowledge.id, `${key}-${withdrawn}`));
+    await repo.profile(reference);
+    expect(await jobsFor(key)).toMatchObject([{ id: job.id, status: "pending", roleScope: [withdrawn] }]);
+  }
 });
 
 const retryingImage = (status: number, seconds: number) =>
@@ -1393,11 +1376,11 @@ process.stdout.write(JSON.stringify({ model: "${typographyModelVersion}", catalo
       'pending', now() - interval '1 minute'
       from typography_editions e where e.key = ${key}`);
     stubWorker(worker);
+    const consume = () => consumeTypography(db, catalogRoot, catalog, artworkRoot, 1);
 
-    await consumeTypography(db, catalogRoot, catalog, artworkRoot, 1);
+    await consume();
 
-    const [job] = await jobsFor(key);
-    expect(job).toMatchObject({ status: "completed", roleScope: ["artist-name"], attempts: 1,
+    expect((await jobsFor(key))[0]).toMatchObject({ status: "completed", roleScope: ["artist-name"], attempts: 1,
       result: { model: typographyModelVersion, catalogVersion: catalog, artworkHash, regions: [] },
     });
 
@@ -1407,7 +1390,7 @@ process.stdout.write(JSON.stringify({ model: "${typographyModelVersion}", catalo
       .where(eq(typographyJobs.editionKey, key));
     await reset();
     await db.update(typographyEditions).set({ release: revisedRelease }).where(eq(typographyEditions.key, key));
-    await consumeTypography(db, catalogRoot, catalog, artworkRoot, 1);
+    await consume();
     expect((await jobsFor(key))[0]).toMatchObject({ status: "stale", result: null, lease: null });
     await db.update(typographyEditions).set({ release }).where(eq(typographyEditions.key, key));
 
@@ -1415,11 +1398,14 @@ process.stdout.write(JSON.stringify({ model: "${typographyModelVersion}", catalo
     const reviewArtist = () => reviewedFace(attributionId, key, "artist-name", "open.regular",
       "worker-attribution", "The designer identifies the artist lettering.");
     const removeAttribution = () => db.delete(typographyKnowledge).where(eq(typographyKnowledge.id, attributionId));
+    async function expectSkipped() {
+      await reset();
+      await consume();
+      expect((await jobsFor(key))[0]).toMatchObject({ status: "stale", result: null, lease: null });
+      await expect(readFile(started)).rejects.toMatchObject({ code: "ENOENT" });
+    }
     await reviewArtist();
-    await reset();
-    await consumeTypography(db, catalogRoot, catalog, artworkRoot, 1);
-    expect((await jobsFor(key))[0]).toMatchObject({ status: "stale", result: null, lease: null });
-    await expect(readFile(started)).rejects.toMatchObject({ code: "ENOENT" });
+    await expectSkipped();
     await removeAttribution();
 
     const letteringId = "role-scope.worker-mark";
@@ -1432,10 +1418,7 @@ process.stdout.write(JSON.stringify({ model: "${typographyModelVersion}", catalo
     });
     const removeMark = () => db.delete(typographyLettering).where(eq(typographyLettering.id, letteringId));
     await approveArtistMark();
-    await reset();
-    await consumeTypography(db, catalogRoot, catalog, artworkRoot, 1);
-    expect((await jobsFor(key))[0]).toMatchObject({ status: "stale", result: null, lease: null });
-    await expect(readFile(started)).rejects.toMatchObject({ code: "ENOENT" });
+    await expectSkipped();
     await enqueueTypography(db, catalog);
     const scheduled = await jobsFor(key);
     const unresolvedAlbum = scheduled.find(({ status }) => status === "pending");
@@ -1463,13 +1446,12 @@ const latch = setInterval(() => {
       [() => db.update(typographyEditions).set({ artworkGrant: null }).where(eq(typographyEditions.key, key)), "restricted"],
     ] as const) {
       await reset();
-      consuming = consumeTypography(db, catalogRoot, catalog, artworkRoot, 1);
+      consuming = consume();
       await vi.waitFor(() => readFile(started), { timeout: 3_000 });
       await change();
       await writeFile(releaseWorker, "");
       await consuming;
-      const [updated] = await jobsFor(key);
-      expect(updated).toMatchObject({ status, result: null, lease: null });
+      expect((await jobsFor(key))[0]).toMatchObject({ status, result: null, lease: null });
       await db.update(typographyEditions).set({ release }).where(eq(typographyEditions.key, key));
       await removeAttribution();
       await removeMark();
@@ -1519,7 +1501,8 @@ it("merges scoped results and supersedes a cached inference without losing its e
   // 41a91212: a missing glyph disqualifies only the roles that need it.
   const labels = { "album-title": scopedRelease.title, "artist-name": scopedRelease.artist };
   const missing = new Set(scopedRelease.title + scopedRelease.artist);
-  try {
+  {
+    await using _coverage = onScopeExit(() => updateFont(licensed.key, { entry: licensed.entry }));
     for (const char of [...missing, undefined]) {
       const code = char?.charCodeAt(0);
       const coverage = code === undefined ? [[65, 90]] : [[0, code - 1], [code + 1, 126]];
@@ -1534,8 +1517,6 @@ it("merges scoped results and supersedes a cached inference without losing its e
         }
       }
     }
-  } finally {
-    await updateFont(licensed.key, { entry: licensed.entry });
   }
   const reviewedFontId = "fixture-reviewed-title.regular";
   await db.insert(typographyCatalog).values({ ...licensed, key: reviewedFontId,
@@ -1572,24 +1553,23 @@ it("purges OCR jobs and derived profile snapshots when artwork permission is wit
     await fixtureEdition(key, "Withdrawn Artwork", "8", "Permission fixture.", true);
   const result = { model: typographyModelVersion, catalogVersion: catalog, artworkHash, regions: [] };
   await completedJob(key, result);
-  const response = await request(profilePath);
-  expect(response.headers.get("cache-control")).toBe("no-store");
-  const { profile: original } = profileBody.parse(await response.json());
+  const original = await readProfile(profilePath);
   expect(original?.recognition).toEqual(result);
   if (!original) throw new Error("Expected a persisted recognition profile");
 
+  const editionKey = eq(typographyEditions.key, key);
+  const snapshotId = eq(typographyProfiles.id, original.id);
   const expectPurged = async () => {
-    expect(await db.select().from(typographyProfiles).where(eq(typographyProfiles.id, original.id))).toEqual([]);
+    expect(await db.select().from(typographyProfiles).where(snapshotId)).toEqual([]);
   };
   const restore = async (release?: ReleaseEdition) => {
-    await db.update(typographyEditions).set({ ...(release && { release }), artworkGrant: grant }).where(eq(typographyEditions.key, key));
+    await db.update(typographyEditions).set({ ...(release && { release }), artworkGrant: grant }).where(editionKey);
     await db.update(typographyJobs).set({ status: "completed", result }).where(eq(typographyJobs.editionKey, key));
   };
 
-  await db.update(typographyEditions).set({ artworkGrant: null }).where(eq(typographyEditions.key, key));
+  await db.update(typographyEditions).set({ artworkGrant: null }).where(editionKey);
   await enqueueTypography(db, catalog);
-  const [scheduledJob] = await jobsFor(key);
-  expect(scheduledJob).toMatchObject({ status: "restricted", result: null });
+  expect((await jobsFor(key))[0]).toMatchObject({ status: "restricted", result: null });
   await expectPurged();
 
   await restore();
@@ -1597,12 +1577,11 @@ it("purges OCR jobs and derived profile snapshots when artwork permission is wit
 
   await db.update(typographyEditions).set({
     release: { ...scopedRelease, artworkHash: null }, artworkGrant: null,
-  }).where(eq(typographyEditions.key, key));
+  }).where(editionKey);
   const withoutArtwork = await repo.profile(reference);
   expect(withoutArtwork?.recognition).toBeNull();
   expect(withoutArtwork?.roles["artist-name"]?.method).toBe("neutral-fallback");
-  const [jobWithoutArtwork] = await jobsFor(key);
-  expect(jobWithoutArtwork).toMatchObject({ status: "restricted", result: null, lease: null });
+  expect((await jobsFor(key))[0]).toMatchObject({ status: "restricted", result: null, lease: null });
   const remaining = await db.select().from(typographyProfiles).where(eq(typographyProfiles.editionKey, key));
   expect(remaining.map(({ id }) => id)).toEqual([withoutArtwork?.id]);
 
@@ -1611,36 +1590,30 @@ it("purges OCR jobs and derived profile snapshots when artwork permission is wit
   const withdrawalManifest = join(root, "edition.json");
   await importManifest(withdrawalManifest, { release: scopedRelease });
   await expectPurged();
-  const [withdrawn] = await jobsFor(key);
-  expect(withdrawn).toMatchObject({ status: "restricted", result: null, lease: null });
+  expect((await jobsFor(key))[0]).toMatchObject({ status: "restricted", result: null, lease: null });
 
-  await restore();
   const digest = crypto.subtle.digest.bind(crypto.subtle);
-  {
-    using _pauseBeforeSnapshot = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (algorithm, data) => {
-      await importRelease(db, withdrawalManifest);
-      return digest(algorithm, data);
-    });
-    expect((await repo.profile(reference))?.recognition ?? null).toBeNull();
-    await expectPurged();
-  }
-
-  for (const cached of [true, false]) {
+  for (const [permission, cached] of [
+    ["analysis", false], ["analysis", true], ["publication", true], ["publication", false],
+  ] as const) {
     await restore();
     if (cached) expect((await repo.profile(reference))?.recognition).toEqual(result);
-    else await db.delete(typographyProfiles).where(eq(typographyProfiles.id, original.id));
+    else await db.delete(typographyProfiles).where(snapshotId);
     {
-      using _withdrawPublication = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (algorithm, data) => {
-        await db.update(typographyEditions).set({ artworkGrant: { ...grant, publishEvidence: false } })
-          .where(eq(typographyEditions.key, key));
+      using pause = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (algorithm, data) => {
+        if (permission === "analysis") await importRelease(db, withdrawalManifest);
+        else await db.update(typographyEditions).set({ artworkGrant: { ...grant, publishEvidence: false } }).where(editionKey);
         return digest(algorithm, data);
       });
       expect((await repo.profile(reference))?.recognition ?? null).toBeNull();
+      expect(pause).toHaveBeenCalled();
     }
-    expect(await repo.profile(reference)).toMatchObject({ modelVersion: typographyModelVersion, recognition: null });
-    if (!cached) await expectPurged();
-    const [retained] = await jobsFor(key);
-    expect(retained).toMatchObject({ status: "completed", result });
+    if (permission === "analysis") await expectPurged();
+    else {
+      expect(await repo.profile(reference)).toMatchObject({ modelVersion: typographyModelVersion, recognition: null });
+      if (!cached) await expectPurged();
+      expect((await jobsFor(key))[0]).toMatchObject({ status: "completed", result });
+    }
   }
 });
 
@@ -1651,10 +1624,15 @@ it("persists personal overrides and reset without exposing writes to other accou
   const choice = { fontId: "open.regular", material: "ink", tracking: .02, texture: .4 };
   expect(await request("override", payload("user_alice", { fontId: "closed.regular" }))).toHaveProperty("status", 400);
   expect(await request("override", { ...payload("user_alice", choice), headers: {} })).toHaveProperty("status", 401);
-  expect(await (await request("override", payload("user_alice", choice))).json()).toEqual({ version: 1, value: choice });
-  expect(await (await request("override", payload("user_alice", choice))).json()).toEqual({ version: 1, value: choice });
+  const save = async (value: unknown) => (await request("override", payload("user_alice", value))).json();
+  expect(await save(choice)).toEqual({ version: 1, value: choice });
+  const fields = Object.entries(choice);
+  for (let i = 0; i < fields.length; i++) {
+    const reordered = Object.fromEntries([...fields.slice(i), ...fields.slice(0, i)]);
+    expect(await save(reordered)).toEqual({ version: 1, value: choice });
+  }
   expect(await (await fetchOverride("user_bob")).json()).toEqual({ version: 0, value: null });
-  expect(await (await request("override", payload("user_alice", null))).json()).toEqual({ version: 2, value: null });
+  expect(await save(null)).toEqual({ version: 2, value: null });
   expect(await (await fetchOverride("user_alice")).json()).toEqual({ version: 2, value: null });
 });
 

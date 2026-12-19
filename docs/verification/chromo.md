@@ -83,25 +83,25 @@ An earlier version checked the entire array up front. Ten characters at the star
 
 ### All handwritten code
 
-The goal is at most 18,249 lines. The baseline is 36,499. The working tree has 36,450, down 49 lines. The app group fell from 16,258 to 16,221. Tests fell from 12,300 to 12,295. Tools, workers and remaining configuration fell from 7,941 to 7,934.
+The goal is at most 18,249 lines. The baseline is 36,499. The working tree has 36,429, down 70 lines. The app group fell from 16,258 to 16,221. Tests fell from 12,300 to 12,274. Tools, workers and remaining configuration fell from 7,941 to 7,934.
 
 Count nonblank physical lines in tracked files plus new nonignored files, once per path. Include TS, TSX, CSS, Python, MJS, shell, YAML, HTML, JSONC, Dockerfiles, package and Python dependency manifests, TypeScript and CI policy configuration, public headers and routes, and the handwritten [feedback function](../../drizzle/0011_typography_feedback_quota.sql). Exclude generated Drizzle output, lockfiles, data, licenses, assets, documentation and ignored run artifacts. Strip CSS block comments and skip lines starting with a language comment marker after trimming. This is an estimate because multiline strings and mixed comments can resemble code. The app group includes src, server, functions, shared, the SQL function and index.html. The tests group includes tests and Python test modules.
 
-Consolidation and the subsequent changes removed 432 net lines from the earlier 36,882-line candidate. The remaining gap is 18,201 lines. Repeated runs of at least six trimmed lines account for 52 surplus lines, down from 107 at baseline. Even keeping just one copy of each distinct trimmed baseline line would leave 27,555 lines, 9,306 above target. Such deletion would break the code. Reaching the goal requires changes beyond exact deduplication. No equivalence proof currently supports retiring the tested workflows or removing their assertions.
+Consolidation and the subsequent changes removed 453 net lines from the earlier 36,882-line candidate. The remaining gap is 18,180 lines. Repeated runs of at least six trimmed lines account for 52 surplus lines, down from 107 at baseline. Even keeping just one copy of each distinct trimmed baseline line would leave 27,555 lines, 9,306 above target. Such deletion would break the code. Reaching the goal requires changes beyond exact deduplication. No equivalence proof currently supports retiring the tested workflows or removing their assertions.
 
 ## Verification boundary
 
 Local verification passed type checking, lint, migration checks, build, 400 Vitest cases, 91 typography tests with 50 subtests on both Python 3.11 and 3.12, ten archived runner tests and both Pages smoke modes. The eight Chromium and WebKit profiles each ran 109 browser cases. Of the 872 distinct combinations, 850 passed, 16 private mascot cases lacked local SVGs, and six non-desktop profiles skipped the desktop-only audio visualization. There were no browser failures. All 218 Chromium desktop and WebKit mobile combinations retained traces. Two complete runs matched by project, file, title and outcome. The subsequent server retry change was checked by unit, differential and Pages tests. The guest browser fixtures simulate provider requests.
 
-The latest local matrix combined the two traced profiles with three additional Chromium profiles and three WebKit profiles using a local silent output after the audio analyser. The desktop frequency test passed. The WebKit run was interrupted with three compact cases outstanding. Rerunning those three against the same guest build completed the inventory. The Linux matrix runs the repository tests without the local sound adjustment.
+The latest local matrix combined the two traced profiles with three additional Chromium profiles and three WebKit profiles using a local silent output after the audio analyser. The desktop frequency test passed. The WebKit run was interrupted with three compact cases outstanding. Rerunning those three against the same guest build completed the inventory. The [Linux browser matrix](https://app.circleci.com/pipeline/4e5379d8-483f-4743-af22-4d5bcb7c4b37) at `e7f572b4` used the unmodified browser harness. All four jobs passed with 850 passes and 22 skips in total. The subsequent OCR lockfile and integration test changes did not touch browser sources, fixtures, dependencies or configuration.
 
 Live provider behavior, deployment rehearsal and the private 100-cover comparison remain unverified. The classifier changes have local differential coverage. The approved 4,201-face archive and its pinned digest were unavailable, so the managed 100-cover gate still applies before release. New timing checks do not cover every workflow. The existing build still warns about a JavaScript chunk over 500 kB.
 
 ## Historical regressions
 
-The discovery inventory at baseline includes 556 reachable commits, 58 pull requests and one issue. Grouping the source, test and workflow changes by stable Git patch ID produced 378 groups and left 102 individual commits, including merges, outside that comparison. Of 263 commits flagged by subject, 254 mapped to 208 groups and nine remained individual. A subject match or repeated patch does not establish a distinct defect. After the replays, 164 groups flagged by subject and 108 more groups identified through tests still need review. The remaining 155 groups were outside those filters.
+The discovery inventory at baseline includes 556 reachable commits, 58 pull requests and one issue. Grouping the source, test and workflow changes by stable Git patch ID produced 378 groups and left 102 individual commits, including merges, outside that comparison. Of 263 commits flagged by subject, 254 mapped to 208 groups and nine remained individual. A subject match or repeated patch does not establish a distinct defect. After the replays, 149 groups flagged by subject and 108 more groups identified through tests still need review. The remaining 155 groups were outside those filters.
 
-Each row below failed with pre-fix logic in isolation and passed with current code. The replay substituted the affected module, function or decision from the fix's parent while retaining the current test harness. When old data shapes differed, the harness projected the old output onto the tested observation, such as text versus word spans. The cold-start replay called the original two-argument controller with the same CPU and memory inputs. The rows represent 53 revisions. Repeated fixes can share the same failing behavior. Both migration commits had the same pre-fix target code. The catalog number fixes cover two different evidence sources. Full historical coverage and discovery of all implicit rules remain open.
+Each row below failed with pre-fix logic in isolation and passed with current code. The replay substituted the affected module, function or decision from the fix's parent while retaining the current test harness. When old data shapes differed, the harness projected the old output onto the tested observation, such as text versus word spans. The cold-start replay called the original two-argument controller with the same CPU and memory inputs. The rows represent 68 revisions. Repeated fixes can share the same failing behavior. Both migration commits had the same pre-fix target code. The catalog number fixes cover two different evidence sources. Full historical coverage and discovery of all implicit rules remain open.
 
 | Fix | Failing behavior | Property |
 | --- | --- | --- |
@@ -151,6 +151,34 @@ Each row below failed with pre-fix logic in isolation and passed with current co
 | `61962a79` | A transient download timeout stopped pack installation | [Timeout and HTTP 503 recover, HTTP 403 stops](../../typography/test_ocr_models.py) |
 | `cbe28b86` | A cold index reread a cache entry before it was visible, and mixed runs could publish results | [Uncached descriptors](../../typography/test_recognition.py) and [model, catalog and artwork changes](../../typography/test_corpus.py) |
 | `170bc724` | Weak primary reads prevented confident secondary title recovery | [Confidence boundaries with and without corroboration](../../typography/test_recognition.py) |
+| `023c2637` | A retry could advance the personal override version | [Repeat the same write with every cyclic permutation of its fields](../../tests/typography.integration.test.ts) |
+| `6ae758c0` | Removing artwork left derived data accessible | [Remove the grant, the image or both](../../tests/typography.integration.test.ts) |
+| `2c4790be` | A profile could be saved after analysis permission was withdrawn | [Revoke analysis during hashing with and without a cached snapshot](../../tests/typography.integration.test.ts) |
+| `d9ec0e0a` | A cached snapshot could disclose OCR after publication rights changed | [Revoke publication during hashing with and without a cached snapshot](../../tests/typography.integration.test.ts) |
+| `a324cbf8` | Withdrawing a reviewed claim left the original job stale | [Withdraw each role while keeping the other reviewed](../../tests/typography.integration.test.ts) |
+| `e83c7e42` | A worker retained a result after permission was withdrawn | [Revoke a grant while the worker waits to publish](../../tests/typography.integration.test.ts) |
+| `eaf3820b` | A worker completed a job for obsolete inputs | [Change the artist before or during recognition](../../tests/typography.integration.test.ts) |
+| `514f56b9` | A worker still processed a role with a reviewed rendering | [Add a reviewed face or approved mark before or during recognition](../../tests/typography.integration.test.ts) |
+| `9d7056ea` | A resolved title allowed caching while artist recognition was pending | [Read a split job before and after completion](../../tests/typography.integration.test.ts) |
+| `05d79575` | Completed recognition could be publicly cached for 45 seconds | [Read a completed profile with an artwork grant](../../tests/typography.integration.test.ts) |
+| `0b1d73d1` | A profile without pending work or a model was cached on return | [Check no-store on each edition read](../../tests/typography.integration.test.ts) |
+| `6960a09f` | A remote job ignored the source retry deadline or requeued an invalid image | [Three delayed retries and three terminal rejection cases](../../tests/typography.integration.test.ts) |
+| `cf2739f9` | A remote worker could claim a job requiring a local file | [Pending and exhausted local jobs with both worker selections](../../tests/typography.integration.test.ts) |
+| `8c540da1` | Scheduled revocation restricted a job but left its derived snapshot | [Revoke permission through scheduling, import and profile reads](../../tests/typography.integration.test.ts) |
+| `f79a5199` | An exact edition ignored later barcode observations | [Add, repeat and extend barcode evidence without creating aliases](../../tests/typography.integration.test.ts) |
+
+Thirteen more revisions have byte-identical changes to the affected implementations. For each group, the changed paths under server, scripts, src and shared match. Each file has the same bytes at both the parent and the fix as its counterpart. These are duplicate implementations, counted once in the replay table.
+
+| Replayed commit | Same implementation before and after |
+| --- | --- |
+| b3921177 | 6bf056a6 |
+| b28bccc0 | c76d4353 |
+| 0521c9b9 | 1122fc97 |
+| 3d61a5e5 | 91a928d5 |
+| 375ab7c7 | ddde4581, e21761f1, 0f010c78 |
+| 4de1e382 | 47f0f875, 33d30f14, f34f208e |
+| cf2739f9 | d18915c8, 8d7f3c9b |
+| 6960a09f | 46b6a993 |
 
 For the frame-rule replay, the parent parsed TSV inside its OCR subprocess wrapper. The replay feeds those same rows directly to the original parser body. For the shortlist, the replay applies the original nearest-12 selection to the same candidate stream. The two timeout replays use a simulated clock. Each row covers the described defect only.
 
@@ -304,3 +332,9 @@ The [raw environment](../../server/env.ts) derives 15 binding names from the exi
 For the test cleanup changes, the installed PGlite async disposer awaits close and the Vitest spy disposer calls mockRestore. Lexical scopes end at the old finally boundaries, including the inner digest spies before the next profile request. Exceptions still trigger cleanup. If a body and its cleanup both throw, explicit resource management retains both errors instead of masking the first. The test fails in either case. The catalog helper issues the same update and key predicate at 16 sites. The feedback helper preserves the owner, role, edition, text, kind and evidence. JSON serialization omits undefined evidence. All 399 previous Vitest names and results remained present, with one additional glyph property. For the historical timing replay, all 15 combinations failed on the parent of `d82caf09` and passed on the current implementation.
 
 The licensed font fixture generates the same face, hashes the same file and accepts the two original notice strings. Only the catalog tests add the display classification. Each test still owns its temporary directory. The shared TSV fixture produced byte-identical header and word rows for the four rule characters and the shared credit line. The scoring tests preserve the 250-observation sample and the 188- and 189-edition boundary cases. Reversing and duplicating those observations leaves the number of distinct editions and both threshold decisions unchanged.
+
+The grant tests run both permission changes during the digest, before the profile write. The spy is disposed before any subsequent read. The analysis cases check removal of the prior profile. The publication cases also check that the authorized job remains complete. The worker test still waits on the same file latch and examines status, result and lease after each mutation. The historical retention replay isolated the grant case because the older worker also lacked the input checks. Claim withdrawal now checks that the same single job reactivates for either role.
+
+Seven database cleanup actions use the same lexical boundaries as their former finally clauses. Each action is a closure, so the SQL builder is constructed on exit. Its async disposer awaits the query before control leaves the block, including on an assertion failure. As with the other disposers, a second failure preserves both errors. The profile reader now checks no-store before decoding every successful profile fixture. The shared artist job assertion still requires both the stale combined job and the single-role job at the stated status.
+
+Two isolated runs of the 56 database tests compared the expanded cases before and after extracting these helpers. All 1,559 logged SQL statements matched in order. All 90 deletes and catalog updates had identical arguments. Argument differences in 167 other calls were confined to 111 timestamps and repeated references to 33 distinct pairs of generated identifiers. A one-to-one mapping preserved each identifier's references, including nested JSON fields. This comparison covers the fixture refactor only.

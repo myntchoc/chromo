@@ -12,7 +12,7 @@ from catalog import UnusableSpecimen, digest
 from lettering import normalize
 from evaluate_perspective import project
 from recognize import (
-    DetectedLine, analyze, approved_artwork, compatible_fonts, detect_lines, glyph_bands, index_catalog,
+    DetectedLine, analyze, approved_artwork, compatible_fonts, covers, detect_lines, glyph_bands, index_catalog,
     longest_joined_run, normalize_perspective, observed_mask, ocr_line, original_bounds, parse_ocr_lines, rank_candidates,
     recover_title_stripe, retry_lines, role_of, select_match, shortlist_candidates, specimen_text,
     split_shared_credit, title_fragments,
@@ -88,6 +88,15 @@ class RecognitionTest(unittest.TestCase):
             self.assertEqual(len(list(private.glob("*.features.json"))), size)
             self.assertEqual(set(cold), set(fonts))
             self.assertTrue(all("general" in vector for vector in cold.values()))
+
+    def test_coverage_ignores_controls_and_range_order(self):
+        for size in (0, 1, 16, 17, 64):
+            spans = [[0x400 + 3 * i, 0x401 + 3 * i] for i in range(size)]
+            for ranges in (spans, spans[::-1], spans[::2] + [[0x400, 0x418]] + spans[1::2]):
+                points = {n for start, end in ranges for n in range(start, end + 1)}
+                for n in range(0x3ff, 0x4c2):
+                    text = chr(n) + "\n\u200b" + chr(n + 1)
+                    self.assertEqual(covers({"coverage": ranges}, text), {n, n + 1} <= points)
 
     def test_ranking_disables_non_ascii_specimens_without_raqm(self):
         font = {"scripts": ["Latn"], "coverage": [[65, 255]]}

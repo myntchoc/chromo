@@ -10,9 +10,11 @@ import re
 import subprocess
 import time
 import unicodedata as ud
+from bisect import bisect_left
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from itertools import accumulate, combinations, pairwise
+from itertools import accumulate, chain, combinations, pairwise
+from operator import itemgetter, sub
 from pathlib import Path
 from statistics import median
 
@@ -712,10 +714,11 @@ def ink_sum(image):
 def stats(mask):
     width, rows = 48, 24
     sample = mask.resize((width, rows), Image.Resampling.BOX)
-    data = tuple(value / 255 for value in sample.get_flattened_data())
+    data = tuple(map(INTENSITY.__getitem__, sample.get_flattened_data()))
     horizontal = [data[i:i + width] for i in range(0, width * rows, width)]
     density = sum(data) / len(data)
-    stroke = sum(abs(a - b) for row in horizontal for a, b in pairwise(row)) / len(data)
+    differences = (map(sub, row, row[1:]) for row in horizontal)
+    stroke = sum(map(abs, chain.from_iterable(differences))) / len(data)
     bars = tuple(sum(sum(row) for row in horizontal[i:i + 6]) / (6 * width) for i in range(0, rows, 6))
     spaces = sum(max(col) < .25 for col in zip(*horizontal)) / width
     return (density, stroke, spaces, *bars)
@@ -772,8 +775,24 @@ def index_catalog(root, registry):
 
 
 def covers(font, text):
-    return all(ud.category(char) in ("Cf", "Cc") or any(start <= ord(char) <= end for start, end in font["coverage"])
-               for char in text)
+    low, high = 0, -1
+    for char in text:
+        point = ord(char)
+        if low <= point <= high or ud.category(char) in ("Cf", "Cc"):
+            continue
+        ranges = font["coverage"]
+        # Probe the ordered catalog, then scan on a miss for overlapping or unordered ranges.
+        if len(ranges) > 16 and point > ranges[3][1]:
+            index = bisect_left(ranges, point, key=itemgetter(1))
+            if index < len(ranges) and ranges[index][0] <= point <= ranges[index][1]:
+                low, high = ranges[index]
+                continue
+        for low, high in ranges:
+            if low <= point <= high:
+                break
+        else:
+            return False
+    return True
 
 
 def compatible_fonts(fonts, index, text):

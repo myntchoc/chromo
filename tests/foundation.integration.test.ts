@@ -142,26 +142,22 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
       readFile("./drizzle/0001_lyric_readability.sql", "utf8"),
       readFile("./drizzle/0002_lyric_source_preferences.sql", "utf8"),
     ]);
-    const older = new PGlite();
-    try {
-      await older.exec(foundation);
-      await older.exec(`
+    await using older = new PGlite();
+    await older.exec(foundation);
+    await older.exec(`
         insert into user_profiles (clerk_user_id) values ('user_existing');
         insert into user_preferences (clerk_user_id, preferences_version, reduced_motion, theme_intensity)
           values ('user_existing', 3, true, 'low');
       `);
-      await older.exec(readability);
-      await older.exec(sources);
-      expect((await older.query(`
+    await older.exec(readability);
+    await older.exec(sources);
+    expect((await older.query(`
         select preferences_version, reduced_motion, theme_intensity, high_contrast, prefer_reading_font, disabled_lyric_providers
         from user_preferences
       `)).rows).toEqual([{
-        preferences_version: 3, reduced_motion: true, theme_intensity: "low", high_contrast: false, prefer_reading_font: false,
-        disabled_lyric_providers: [],
-      }]);
-    } finally {
-      await older.close();
-    }
+      preferences_version: 3, reduced_motion: true, theme_intensity: "low", high_contrast: false, prefer_reading_font: false,
+      disabled_lyric_providers: [],
+    }]);
   });
 
   it("rejects missing and cookie-only credentials, without requiring bindings", async () => {

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { eq, inArray, sql } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { z } from "zod";
@@ -21,7 +22,7 @@ import { createTypographyDiscoveryBatch, type TypographyKnowledgeProvider } from
 import { lookupMusicBrainzRelease } from "../server/typography-musicbrainz";
 import type { Env } from "../server/env";
 import { userId } from "../shared/contracts";
-import { type AlbumTypographyProfile, type KnowledgeClaim, type ReleaseEdition, coverFontCatalog, neutralDirection, preferredFontHash, profileResponse, renderingFont, typographyRoles } from "../shared/typography";
+import { type AlbumTypographyProfile, type KnowledgeClaim, type ReleaseEdition, coverFontCatalog, fontCovers, glyphTest, neutralDirection, preferredFontHash, profileResponse, renderingFont, typographyRoles } from "../shared/typography";
 import { mockFetch } from "./mock-fetch";
 
 const profileBody = z.object({ profile: profileResponse });
@@ -57,8 +58,15 @@ const payload = (owner: string, value: unknown) => ({
   body: JSON.stringify({ release: release.key, role: "album-title", value }),
 });
 
+const updateFont = (key: string, values: PgUpdateSetSource<typeof typographyCatalog>) =>
+  db.update(typographyCatalog).set(values).where(eq(typographyCatalog.key, key));
 const jobsFor = (key: string) => db.select().from(typographyJobs).where(eq(typographyJobs.editionKey, key));
 const readProfile = async (path: string) => profileBody.parse(await (await request(path)).json()).profile;
+const feedback = (owner: string, release: string, kind: "factual-correction" | "rendering-quality", text: string, evidence?: string) =>
+  request("feedback", {
+    method: "POST", headers: { authorization: `Bearer ${owner}`, "content-type": "application/json" },
+    body: JSON.stringify({ release, role: "album-title", kind, text, evidence }),
+  });
 
 async function importManifest(path: string, manifest: object) {
   await writeFile(path, JSON.stringify(manifest));
@@ -168,7 +176,7 @@ it("searches and fetches pinned licensed fonts on demand without storing their b
     expect((await request(path, { headers: { "if-none-match": `"${hash}"` } })).status).toBe(304);
     upstream.mockResolvedValueOnce(new Response("wrong bytes"));
     expect((await request(path)).status).toBe(503);
-    await db.update(typographyCatalog).set({ active: false }).where(eq(typographyCatalog.key, key));
+    await updateFont(key, { active: false });
     expect((await request(path, { headers: { "if-none-match": `"${hash}"` } })).status).toBe(404);
     expect(upstream).toHaveBeenCalledTimes(2);
   } finally {
@@ -422,37 +430,30 @@ it("retries MusicBrainz after failed responses but reuses a confirmed empty resu
 
 it("preserves completed jobs from before the role-scope migration", async () => {
   const root = await fixtureDirectory("legacy-migrations");
-  const legacyEngine = new PGlite();
+  await using legacyEngine = new PGlite();
   const legacyDb = drizzle(legacyEngine);
-  try {
-    await cp("drizzle", root, { recursive: true });
-    const journalPath = join(root, "meta", "_journal.json");
-    const journal = z.object({ entries: z.array(z.object({ tag: z.string() }).passthrough()) }).passthrough()
-      .parse(JSON.parse(await readFile(journalPath, "utf8")));
-    const scopeMigration = journal.entries.findIndex(({ tag }) => tag === "0007_typography_job_role_scopes");
-    expect(scopeMigration).toBeGreaterThan(0);
-    await writeFile(journalPath, JSON.stringify({ ...journal, entries: journal.entries.slice(0, scopeMigration) }));
-    await migrate(legacyDb, { migrationsFolder: root });
-    await legacyDb.insert(typographyEditions).values({ key: release.key, release });
-    const result = { model: "tesseract-glyph-shape-v12", catalogVersion: catalog, artworkHash: artwork, regions: [] };
-    await legacyDb.execute(sql`
+  await cp("drizzle", root, { recursive: true });
+  const journalPath = join(root, "meta", "_journal.json");
+  const journal = z.object({ entries: z.array(z.object({ tag: z.string() }).passthrough()) }).passthrough()
+    .parse(JSON.parse(await readFile(journalPath, "utf8")));
+  const scopeMigration = journal.entries.findIndex(({ tag }) => tag === "0007_typography_job_role_scopes");
+  expect(scopeMigration).toBeGreaterThan(0);
+  await writeFile(journalPath, JSON.stringify({ ...journal, entries: journal.entries.slice(0, scopeMigration) }));
+  await migrate(legacyDb, { migrationsFolder: root });
+  await legacyDb.insert(typographyEditions).values({ key: release.key, release });
+  const result = { model: "tesseract-glyph-shape-v12", catalogVersion: catalog, artworkHash: artwork, regions: [] };
+  await legacyDb.execute(sql`
       insert into typography_jobs (id, edition_key, artwork_hash, catalog_version, model_version, status, result)
       values ('legacy-completed', ${release.key}, ${artwork}, ${catalog}, ${result.model}, 'completed', ${JSON.stringify(result)}::jsonb)
     `);
 
-    await migrate(legacyDb, { migrationsFolder: "drizzle" });
-    const [job] = await legacyDb.select().from(typographyJobs).where(eq(typographyJobs.id, "legacy-completed"));
-    expect(job).toMatchObject({ status: "completed", result, roleScope: ["album-title", "artist-name"] });
-  } finally {
-    await legacyEngine.close();
-  }
+  await migrate(legacyDb, { migrationsFolder: "drizzle" });
+  const [job] = await legacyDb.select().from(typographyJobs).where(eq(typographyJobs.id, "legacy-completed"));
+  expect(job).toMatchObject({ status: "completed", result, roleScope: ["album-title", "artist-name"] });
 });
 
 it("reuses an explicitly linked edition and keeps alternate artwork separate", async () => {
-  const get = async (provider: string, id: string) => {
-    const data = await (await request(`profile?provider=${provider}&id=${id}`)).json();
-    return profileBody.parse(data).profile;
-  };
+  const get = (provider: string, id: string) => readProfile(`profile?provider=${provider}&id=${id}`);
   const [apple, spotify, alternate] = await Promise.all([
     get("apple", "a123"), get("spotify", "s123"), get("youtube", "alternate"),
   ]);
@@ -532,16 +533,16 @@ it("falls through when Tavily is unavailable and looks up a known edition withou
 });
 
 it("resolves corroborating references only when all agree on the active edition", async () => {
-  const both = await request("profile?provider=spotify&id=s123&provider=apple&id=a123");
-  expect(profileBody.parse(await both.json()).profile.edition.key).toBe(release.key);
-  const repeated = await request("profile?provider=spotify&id=s123&provider=spotify&id=s123");
-  expect(profileBody.parse(await repeated.json()).profile.edition.key).toBe(release.key);
-  const otherEdition = await request("profile?provider=spotify&id=s123&provider=youtube&id=alternate");
-  expect(await otherEdition.json()).toEqual({ profile: null });
-  const unknown = await request("profile?provider=spotify&id=s123&provider=apple&id=unknown");
-  expect(await unknown.json()).toEqual({ profile: null });
-  expect(await request("profile?provider=spotify&id=s123&id=unpaired")).toHaveProperty("status", 400);
-  expect(await request("profile?provider=spotify&id=s123&provider=barcode&id=4006381333932")).toHaveProperty("status", 400);
+  const base = "profile?provider=spotify&id=s123&";
+  for (const match of ["provider=apple&id=a123", "provider=spotify&id=s123"]) {
+    expect((await readProfile(base + match)).edition.key).toBe(release.key);
+  }
+  for (const miss of ["provider=youtube&id=alternate", "provider=apple&id=unknown"]) {
+    expect(await (await request(base + miss)).json()).toEqual({ profile: null });
+  }
+  for (const invalid of ["id=unpaired", "provider=barcode&id=4006381333932"]) {
+    expect(await request(base + invalid)).toHaveProperty("status", 400);
+  }
 });
 
 it("scopes the original BRAT lettering to its cover edition and retires shared Apple aliases", async () => {
@@ -751,13 +752,8 @@ it("persists provenance-rich claim revisions without overwriting reviewed histor
   expect((await repo.profile({ provider: "apple", id: "a123" }))?.edition.key).toBe(release.key);
   expect(await listTypographyClaimHistory(db, revisionRelease.key, 25)).toHaveLength(2);
 
-  expect((await request("feedback", {
-    method: "POST", headers: { authorization: "Bearer user_rollback", "content-type": "application/json" },
-    body: JSON.stringify({
-      release: revisionRelease.key, role: "album-title", kind: "factual-correction",
-      text: "The revised evidence requires correction.",
-    }),
-  })).status).toBe(201);
+  expect((await feedback("user_rollback", revisionRelease.key, "factual-correction",
+    "The revised evidence requires correction.")).status).toBe(201);
   const [report] = await listTypographyCorrections(db, revisionRelease.key, 25);
   if (!report) throw new Error("Correction was not stored");
   const withdrawal = {
@@ -799,17 +795,15 @@ it("publishes community evidence only after matching operator review", async () 
   const editionManifest = { ...release, key, artworkHash: null, references: [reference] };
   const evidence = "https://foundry.example/reviewed-community-source";
   const profilePath = `profile?provider=spotify&id=${reference.id}`;
-  await db.insert(typographyEditions).values({
-    key, release: editionManifest,
-  });
+  await db.insert(typographyEditions).values({ key, release: editionManifest });
   cleanupEdition(key);
   await db.insert(typographyReferences).values({ key: `spotify:${reference.id}`, editionKey: key });
-  const submitted = await request("feedback", {
-    method: "POST", headers: { authorization: "Bearer user_community", "content-type": "application/json" },
-    body: JSON.stringify({ release: key, role: "album-title", kind: "factual-correction", text: "The foundry names the typeface.", evidence }),
-  });
-  expect(submitted.status).toBe(201);
-  const { id } = z.object({ id: z.uuid() }).parse(await submitted.json());
+  async function submit(text: string) {
+    const response = await feedback("user_community", key, "factual-correction", text, evidence);
+    expect(response.status).toBe(201);
+    return z.object({ id: z.uuid() }).parse(await response.json()).id;
+  }
+  const id = await submit("The foundry names the typeface.");
   const before = await readProfile(profilePath);
   expect(before.roles["album-title"]?.identification).toBeUndefined();
   const review = {
@@ -845,12 +839,7 @@ it("publishes community evidence only after matching operator review", async () 
   await expect(listTypographyCorrections(db, key, 25, "pending")).resolves.toEqual([]);
   expect(await listTypographyCorrections(db, key, 25)).toMatchObject([{ id, status: "accepted" }]);
 
-  const second = await request("feedback", {
-    method: "POST", headers: { authorization: "Bearer user_community", "content-type": "application/json" },
-    body: JSON.stringify({ release: key, role: "album-title", kind: "factual-correction", text: "Please reconsider this attribution.", evidence }),
-  });
-  expect(second.status).toBe(201);
-  const { id: rejectedId } = z.object({ id: z.uuid() }).parse(await second.json());
+  const rejectedId = await submit("Please reconsider this attribution.");
   const rejection = {
     action: "reject", reportId: rejectedId, reviewerId: "fixture-reviewer",
     reviewedOn: "2026-12-11", reason: "The report contains no new evidence for this edition.",
@@ -884,15 +873,13 @@ it("reads current profile inputs together before reusing the persisted snapshot"
   expect(await instrumented.profile(reference)).toEqual(previous);
   expect(statements).toHaveLength(3);
 
-  await db.update(typographyCatalog).set({ catalogVersion: "b".repeat(64) })
-    .where(eq(typographyCatalog.key, "closed.regular"));
+  await updateFont("closed.regular", { catalogVersion: "b".repeat(64) });
   try {
     const mixedCatalog = await instrumented.profile(reference);
     expect(mixedCatalog?.catalogVersion).toBeNull();
     expect(mixedCatalog?.id).not.toBe(previous?.id);
   } finally {
-    await db.update(typographyCatalog).set({ catalogVersion: catalog })
-      .where(eq(typographyCatalog.key, "closed.regular"));
+    await updateFont("closed.regular", { catalogVersion: catalog });
   }
   expect(await instrumented.profile(reference)).toEqual(previous);
 });
@@ -906,8 +893,7 @@ it("keeps restricted verified identification and font delivery independent", asy
   });
   const profileResponse = await request("profile?provider=apple&id=a123");
   expect(profileResponse.headers.get("cache-control")).toBe("no-store");
-  const body = await profileResponse.json();
-  const title = profileBody.parse(body).profile.roles["album-title"];
+  const title = profileBody.parse(await profileResponse.json()).profile.roles["album-title"];
   expect(title?.identification?.status).toBe("verified");
   expect(title?.identification?.fontId).toBe("closed.regular");
   expect(title?.originalDelivery).toBe("no-delivery-asset");
@@ -923,11 +909,11 @@ it("keeps restricted verified identification and font delivery independent", asy
   expect(await response.text()).toBe("wOF2");
   const conditional = { headers: { "if-none-match": `"unrelated", W/${etag}` } };
   expect(await request(`asset?hash=${asset}`, conditional)).toHaveProperty("status", 304);
-  await db.update(typographyCatalog).set({ active: false }).where(eq(typographyCatalog.key, "open.regular"));
+  await updateFont("open.regular", { active: false });
   try {
     expect(await request(`asset?hash=${asset}`, conditional)).toHaveProperty("status", 404);
   } finally {
-    await db.update(typographyCatalog).set({ active: true }).where(eq(typographyCatalog.key, "open.regular"));
+    await updateFont("open.regular", { active: true });
   }
 });
 
@@ -953,8 +939,7 @@ it("renders only a covered and authorized reviewed substitute for the attributed
         reviewedOn: "2026-12-11", note: "Official attribution for this edition.",
       } }],
     });
-    await db.update(typographyCatalog).set({ entry: sql`entry || '{"familyId":"fixture-original"}'::jsonb` })
-      .where(eq(typographyCatalog.key, "closed.regular"));
+    await updateFont("closed.regular", { entry: sql`entry || '{"familyId":"fixture-original"}'::jsonb` });
     const related = { family: "Fixture Family", variant: "Medium", classification: "display", familyId: "fixture-original",
       weight: 500, italic: false, scripts: ["Latn"], languages: ["en"], coverage: [[32, 126]], axes: [] };
     await db.insert(typographyCatalog).values([
@@ -977,11 +962,9 @@ it("renders only a covered and authorized reviewed substitute for the attributed
     expect((await repo.profile({ provider: "youtube", id: "alternate" }))?.roles["album-title"]?.substitute).toBeUndefined();
     expect(await request("font?id=closed.regular")).toHaveProperty("status", 404);
 
-    await db.update(typographyCatalog).set({ entry: sql`entry || '{"coverage":[[65,65]]}'::jsonb` })
-      .where(eq(typographyCatalog.key, "open.regular"));
+    await updateFont("open.regular", { entry: sql`entry || '{"coverage":[[65,65]]}'::jsonb` });
     expect((await repo.profile(reference))?.roles["album-title"]?.method).toBe("neutral-fallback");
-    await db.update(typographyCatalog).set({ entry: sql`entry || '{"coverage":[[32,126]]}'::jsonb`, active: false })
-      .where(eq(typographyCatalog.key, "open.regular"));
+    await updateFont("open.regular", { entry: sql`entry || '{"coverage":[[32,126]]}'::jsonb`, active: false });
     const withdrawn = await repo.profile(reference);
     expect(withdrawn?.id).not.toBe(selected?.id);
     expect(withdrawn?.roles["album-title"]).toMatchObject({
@@ -989,27 +972,43 @@ it("renders only a covered and authorized reviewed substitute for the attributed
     });
     expect(await request(`asset?hash=${asset}`)).toHaveProperty("status", 404);
 
-    await db.update(typographyCatalog).set({ active: true }).where(eq(typographyCatalog.key, "open.regular"));
+    await updateFont("open.regular", { active: true });
     await db.update(typographyKnowledge).set({ active: false }).where(eq(typographyKnowledge.editionKey, key));
     const noAttribution = await repo.profile(reference);
     expect(noAttribution?.roles["album-title"]?.substitute).toBeUndefined();
     expect(noAttribution?.roles["album-title"]?.identification).toBeUndefined();
   } finally {
     await db.delete(typographyCatalog).where(inArray(typographyCatalog.key, ["related.medium", "related.italic", "related.uncovered"]));
-    await db.update(typographyCatalog).set({ entry: sql`entry - 'familyId'` })
-      .where(eq(typographyCatalog.key, "closed.regular"));
-    await db.update(typographyCatalog).set({ entry: sql`entry || '{"coverage":[[32,126]]}'::jsonb`, active: true })
-      .where(eq(typographyCatalog.key, "open.regular"));
+    await updateFont("closed.regular", { entry: sql`entry - 'familyId'` });
+    await updateFont("open.regular", { entry: sql`entry || '{"coverage":[[32,126]]}'::jsonb`, active: true });
     await db.delete(typographyEditions).where(eq(typographyEditions.key, key));
+  }
+});
+
+it("matches inclusive glyph ranges regardless of range order or earlier lookups", () => {
+  const ranges: [number, number][] = Array.from({ length: 64 }, (_, i) => [65536 + i * 4, 65537 + i * 4]);
+  const points = ranges.flat().reverse();
+  const variants: typeof ranges[] = [ranges, [...ranges].reverse(),
+    [[65540, 65586], ...ranges], [...ranges.slice(0, 18), [4, 3], ...ranges.slice(19)]];
+  for (const coverage of variants) for (const size of [16, 17, points.length]) {
+    const chars = points.slice(0, size).map(code => String.fromCodePoint(code));
+    const covered = (char: string) => {
+      const code = char.codePointAt(0) ?? 0;
+      return coverage.some(([a, b]) => a <= code && code <= b);
+    };
+    expect(fontCovers({ coverage }, `${chars.join("")}\u200b\ufe0f`)).toBe(chars.every(covered));
+    chars.push(String.fromCodePoint(65538), ...chars.slice(0, 3));
+    expect(chars.filter(glyphTest(coverage, chars.length))).toEqual(chars.filter(covered));
+    expect(fontCovers({ coverage }, chars.join(""))).toBe(false);
   }
 });
 
 it("serves only active font subsets and selects them for covered text", async () => {
   const compact = "2".repeat(64);
   await db.insert(typographyAssets).values({ hash: compact, contentType: "font/woff2", bytesBase64: "d09GMg==" });
-  await db.update(typographyCatalog).set({
+  await updateFont("open.regular", {
     entry: sql`entry || ${JSON.stringify({ subset: { sha256: compact, coverage: [[65, 65]] } })}::jsonb`,
-  }).where(eq(typographyCatalog.key, "open.regular"));
+  });
   try {
     const body = await (await request("font?id=open.regular")).json();
     const { font } = z.object({ font: renderingFont }).parse(body);
@@ -1017,11 +1016,10 @@ it("serves only active font subsets and selects them for covered text", async ()
     expect(preferredFontHash(font, "AB")).toBe(asset);
     expect(preferredFontHash(font, "A\ufe00")).toBe(asset);
     expect(await request(`asset?hash=${compact}`)).toHaveProperty("status", 200);
-    await db.update(typographyCatalog).set({ active: false }).where(eq(typographyCatalog.key, "open.regular"));
+    await updateFont("open.regular", { active: false });
     expect(await request(`asset?hash=${compact}`)).toHaveProperty("status", 404);
   } finally {
-    await db.update(typographyCatalog).set({ active: true, entry: sql`entry - 'subset'` })
-      .where(eq(typographyCatalog.key, "open.regular"));
+    await updateFont("open.regular", { active: true, entry: sql`entry - 'subset'` });
   }
 });
 
@@ -1060,7 +1058,7 @@ it("uses authorized lettering only in its exact edition role and keeps conflicti
   const id = createHash("sha256").update(JSON.stringify(snapshot)).digest("hex");
   const resolvedAt = "2026-12-10T00:00:00.000Z";
   await db.insert(typographyProfiles).values({ id, editionKey: release.key, profile: { id, resolvedAt, ...snapshot } });
-  const { profile } = profileBody.parse(await (await request("profile?provider=apple&id=a123")).json());
+  const profile = await readProfile("profile?provider=apple&id=a123");
   expect(profile.id).toBe(id);
   expect(profile.resolvedAt).toBe(resolvedAt);
   expect(profile.roles["album-title"]?.identification?.status).toBe("conflicting");
@@ -1525,8 +1523,7 @@ it("merges scoped results and supersedes a cached inference without losing its e
     for (const char of [...missing, undefined]) {
       const code = char?.charCodeAt(0);
       const coverage = code === undefined ? [[65, 90]] : [[0, code - 1], [code + 1, 126]];
-      await db.update(typographyCatalog).set({ entry: { ...licensed.entry, coverage } })
-        .where(eq(typographyCatalog.key, licensed.key));
+      await updateFont(licensed.key, { entry: { ...licensed.entry, coverage } });
       const { roles } = await readProfile(profilePath);
       for (const role of ["album-title", "artist-name"] as const) {
         if (char === undefined || labels[role].includes(char)) {
@@ -1538,7 +1535,7 @@ it("merges scoped results and supersedes a cached inference without losing its e
       }
     }
   } finally {
-    await db.update(typographyCatalog).set({ entry: licensed.entry }).where(eq(typographyCatalog.key, licensed.key));
+    await updateFont(licensed.key, { entry: licensed.entry });
   }
   const reviewedFontId = "fixture-reviewed-title.regular";
   await db.insert(typographyCatalog).values({ ...licensed, key: reviewedFontId,
@@ -1619,30 +1616,26 @@ it("purges OCR jobs and derived profile snapshots when artwork permission is wit
 
   await restore();
   const digest = crypto.subtle.digest.bind(crypto.subtle);
-  const pauseBeforeSnapshot = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (algorithm, data) => {
-    await importRelease(db, withdrawalManifest);
-    return digest(algorithm, data);
-  });
-  try {
+  {
+    using _pauseBeforeSnapshot = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (algorithm, data) => {
+      await importRelease(db, withdrawalManifest);
+      return digest(algorithm, data);
+    });
     expect((await repo.profile(reference))?.recognition ?? null).toBeNull();
     await expectPurged();
-  } finally {
-    pauseBeforeSnapshot.mockRestore();
   }
 
   for (const cached of [true, false]) {
     await restore();
     if (cached) expect((await repo.profile(reference))?.recognition).toEqual(result);
     else await db.delete(typographyProfiles).where(eq(typographyProfiles.id, original.id));
-    const withdrawPublication = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (algorithm, data) => {
-      await db.update(typographyEditions).set({ artworkGrant: { ...grant, publishEvidence: false } })
-        .where(eq(typographyEditions.key, key));
-      return digest(algorithm, data);
-    });
-    try {
+    {
+      using _withdrawPublication = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (algorithm, data) => {
+        await db.update(typographyEditions).set({ artworkGrant: { ...grant, publishEvidence: false } })
+          .where(eq(typographyEditions.key, key));
+        return digest(algorithm, data);
+      });
       expect((await repo.profile(reference))?.recognition ?? null).toBeNull();
-    } finally {
-      withdrawPublication.mockRestore();
     }
     expect(await repo.profile(reference)).toMatchObject({ modelVersion: typographyModelVersion, recognition: null });
     if (!cached) await expectPurged();
@@ -1710,29 +1703,22 @@ it("reads the latest scoped and existing edition overrides for the signed-in acc
 });
 
 it("keeps factual reports separate from reviewed knowledge", async () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    expect((await request("feedback", {
-      method: "POST", headers: { authorization: "Bearer user_alice", "content-type": "application/json" },
-      body: JSON.stringify({ release: release.key, role: "album-title", kind: "factual-correction", text: "Designer confirmed a different typeface.", evidence: "https://foundry.example/correction" }),
-    })).status).toBe(201);
-    const corrections = await listTypographyCorrections(db, release.key, 25);
-    expect(corrections).toHaveLength(1);
-    expect(corrections[0]?.report).toMatchObject({
-      kind: "factual-correction", role: "album-title", evidence: "https://foundry.example/correction",
-    });
-    expect(corrections[0]).not.toHaveProperty("owner");
-    await expect(listTypographyCorrections(db, "unrelated.release", 25)).resolves.toEqual([]);
-    const profile = await readProfile("profile?provider=apple&id=a123");
-    expect(profile.roles["album-title"]?.identification?.fontId).toBe("closed.regular");
-  } finally { warn.mockRestore(); }
+  using _warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  expect((await feedback("user_alice", release.key, "factual-correction",
+    "Designer confirmed a different typeface.", "https://foundry.example/correction")).status).toBe(201);
+  const corrections = await listTypographyCorrections(db, release.key, 25);
+  expect(corrections).toHaveLength(1);
+  expect(corrections[0]?.report).toMatchObject({
+    kind: "factual-correction", role: "album-title", evidence: "https://foundry.example/correction",
+  });
+  expect(corrections[0]).not.toHaveProperty("owner");
+  await expect(listTypographyCorrections(db, "unrelated.release", 25)).resolves.toEqual([]);
+  const profile = await readProfile("profile?provider=apple&id=a123");
+  expect(profile.roles["album-title"]?.identification?.fontId).toBe("closed.regular");
 });
 
 it("enforces a rolling hourly feedback quota per account", async () => {
-  const submit = (owner: string) => request("feedback", {
-    method: "POST", headers: { authorization: `Bearer ${owner}`, "content-type": "application/json" },
-    body: JSON.stringify({ release: release.key, role: "album-title", kind: "rendering-quality", text: "Title spacing is uneven." }),
-  });
+  const submit = (owner: string) => feedback(owner, release.key, "rendering-quality", "Title spacing is uneven.");
   const account = "user_feedbackquota";
   const responses = await Promise.all(Array.from({ length: 12 }, () => submit(account)));
   expect(responses.map(({ status }) => status).sort()).toEqual([...Array<number>(10).fill(201), 429, 429]);

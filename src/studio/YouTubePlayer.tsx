@@ -273,7 +273,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
   }, [lyrics, durationMs]);
   const readingStyle = useReadingFonts(lyrics ?? noLyrics, title);
   const lyricsTypography = useLyricTypographyPreferences(edition, lyrics ?? noLyrics, getToken, scopes);
-  const roleFonts = useLyricRoleFonts(lyrics ?? noLyrics, profile, preferences.preferReadingFont, lyricsTypography.preferences);
+  const roleFonts = useLyricRoleFonts(lyricsTypography, profile, preferences.preferReadingFont);
   const visual = useMemo(() => ({ selected, family, track, trackFamily, roleFonts, coverFile, edition }),
     [selected, family, track, trackFamily, roleFonts, coverFile, edition]);
   const [previousVisual, setShown] = useState(visual);

@@ -449,9 +449,12 @@ describe("song timing preferences in browser storage", () => {
 
 describe("lyric typography and clock-driven motion", () => {
   it("keeps character-level timing for standalone Chinese graphemes", () => {
-    expect(renderedCueKind({ id: "han", kind: "words", startMs: 0, language: "zh-Hans",
-      words: [{ text: "清", startMs: 0 }, { text: "晨", startMs: 300 }],
-    })).toBe("words");
+    // d82caf09: a dictionary word may span multiple independently timed characters.
+    for (const text of ["清晨", "音乐", "城市", "中国", "天空"]) for (const delay of [1, 300, 1000]) {
+      expect(renderedCueKind({ id: "han", kind: "words", startMs: 0, language: "zh-Hans",
+        words: [{ text: text.slice(0, 1), startMs: 0 }, { text: text.slice(1), startMs: delay }],
+      })).toBe("words");
+    }
   });
   it("counts displayed graphemes instead of code units", () => {
     expect(lyricDensity("👩‍👩‍👧‍👦".repeat(16))).toBe("display");

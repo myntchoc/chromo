@@ -147,22 +147,18 @@ describe("YouTube playlist metadata adapter", () => {
   });
 
   it("checks playback for a playlist page that arrives after the batching target", async () => {
-    const clock = vi.spyOn(Date, "now").mockReturnValue(0);
-    try {
-      const transport = vi.fn<typeof fetch>()
-        .mockResolvedValueOnce(Response.json(playlistTitle))
-        .mockImplementationOnce(async () => {
-          clock.mockReturnValue(4001);
-          return Response.json({ items: [video] });
-        })
-        .mockResolvedValueOnce(Response.json({ items: [checkedVideo] }));
-      await expect(importYoutubePlaylist(id, "test_key", transport)).resolves.toMatchObject({
-        kind: "imported", completion: "complete",
-        playlist: { entries: [{ id: videoId, durationMs: 184_000, youtubeVideo: { embedAllowed: true } }] },
-      });
-    } finally {
-      clock.mockRestore();
-    }
+    using clock = vi.spyOn(Date, "now").mockReturnValue(0);
+    const transport = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(playlistTitle))
+      .mockImplementationOnce(async () => {
+        clock.mockReturnValue(4001);
+        return Response.json({ items: [video] });
+      })
+      .mockResolvedValueOnce(Response.json({ items: [checkedVideo] }));
+    await expect(importYoutubePlaylist(id, "test_key", transport)).resolves.toMatchObject({
+      kind: "imported", completion: "complete",
+      playlist: { entries: [{ id: videoId, durationMs: 184_000, youtubeVideo: { embedAllowed: true } }] },
+    });
   });
 
   function publisherVideos(rows: { title?: string; description: string; privacyStatus?: string }[]) {

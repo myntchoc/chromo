@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   type AlbumTypographyProfile, type ReleaseReference, type RenderingFont,
   type TypographyDirection, type TypographyOverride, type TypographyRole,
-  fontCovers, neutralDirection, preferredFontHash, profileResponse, renderingFont, typographyOverride, typographyRoles,
+  fontCovers, glyphTest, neutralDirection, preferredFontHash, profileResponse, renderingFont, typographyOverride, typographyRoles,
 } from "../../shared/typography";
 import { lineText, type Lyrics } from "../../shared/lyric-timeline";
 import { readSessionToken } from "../session-token";
@@ -507,9 +507,10 @@ export function useReadingFonts(lyrics: Lyrics, title: string) {
     for (const [id, { script, adjacent }] of needed) {
       async function load() {
         const asset = fontPayload.parse(await typographyJson(`font?id=${id}`, signal)).font;
-        const coveredScript = [...script].filter((char) => fontCovers(asset, char));
+        const supported = glyphTest(asset.coverage, script.size + adjacent.size);
+        const coveredScript = [...script].filter(supported);
         if (signal.aborted || !coveredScript.length) return;
-        const covered = [...coveredScript, ...[...adjacent].filter((char) => fontCovers(asset, char))].join("");
+        const covered = [...coveredScript, ...[...adjacent].filter(supported)].join("");
         const face = await loadPreferredFont(asset, preferredFontHash(asset, covered), releases, controller.signal);
         if (!controller.signal.aborted) setLoaded((before) => ({
           samples, fonts: [...(before?.samples === samples ? before.fonts : []), { id, name: face.family }],
@@ -573,7 +574,13 @@ export function useLyricTypographyPreferences(release: string | undefined, lyric
   return { samples, preferences: { "primary-lyrics": vocal, "secondary-lyrics": background, translation, romanization } };
 }
 
-function useLyricFace(text: string, automatic: RenderingFont | undefined, forceReading: boolean, fontId: string | undefined) {
+type LyricTypography = ReturnType<typeof useLyricTypographyPreferences>;
+
+function useLyricFace(role: LyricFontRole, { samples, preferences }: LyricTypography,
+  profile: AlbumTypographyProfile | null | undefined, forceReading: boolean) {
+  const text = samples[role].coverage;
+  const fontId = preferences[role].value?.fontId;
+  const automatic = profile?.roles[role]?.font;
   const manual = useSelectedFont(forceReading ? undefined : fontId);
   const reading = automatic && ["reading", "sans", "serif"].includes(automatic.classification) ? automatic : undefined;
   const font = useMemo(() => forceReading ? undefined : manual && fontCovers(manual, text) ? manual : reading,
@@ -581,17 +588,12 @@ function useLyricFace(text: string, automatic: RenderingFont | undefined, forceR
   return useTypographyFont(text ? font : undefined, text).family;
 }
 
-export function useLyricRoleFonts(lyrics: Lyrics, profile: AlbumTypographyProfile | null | undefined,
-  forceReading: boolean, preferences?: ReturnType<typeof useLyricTypographyPreferences>["preferences"]) {
-  const samples = useLyricFontSamples(lyrics);
-  const vocal = useLyricFace(samples["primary-lyrics"].coverage,
-    profile?.roles["primary-lyrics"]?.font, forceReading, preferences?.["primary-lyrics"].value?.fontId);
-  const background = useLyricFace(samples["secondary-lyrics"].coverage,
-    profile?.roles["secondary-lyrics"]?.font, forceReading, preferences?.["secondary-lyrics"].value?.fontId);
-  const translation = useLyricFace(samples.translation.coverage, profile?.roles.translation?.font,
-    forceReading, preferences?.translation.value?.fontId);
-  const romanization = useLyricFace(samples.romanization.coverage, profile?.roles.romanization?.font,
-    forceReading, preferences?.romanization.value?.fontId);
+export function useLyricRoleFonts(typography: LyricTypography, profile: AlbumTypographyProfile | null | undefined,
+  forceReading: boolean) {
+  const vocal = useLyricFace("primary-lyrics", typography, profile, forceReading);
+  const background = useLyricFace("secondary-lyrics", typography, profile, forceReading);
+  const translation = useLyricFace("translation", typography, profile, forceReading);
+  const romanization = useLyricFace("romanization", typography, profile, forceReading);
   return useMemo(() => {
     const style: Record<`--${string}`, string> = {};
     if (vocal) style["--vocal-role-font"] = `"${vocal}", var(--lyric-reading-family)`;

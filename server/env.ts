@@ -1,24 +1,11 @@
 import { z } from "zod";
 import { userId } from "../shared/contracts";
 
-export interface Env {
-  APP_ENV?: string;
-  APP_URL?: string;
+// Bindings arrive as optional raw strings, before validation and transforms.
+type ValidatedBinding = keyof AuthEnv | keyof MailEnv | keyof typeof databaseBindings.shape;
+export interface Env extends Partial<Record<ValidatedBinding, string>> {
   PREVIEW_ACCESS_DIGEST?: string;
-  ALLOWED_ORIGINS?: string;
-  DATABASE_URL?: string;
-  NEON_DATABASE_HOST?: string;
-  CLERK_PUBLISHABLE_KEY?: string;
-  CLERK_SECRET_KEY?: string;
-  CLERK_JWT_KEY?: string;
-  CLERK_ISSUER?: string;
-  CLERK_JWT_AUDIENCE?: string;
   ENABLE_EMAIL_SENDING?: string;
-  EMAIL_TEST_USER_ID?: string;
-  EMAIL_TEST_RECIPIENT?: string;
-  EMAIL_TEST_RUN_ID?: string;
-  RESEND_API_KEY?: string;
-  RESEND_FROM_EMAIL?: string;
   PLAYLIST_IMPORT_USER_ID?: string;
   TYPOGRAPHY_MUSICBRAINZ_ACCESS?: string;
   TYPOGRAPHY_MUSICBRAINZ_CONTACT?: string;

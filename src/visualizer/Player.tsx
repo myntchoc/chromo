@@ -330,7 +330,7 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
   const chosenAlbum = useSelectedFont(albumPreference.value?.fontId);
   const chosenTrack = useSelectedFont(trackPreference.value?.fontId);
   const provisional = options.theme ? undefined : artwork?.direction;
-  const roleFonts = useLyricRoleFonts(lyrics, typography, preferences.preferReadingFont, lyricsTypography.preferences);
+  const roleFonts = useLyricRoleFonts(lyricsTypography, typography, preferences.preferReadingFont);
   const albumDirection = useMemo(() => typographyPresentation(typography, "album-title", provisional, albumPreference.value, chosenAlbum, observedAlbum, album),
     [album, observedAlbum, albumPreference.value, chosenAlbum, provisional, typography]);
   const trackDirection = useMemo(() => typographyPresentation(typography, "track-title", provisional, trackPreference.value, chosenTrack, observedAlbum, track.title),

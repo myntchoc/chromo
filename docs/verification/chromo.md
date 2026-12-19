@@ -68,25 +68,40 @@ A separate check used rendered text on a solid RGB background. At 800 × 130 the
 
 With eight synthetic faces and the label `BBBBB`, median ranking time fell from 35.0 to 13.6 ms on Python 3.12 and from 35.4 to 13.1 ms on Python 3.11. These numbers include reading and rendering the specimens. They exclude OCR, catalog compilation and process startup. No additional heavy library import was introduced.
 
+### Font coverage
+
+Two local Node 24 runs compared [fontCovers](../../shared/typography.ts) against the original search. Range j contains the two points starting at 65536 + 3j. Character i, counting from one, uses the start of range (i × stride) modulo the range count. All queries were hits. Each run alternated implementation order over 15 batches, discarded the first two and took the median. The table reports time per call on synthetic text, excluding rendering and network time.
+
+| Ranges | Characters | Stride | Calls per batch | Original ms | Candidate ms | Speedup |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5,000 | 500 | 7 | 8 | 1.13–1.67 | 0.061–0.090 | 18.4× |
+| 25,000 | 1,000 | 21 | 1 | 12.75–18.76 | 0.176–0.214 | 72.5–87.6× |
+| 25,000 | 4,096 | 6 | 1 | 60.44–78.83 | 0.516–0.742 | 106.3–117.2× |
+| 25,000 | 8,192 | 3 | 1 | 174.91–186.37 | 0.969–1.173 | 158.9–180.6× |
+
+An earlier version checked the entire array up front. Ten characters at the start of a 5,000-range font took 22.36 µs instead of 1.10 µs. The final implementation uses direct search for at most 16 characters or 32 ranges. Short cases still showed small timing differences in both directions. One character near the end of 5,000 ranges took 6.89 versus 7.22 µs in the first run and 9.55 versus 9.01 µs in the second. There is no demonstrated speedup for every input.
+
 ### All handwritten code
 
-The goal is at most 18,249 lines. The baseline is 36,499. The working tree has 36,472, down 27 lines. The app group fell from 16,258 to 16,210. Tests rose from 12,300 to 12,326. Tools, workers and remaining configuration fell from 7,941 to 7,936.
+The goal is at most 18,249 lines. The baseline is 36,499. The working tree has 36,462, down 37 lines. The app group fell from 16,258 to 16,221. Tests rose from 12,300 to 12,305. Tools, workers and remaining configuration fell from 7,941 to 7,936.
 
 Count nonblank physical lines in tracked files plus new nonignored files, once per path. Include TS, TSX, CSS, Python, MJS, shell, YAML, HTML, JSONC, Dockerfiles, package and Python dependency manifests, TypeScript and CI policy configuration, public headers and routes, and the handwritten [feedback function](../../drizzle/0011_typography_feedback_quota.sql). Exclude generated Drizzle output, lockfiles, data, licenses, assets, documentation and ignored run artifacts. Strip CSS block comments and skip lines starting with a language comment marker after trimming. This is an estimate because multiline strings and mixed comments can resemble code. The app group includes src, server, functions, shared, the SQL function and index.html. The tests group includes tests and Python test modules.
 
-The two consolidation passes removed 388 and 22 net lines from the earlier 36,882-line candidate. The remaining gap is 18,223 lines. Repeated runs of at least six trimmed lines account for 52 surplus lines, down from 107 at baseline. Even keeping just one copy of each distinct trimmed baseline line would leave 27,555 lines, 9,306 above target. Such deletion would break the code. Reaching the goal requires changes beyond exact deduplication. No equivalence proof currently supports retiring the tested workflows or removing their assertions.
+Consolidation and the subsequent font changes removed 420 net lines from the earlier 36,882-line candidate. The remaining gap is 18,213 lines. Repeated runs of at least six trimmed lines account for 52 surplus lines, down from 107 at baseline. Even keeping just one copy of each distinct trimmed baseline line would leave 27,555 lines, 9,306 above target. Such deletion would break the code. Reaching the goal requires changes beyond exact deduplication. No equivalence proof currently supports retiring the tested workflows or removing their assertions.
 
 ## Verification boundary
 
-Local verification passed type checking, lint, migration checks, build, 399 Vitest cases, 90 typography tests with 50 subtests, ten archived runner tests and both Pages smoke modes. The eight Chromium and WebKit profiles each ran 109 browser cases. Of the 872 distinct combinations, 850 passed, 16 private mascot cases lacked local SVGs, and six non-desktop profiles skipped the desktop-only audio visualization. There were no browser failures. All 218 Chromium desktop and WebKit mobile combinations retained traces. Two complete runs matched by project, file, title and outcome. The subsequent server retry change was checked by unit, differential and Pages tests. The guest browser fixtures simulate provider requests.
+Local verification passed type checking, lint, migration checks, build, 400 Vitest cases, 90 typography tests with 50 subtests, ten archived runner tests and both Pages smoke modes. The eight Chromium and WebKit profiles each ran 109 browser cases. Of the 872 distinct combinations, 850 passed, 16 private mascot cases lacked local SVGs, and six non-desktop profiles skipped the desktop-only audio visualization. There were no browser failures. All 218 Chromium desktop and WebKit mobile combinations retained traces. Two complete runs matched by project, file, title and outcome. The subsequent server retry change was checked by unit, differential and Pages tests. The guest browser fixtures simulate provider requests.
 
-The managed Linux matrix, live provider behavior, deployment rehearsal and private 100-cover comparison remain unverified. The classifier changes have local differential coverage. The approved 4,201-face archive and its pinned digest were unavailable, so the managed 100-cover gate still applies before release. New timing checks do not cover every workflow. The existing build still warns about a JavaScript chunk over 500 kB.
+The latest local matrix combined the two traced profiles with three additional Chromium profiles and three WebKit profiles using a local silent output after the audio analyser. The desktop frequency test passed. The WebKit run was interrupted with three compact cases outstanding. Rerunning those three against the same guest build completed the inventory. The Linux matrix runs the repository tests without the local sound adjustment.
+
+Live provider behavior, deployment rehearsal and the private 100-cover comparison remain unverified. The classifier changes have local differential coverage. The approved 4,201-face archive and its pinned digest were unavailable, so the managed 100-cover gate still applies before release. New timing checks do not cover every workflow. The existing build still warns about a JavaScript chunk over 500 kB.
 
 ## Historical regressions
 
-The discovery inventory includes 556 reachable commits, 58 pull requests and one issue. Grouping the source, test and workflow changes by stable Git patch ID produced 378 groups and left 102 individual commits, including merges, outside that comparison. Of 263 commits flagged by subject, 254 mapped to 208 groups and nine remained individual. A subject match or repeated patch does not establish a distinct defect. After the replays, 170 groups flagged by subject and 108 more groups identified through tests still need review. The remaining 155 groups were outside those filters.
+The discovery inventory at baseline includes 556 reachable commits, 58 pull requests and one issue. Grouping the source, test and workflow changes by stable Git patch ID produced 378 groups and left 102 individual commits, including merges, outside that comparison. Of 263 commits flagged by subject, 254 mapped to 208 groups and nine remained individual. A subject match or repeated patch does not establish a distinct defect. After the replays, 169 groups flagged by subject and 108 more groups identified through tests still need review. The remaining 155 groups were outside those filters.
 
-Each row below failed with pre-fix logic in isolation and passed with current code. The replay substituted the affected module, function or decision from the fix's parent while retaining the current test harness. When old data shapes differed, the harness projected the old output onto the tested observation, such as text versus word spans. The cold-start replay called the original two-argument controller with the same CPU and memory inputs. The rows represent 47 revisions. Repeated fixes can share the same failing behavior. Both migration commits had the same pre-fix target code. The catalog number fixes cover two different evidence sources. Full historical coverage and discovery of all implicit rules remain open.
+Each row below failed with pre-fix logic in isolation and passed with current code. The replay substituted the affected module, function or decision from the fix's parent while retaining the current test harness. When old data shapes differed, the harness projected the old output onto the tested observation, such as text versus word spans. The cold-start replay called the original two-argument controller with the same CPU and memory inputs. The rows represent 48 revisions. Repeated fixes can share the same failing behavior. Both migration commits had the same pre-fix target code. The catalog number fixes cover two different evidence sources. Full historical coverage and discovery of all implicit rules remain open.
 
 | Fix | Failing behavior | Property |
 | --- | --- | --- |
@@ -104,6 +119,7 @@ Each row below failed with pre-fix logic in isolation and passed with current co
 | `caf3da2e` | Split titles went unrecognized | [Fragment geometry](../../typography/test_recognition.py) |
 | `b3921177` | A matching encrypted Clerk binding failed preflight | [Issuer, candidate host and branch tip](../../tests/pages-release-guard.test.mjs) |
 | `05e9bb33` | Reading the storage getter crashed Spotify return | [Blocked session storage](../../tests/playlist-batches.test.ts) |
+| `d82caf09` | Chinese character cues collapsed into a single line | [Five phrases at three timing gaps](../../tests/visualizer.test.ts) |
 | `e09d8a75` | Word spans broke contextual shaping | [Cue boundaries across six scripts](../../tests/lyric-properties.test.ts) |
 | `41a91212` | A font lacking required glyphs appeared as an available match | [Remove one glyph at a time](../../tests/typography.integration.test.ts) |
 | `2d39e279` | A modified face appeared as the original | [Separate treatment and base face](../../tests/typography.integration.test.ts) |
@@ -189,6 +205,18 @@ In [useTypographyFont](../../src/visualizer/typography.ts), let S be text after 
 
 Induct on committed renders. At the first render both versions select the same face and hash by the cases above. On each later render, every memo either recomputes those expressions or reuses the value for equal inputs. The effect depends on the same face identity and hash, so the same transitions start and release loads. For the same sequence of load outcomes, the displayed family and failure flag agree. Changing a face's coverage in place would invalidate this proof. Asset availability and scheduling across network requests are outside the claim.
 
+### Glyph coverage
+
+Let C be an immutable array accepted by [fontCoverage](../../shared/typography.ts). Membership for a code point q means that some pair (a, b) in C satisfies a ≤ q ≤ b. The schema bounds each endpoint and the array length, but allows inverted, overlapping and unsorted pairs. An unconditional binary search is unsound. For example, searching [(65, 65), (1, 1), (2, 2)] for 65 by discarding the lower half at the middle pair misses the first entry.
+
+For a batch, [glyphTest](../../shared/typography.ts) starts with scanned = 0 and previous = −1. The invariant is that the first scanned pairs are valid, disjoint and strictly increasing, and previous is their last upper endpoint or −1 for an empty prefix. An extension requires the next start to exceed previous and its end to be at least its start. Incrementing scanned and assigning that end preserves the invariant. All failure paths leave the prefix valid. Since each extension consumes one pair and the array length is at most 25,000, the scan terminates and midpoint addition fits in 32 bits.
+
+If q exceeds previous, the prefix cannot contain q. Otherwise the binary search keeps every possible prefix hit inside [low, high). A start greater than q excludes that pair and everything to its right. An end less than q excludes that pair and everything to its left. Each step strictly shrinks the interval or returns a witness. On a miss the loop examines the unseen suffix, even after a gap. It returns true only on a witness, falls back to the original existential test on any invalid extension, or exhausts the array. Thus each call agrees with the original for any earlier sequence of queries. Small batches use the original test directly. Both paths still accept default-ignorable characters. No index survives the batch.
+
+String iteration in fontCovers and the script and adjacent sets yields one code point per item. Filtering preserves order, and the same sequence passes to subset selection, including the variation-selector exception. Local comparisons included 10,000 generated batches, 46,875 lookups over every ordered triple of pairs with endpoints 65 through 69 followed by a sorted tail in three query orders, and 294 cases spanning the thresholds, maximum range count, lone surrogates and Unicode boundaries. The [persistent property](../../tests/typography.integration.test.ts) compares positive and negative coverage with linear search.
+
+Both players pass the result of useLyricTypographyPreferences for the same lyric object previously supplied to useLyricRoleFonts. For each role the two constructions started empty, traversed the same lines and annotations in order, retained the first nonempty preview and appended the same separator and NFC text. Induction on that sequence gives identical sample strings. Neither consumer writes to the result. Each of the four calls still selects the same role for the sample, override and published face, in the same hook order.
+
 ### Handoff counterexample
 
 The assertion that a forward handoff during an active cue requires a sample within 150 ms of the cue's start is false. A valid word cue starts at 1,000 ms with words at 1,500 and 1,600 ms. From 1,000 to 1,499 ms, [atLyricBoundary](../../src/visualizer/sources.ts) returns true. The first word has yet to start. At 1,600 ms it returns false even though only 100 ms have passed since the first word started. The second word is active. The [generated cases](../../tests/lyric-properties.test.ts) preserve both behaviors. No optimization may substitute a single cue-start comparison.
@@ -246,14 +274,18 @@ These arguments concern the actual functions in [recognize.py](../../typography/
 
 ## Source identity and test equivalence
 
-The following command identifies the 19 implementation files reviewed together. The expected result is `96eaed58c1e61a160d7b6752681e11e118869e594dcf6875f0986cf1611ee79c`. Recheck the affected arguments after any change.
+The following command identifies the 21 implementation files reviewed together. The expected result is `0f02d5e9cecfaf98174a7ccafcc6ddf1f60e666e6829ccfab18d90332dadd11a`. Recheck the affected arguments after any change.
 
 ```sh
 shasum -a 256 src/studio/{StudioViews.tsx,YouTubePlayer.tsx,apple-authorization.ts,youtube-authorization.ts,provider-sdk.ts} \
   src/visualizer/{Player.tsx,LyricStage.tsx,demo.ts,typography.ts} shared/lyric-timeline.ts \
-  server/{playlist-import,apple-playlists,spotify-playlists,youtube-playlists,retry-after,lrc-red,lrclib,unison}.ts typography/recognize.py | shasum -a 256
+  server/{playlist-import,apple-playlists,spotify-playlists,youtube-playlists,retry-after,lrc-red,lrclib,unison}.ts typography/recognize.py shared/typography.ts server/env.ts | shasum -a 256
 ```
 
 The shared playback prop type contains exactly the 16 identical declarations from the outer and inner props. Each intersection retains the other declarations, including different optionality for source readiness. Type checking passed and erasing the types produced identical JavaScript before and after that extraction. Inlining the [YouTube fixture](../../tests/browser/fixtures/playlist.ts) at each of ten sites gives the same four awaited actions in the same order. Every site passes its original URL, including the distinction between music and www hosts.
 
 The [fetch fixture](../../tests/mock-fetch.ts) queues one reply per argument in order, passing through existing responses and serializing plain objects once. The [upload helpers](../../tests/browser/fixtures/media.ts) preserve file names, payloads, exact input labels and media types. Each delayed action keeps its own promise and resolver. Import and lyric fixtures still install their routes before the actions they intercept. The typography helpers create separate directories, edition keys, fonts, reviewed faces and completed jobs with the test's original parameters. Cleanup hooks capture the corresponding paths and keys per test. The comparison against the previous candidate retained all 397 Vitest names and outcomes and added the deadline and lane properties. Matching inventories cannot by themselves prove every assertion equivalent.
+
+The [raw environment](../../server/env.ts) derives 15 binding names from the existing auth, database and mail schemas. The union applies optional string values before parsing. The other fields, including the queue, remain explicit. A TypeScript equality check compared the keys and the mapped property types of all 38 fields with the baseline interface. The emitted JavaScript was byte-identical with comments removed.
+
+For the test cleanup changes, the installed PGlite async disposer awaits close and the Vitest spy disposer calls mockRestore. Lexical scopes end at the old finally boundaries, including the inner digest spies before the next profile request. Exceptions still trigger cleanup. If a body and its cleanup both throw, explicit resource management retains both errors instead of masking the first. The test fails in either case. The catalog helper issues the same update and key predicate at 16 sites. The feedback helper preserves the owner, role, edition, text, kind and evidence. JSON serialization omits undefined evidence. All 399 previous Vitest names and results remained present, with one additional glyph property. For the historical timing replay, all 15 combinations failed on the parent of `d82caf09` and passed on the current implementation.

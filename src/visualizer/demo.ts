@@ -119,7 +119,12 @@ export function demoSources(track: DemoTrack): LyricCandidate[] {
   }];
 }
 
+// Only bundled pitches can retain a waveform. Each caller owns its Blob and URL.
+const waveforms = new Map<number, Blob | undefined>(demoTracks.map(({ midiRoot }) => [midiRoot, undefined]));
+
 export function demoAudio(midiRoot: number): Blob {
+  const cached = waveforms.get(midiRoot);
+  if (cached) return cached.slice(0, cached.size, cached.type);
   const sampleRate = 16_000;
   const sampleCount = demoDuration * sampleRate;
   const pcmBytes = sampleCount * 2;
@@ -151,5 +156,7 @@ export function demoAudio(midiRoot: number): Blob {
     const wave = Math.sin(2 * Math.PI * hz * beat) + 0.24 * Math.sin(4 * Math.PI * hz * beat);
     header.setInt16(44 + sample * 2, Math.round(wave * envelope * fade * 6_000), true);
   }
-  return new Blob([buffer], { type: "audio/wav" });
+  const audio = new Blob([buffer], { type: "audio/wav" });
+  if (waveforms.has(midiRoot)) waveforms.set(midiRoot, audio.slice(0, audio.size, audio.type));
+  return audio;
 }

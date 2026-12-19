@@ -8,6 +8,7 @@ import { consumeSpotifyImport, prepareSpotifyImport, rememberSpotifyImport, spot
 import { applePlaylistAlbumReference, playlistImportResult, type PlaylistImportResult, parsePlaylistExport, parsePlaylistLink, playlistEntryUrl, playlistOriginUrl } from "../shared/playlists";
 import { readSessionToken } from "../src/session-token";
 import { matchesExportDuration } from "../src/studio/local-audio-duration";
+import { mockFetch } from "./mock-fetch";
 
 const id = "PL0123456789_abcdef";
 const youtube = `https://music.youtube.com/playlist?list=${id}`;
@@ -110,11 +111,9 @@ describe("playlist URLs and exports", () => {
   });
 
   it("checks the selected file against the exported recording duration within two seconds", () => {
-    expect(matchesExportDuration(9, 9_000)).toBe(true);
-    expect(matchesExportDuration(11, 9_000)).toBe(true);
-    expect(matchesExportDuration(6.999, 9_000)).toBe(false);
-    expect(matchesExportDuration(12, 9_000)).toBe(false);
-    expect(matchesExportDuration(Infinity, 9_000)).toBe(false);
+    for (const seconds of [0, 6.999, 7, 9, 11, 11.001, 12, Infinity]) {
+      expect(matchesExportDuration(seconds, 9_000)).toBe(seconds >= 7 && seconds <= 11);
+    }
     expect(matchesExportDuration(0)).toBe(false);
     expect(matchesExportDuration(9)).toBe(true);
   });
@@ -130,11 +129,10 @@ const checkedVideo = { id: videoId, contentDetails: { duration: "PT3M4S" }, stat
 
 describe("YouTube playlist metadata adapter", () => {
   it("follows nextPageToken, preserves repeated positions and represents missing rows", async () => {
-    const transport = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json(playlistTitle))
-      .mockResolvedValueOnce(Response.json({ items: [video, missing], nextPageToken: "page-2" }))
-      .mockResolvedValueOnce(Response.json({ items: [checkedVideo] }))
-      .mockResolvedValueOnce(Response.json({ items: [{ ...video, id: "entry-3" }] }));
+    const transport = mockFetch(playlistTitle,
+      { items: [video, missing], nextPageToken: "page-2" },
+      { items: [checkedVideo] },
+      { items: [{ ...video, id: "entry-3" }] });
     const result = await importYoutubePlaylist(id, "test_key", transport);
     expect(result).toMatchObject({ kind: "imported", completion: "complete", playlist: { title: "Remote sample", entries: [
       { id: videoId, availability: "listed", channel: "Example channel", durationMs: 184_000, youtubeVideo: { embedAllowed: true } },
@@ -167,6 +165,17 @@ describe("YouTube playlist metadata adapter", () => {
     }
   });
 
+  function publisherVideos(rows: { title?: string; description: string; privacyStatus?: string }[]) {
+    const ids = rows.map((_, i) => `A1b2C3d4E5${i}`);
+    const items = rows.map(({ title = video.snippet.title }, i) => ({
+      ...video, id: `entry-${i}`, snippet: { ...video.snippet, title, resourceId: { videoId: ids[i] } },
+    }));
+    const details = rows.map(({ description, privacyStatus = "public" }, i) => ({
+      id: ids[i], snippet: { description }, status: { embeddable: true, privacyStatus },
+    }));
+    return mockFetch(playlistTitle, { items }, { items: details });
+  }
+
   it("preserves a single publisher recording link without treating unrelated links as an edition", async () => {
     const expected = "https://example.bandcamp.com/album/studio-recording";
     const other = "https://example.bandcamp.com/album/live-recording";
@@ -179,16 +188,9 @@ describe("YouTube playlist metadata adapter", () => {
       `Download the entire Studio Recording: ${alias.replace("https:", "http:")}`,
       `Download the audio files (mp3, wav): ${expected}`,
     ];
-    const ids = rows.map((_, index) => `A1b2C3d4E5${index}`);
-    const items = ids.map((videoId, index) => ({
-      ...video, id: `entry-${index}`, snippet: { ...video.snippet, resourceId: { videoId } },
-    }));
-    const transport = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json(playlistTitle))
-      .mockResolvedValueOnce(Response.json({ items }))
-      .mockResolvedValueOnce(Response.json({ items: rows.map((description, index) => ({
-        id: ids[index], snippet: { description }, status: { embeddable: true, privacyStatus: index === 3 ? "unlisted" : "public" },
-      })) }));
+    const transport = publisherVideos(rows.map((description, i) => ({
+      description, privacyStatus: i === 3 ? "unlisted" : "public",
+    })));
     const result = await importYoutubePlaylist(id, "test_key", transport);
     expect(result.kind === "imported" && result.playlist.entries.map((row) => row.youtubeVideo?.publisherAlbumUrl))
       .toEqual([expected, undefined, undefined, undefined, alias, expected]);
@@ -205,16 +207,7 @@ describe("YouTube playlist metadata adapter", () => {
       { title, description: `${caption} ${unrelated}`, expected: undefined },
       { title, description: `${caption} ${album}\nBuy this album: ${unrelated}`, expected: undefined },
     ];
-    const ids = cases.map((_, index) => `A1b2C3d4E5${index}`);
-    const transport = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json(playlistTitle))
-      .mockResolvedValueOnce(Response.json({ items: cases.map(({ title }, index) => ({
-        ...video, id: `entry-${index}`, snippet: { ...video.snippet, title, resourceId: { videoId: ids[index] } },
-      })) }))
-      .mockResolvedValueOnce(Response.json({ items: cases.map(({ description }, index) => ({
-        id: ids[index], snippet: { description }, status: { embeddable: true, privacyStatus: "public" },
-      })) }));
-
+    const transport = publisherVideos(cases);
     const result = await importYoutubePlaylist(id, "test_key", transport);
     expect(result.kind === "imported" && result.playlist.entries.map((row) => row.youtubeVideo?.publisherAlbumUrl))
       .toEqual(cases.map(({ expected }) => expected));
@@ -233,80 +226,69 @@ describe("YouTube playlist metadata adapter", () => {
     };
     const description = ({ title, artist, album, label, date }: typeof steveLacy) =>
       `Provided to YouTube by ${label}\n\n${title} · ${artist}\n\n${album}\n\n℗ ${date.slice(0, 4)} ${label}\n\nReleased on: ${date}\n\nAuto-generated by YouTube.`;
-    const staticDescription = description(steveLacy);
-    const cases: (typeof steveLacy & {
-      description: string;
-      expected?: { artist: string; album: string };
-      mismatchedOwner?: boolean;
-      mismatchedTitle?: boolean;
-      privacyStatus?: string;
-      liveBroadcastContent?: string;
-    })[] = [
-      { ...steveLacy, description: staticDescription, expected: { artist: steveLacy.artist, album: steveLacy.album } },
-      { ...theMarias, description: description(theMarias).replaceAll("\n", "\r\n"),
-        expected: { artist: theMarias.artist, album: theMarias.album } },
-      { ...steveLacy, description: staticDescription, channel: "Unofficial Steve Lacy - Topic" },
-      { ...steveLacy, description: staticDescription, mismatchedOwner: true },
-      { ...steveLacy, description: staticDescription, mismatchedTitle: true },
-      { ...steveLacy, description: staticDescription.replace("Static ·", "Helmet ·") },
-      { ...steveLacy, description: staticDescription.replace("Steve Lacy\n", "Steve Lacy · Artist Two\n") },
-      { ...steveLacy, description: staticDescription.replace("Gemini Rights", "https://example.org/fake") },
-      { ...steveLacy, description: `${staticDescription}\n\n${description(theMarias)}` },
-      { ...steveLacy, description: staticDescription.replace("Auto-generated by YouTube.", "Fan upload") },
-      { ...steveLacy, description: staticDescription, privacyStatus: "unlisted" },
-      { ...steveLacy, description: staticDescription, liveBroadcastContent: "live" },
-    ];
-    const ids = cases.map(({ videoId }, index) => index < 2 ? videoId : `A1b2C3d4E${String(index).padStart(2, "0")}`);
-    const transport = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json(playlistTitle))
-      .mockResolvedValueOnce(Response.json({ items: cases.map(({ title, channel, channelId }, index) => ({
-        id: `entry-${index}`, snippet: {
-          title, videoOwnerChannelTitle: channel, videoOwnerChannelId: channelId, resourceId: { videoId: ids[index] },
-        },
-      })) }))
-      .mockResolvedValueOnce(Response.json({ items: cases.map((sample, index) => ({
-        id: ids[index], contentDetails: { duration: "PT2M36S" },
-        status: { embeddable: true, privacyStatus: sample.privacyStatus ?? "public" },
-        snippet: {
-          title: sample.mismatchedTitle ? "Another Title" : sample.title,
-          channelId: sample.mismatchedOwner ? theMarias.channelId : sample.channelId,
-          channelTitle: sample.channel, description: sample.description, liveBroadcastContent: sample.liveBroadcastContent,
-        },
-      })) }));
-
+    // 0521c9b9. Vary the corroborating fields independently on both channel formats.
+    const cases = [steveLacy, theMarias].flatMap((track, i) => {
+      const { artist, album, title, channel, channelId } = track;
+      const text = i ? description(track).replaceAll("\n", "\r\n") : description(track);
+      const valid = { title, channelTitle: channel, channelId, description: text };
+      const other = i ? steveLacy : theMarias;
+      const changes = [
+        {}, { channelTitle: `Unofficial ${artist} - Topic` }, { channelId: other.channelId }, { title: "Another Title" },
+        { description: text.replace(`${title} ·`, "Helmet ·") },
+        { description: text.replace(artist, `${artist} · Artist Two`) },
+        { description: text.replace(album, "https://example.org/fake") },
+        { description: `${text}\n\n${description(other)}` },
+        { description: text.replace("Auto-generated by YouTube.", "Fan upload") },
+        { privacyStatus: "unlisted" }, { liveBroadcastContent: "live" },
+      ];
+      return changes.map((change, j) => {
+        const { privacyStatus = "public", ...snippet } = { ...valid, ...change };
+        const index = String(i * changes.length + j).padStart(2, "0");
+        const videoId = j ? `A1b2C3d4E${index}` : track.videoId;
+        const item = { id: `entry-${index}`, snippet: {
+          title, videoOwnerChannelTitle: snippet.channelTitle, videoOwnerChannelId: channelId, resourceId: { videoId },
+        } };
+        const detail = { id: videoId, snippet, contentDetails: { duration: "PT2M36S" }, status: { embeddable: true, privacyStatus } };
+        return { item, detail, expected: j ? {} : { artist, album } };
+      });
+    });
+    const transport = mockFetch(playlistTitle, { items: cases.map(row => row.item) }, { items: cases.map(row => row.detail) });
     const result = await importYoutubePlaylist(id, "test_key", transport);
     expect(result.kind).toBe("imported");
     if (result.kind !== "imported") throw new Error("Expected a successful import");
     expect(result.playlist.entries.map(({ artist, album }) => ({
       ...(artist && { artist }), ...(album && { album }),
-    }))).toEqual(cases.map(({ expected }) => expected ?? {}));
+    }))).toEqual(cases.map(({ expected }) => expected));
     expect(result.playlist.entries.some((entry) => entry.albumReference || entry.youtubeVideo?.publisherAlbumUrl)).toBe(false);
     expect(new URL(String(transport.mock.calls[1]?.[0])).searchParams.get("fields")).toContain("videoOwnerChannelId");
     expect(new URL(String(transport.mock.calls[2]?.[0])).searchParams.get("fields")).toContain("snippet(title,channelId,channelTitle");
   });
 
   it("distinguishes quota exhaustion from a forbidden playlist", async () => {
-    const error = (reason: string) => Response.json({ error: { errors: [{ reason }] } }, { status: 403 });
-    await expect(importYoutubePlaylist(id, "test_key", vi.fn<typeof fetch>().mockResolvedValue(error("quotaExceeded"))))
-      .resolves.toEqual({ kind: "error", code: "provider_rate_limited" });
-    await expect(importYoutubePlaylist(id, "test_key", vi.fn<typeof fetch>().mockResolvedValue(error("playlistItemsNotAccessible"))))
-      .resolves.toEqual({ kind: "error", code: "playlist_forbidden" });
+    const reasons = {
+      provider_rate_limited: ["quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded"],
+      provider_unavailable: ["accessNotConfigured", "keyInvalid", "ipRefererBlocked"],
+      playlist_forbidden: ["playlistItemsNotAccessible", "unknown"],
+    };
+    for (const [code, group] of Object.entries(reasons)) for (const reason of group) {
+      const extra = code === "provider_rate_limited" ? "keyInvalid" : "unknown";
+      for (const order of [[reason], [reason, extra], [extra, reason]]) {
+        const response = Response.json({ error: { errors: order.map(reason => ({ reason })) } }, { status: 403 });
+        await expect(importYoutubePlaylist(id, "test_key", mockFetch(response))).resolves.toEqual({ kind: "error", code });
+      }
+    }
   });
 
   it("returns preserved metadata as partial when following a page fails", async () => {
-    const transport = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json(playlistTitle))
-      .mockResolvedValueOnce(Response.json({ items: [video], nextPageToken: "page-2" }))
-      .mockResolvedValueOnce(Response.json({ items: [checkedVideo] }))
+    const transport = mockFetch(playlistTitle, { items: [video], nextPageToken: "page-2" }, { items: [checkedVideo] })
       .mockRejectedValueOnce(new DOMException("Cancelled", "AbortError"));
     await expect(importYoutubePlaylist(id, "test_key", transport)).resolves.toMatchObject({ kind: "imported", completion: "partial", issue: "provider_unavailable",
       playlist: { entries: [{ id: videoId }] } });
   });
 
   it("rejects a resumed page whose entries belong to another playlist", async () => {
-    const transport = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json(playlistTitle))
-      .mockResolvedValueOnce(Response.json({ items: [{ ...video, snippet: { ...video.snippet, playlistId: "PLdifferentPlaylist" } }] }));
+    const transport = mockFetch(playlistTitle,
+      { items: [{ ...video, snippet: { ...video.snippet, playlistId: "PLdifferentPlaylist" } }] });
     await expect(importYoutubePlaylist(id, "test_key", transport, undefined, "page-from-another-list"))
       .resolves.toEqual({ kind: "error", code: "provider_unavailable" });
   });
@@ -314,15 +296,12 @@ describe("YouTube playlist metadata adapter", () => {
   it("keeps video timing, embedding, and live status separate from playlist availability", async () => {
     const ids = ["B1b2C3d4E5f", "C1b2C3d4E5f", "D1b2C3d4E5f", "E1b2C3d4E5f", "F1b2C3d4E5f"];
     const items = ids.map((videoId, index) => ({ id: `entry-${index}`, snippet: { title: `Video ${index}`, resourceId: { videoId } } }));
-    const transport = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json(playlistTitle))
-      .mockResolvedValueOnce(Response.json({ items }))
-      .mockResolvedValueOnce(Response.json({ items: [
+    const transport = mockFetch(playlistTitle, { items }, { items: [
         { id: ids[0], contentDetails: { duration: "P1DT2H3M4S" }, status: { embeddable: false } },
         { id: ids[1], snippet: { liveBroadcastContent: "live" }, contentDetails: { duration: "PT3H" }, status: { embeddable: true } },
         { id: ids[2], snippet: { liveBroadcastContent: "upcoming" }, contentDetails: { duration: "P0D" } },
         { id: ids[3], contentDetails: { duration: "unknown" } },
-      ] }));
+      ] });
     const result = await importYoutubePlaylist(id, "test_key", transport);
     expect(result).toMatchObject({ kind: "imported", completion: "complete", playlist: { entries: [
       { id: ids[0], availability: "listed", durationMs: 93_784_000, youtubeVideo: { embedAllowed: false } },
@@ -335,10 +314,7 @@ describe("YouTube playlist metadata adapter", () => {
   });
 
   it("keeps listed videos and marks playback checks incomplete when the detail lookup is rate limited", async () => {
-    const transport = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json(playlistTitle))
-      .mockResolvedValueOnce(Response.json({ items: [video, missing] }))
-      .mockResolvedValueOnce(new Response(null, { status: 429 }));
+    const transport = mockFetch(playlistTitle, { items: [video, missing] }, new Response(null, { status: 429 }));
     const result = await importYoutubePlaylist(id, "test_key", transport);
     expect(result).toMatchObject({ kind: "imported", completion: "partial", issue: "provider_rate_limited", playlist: { entries: [
       { id: videoId, availability: "listed", durationMs: undefined, youtubeVideo: { embedAllowed: undefined } },
@@ -360,13 +336,13 @@ describe("Apple Music catalog metadata adapter", () => {
 
   it("retains song artwork metadata without loading images or treating video artwork as an album cover", async () => {
     const artwork = { url: "https://is3-ssl.mzstatic.com/image/thumb/Music/fixture/{w}x{h}bb.jpg", width: 1200, height: 1200 };
-    const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(root)).mockResolvedValueOnce(Response.json({
+    const transport = mockFetch(root, {
       data: [
         { ...track, attributes: { ...track.attributes, artwork: { ...artwork, bgColor: "123456" } } },
         { ...track, attributes: { ...track.attributes, artwork: { ...artwork, url: artwork.url.replace(".mzstatic.com", ".example") } } },
         { ...track, type: "music-videos", attributes: { ...track.attributes, artwork } },
       ],
-    }));
+    });
     const result = await importApplePlaylist(link, fixtureToken, transport);
     if (result.kind !== "imported") throw new Error("Expected an Apple playlist");
     const parsed = playlistImportResult.parse({ playlist: result.playlist, completion: result.completion });
@@ -376,9 +352,9 @@ describe("Apple Music catalog metadata adapter", () => {
   });
 
   it("retains a canonical Apple link when supplied, with no link on a malformed catalog row", async () => {
-    const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(root)).mockResolvedValueOnce(Response.json({
+    const transport = mockFetch(root, {
       data: [linked, { ...track, attributes: { ...track.attributes, url: 7 } }],
-    }));
+    });
     await expect(importApplePlaylist(link, fixtureToken, transport)).resolves.toMatchObject({
       kind: "imported", completion: "complete", playlist: { entries: [
         { id: "421", appleMusicUrl: linked.attributes.url },
@@ -388,12 +364,11 @@ describe("Apple Music catalog metadata adapter", () => {
   });
 
   it("uses the requested storefront, safely follows offset pages and keeps duplicate positions", async () => {
-    const transport = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json(root))
-      .mockResolvedValueOnce(Response.json({ data: [
+    const transport = mockFetch(root,
+      { data: [
         track, { id: "absent", type: "songs" }, { id: "other", type: "unknown-resource", attributes: { name: "Other resource" } },
-      ], next: `${path}?offset=3` }))
-      .mockResolvedValueOnce(Response.json({ data: [track] }));
+      ], next: `${path}?offset=3` },
+      { data: [track] });
     const result = await importApplePlaylist(link, fixtureToken, transport);
     expect(result).toMatchObject({ kind: "imported", completion: "complete", playlist: {
       title: "Catalog mix", origin: { provider: "apple", id: link.id, storefront: "jp" }, entries: [
@@ -435,8 +410,7 @@ describe("Apple Music catalog metadata adapter", () => {
     "/v1/catalog/jp/playlists/pl.other/tracks?offset=1",
     "/v1/catalog/jp/playlists/pl.fixture/tracks?offset=0",
   ])("does not follow a continuation outside the next offset for this playlist (%s)", async (next) => {
-    const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(root))
-      .mockResolvedValueOnce(Response.json({ data: [track], next }));
+    const transport = mockFetch(root, { data: [track], next });
     await expect(importApplePlaylist(link, fixtureToken, transport)).resolves.toMatchObject({
       kind: "imported", completion: "partial", playlist: { entries: [{ id: "catalog-1" }] },
     });
@@ -566,15 +540,14 @@ describe("Spotify playlist metadata adapter", () => {
   const itemsPath = `https://api.spotify.com/v1/playlists/${id}/items`;
 
   it("exchanges the code on the server and follows verified offsets without dropping repeat or missing entries", async () => {
-    const transport = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json(token))
-      .mockResolvedValueOnce(Response.json(metadata))
-      .mockResolvedValueOnce(Response.json({ offset: 0, items: [
+    const transport = mockFetch(token,
+      metadata,
+      { offset: 0, items: [
         { item: { ...entry.item, external_ids: { isrc: "US-ABC-24-12345" } } }, { item: null },
         { item: { id: "episode-1", name: "Podcast episode", type: "episode" } },
         { is_local: true, item: { id: null, name: "Spotify local file", type: "track" } },
-      ], next: `${itemsPath}?offset=4` }))
-      .mockResolvedValueOnce(Response.json({ offset: 4, items: [{ item: { ...entry.item, external_ids: { ean: "0123456789" } } }], next: null }));
+      ], next: `${itemsPath}?offset=4` },
+      { offset: 4, items: [{ item: { ...entry.item, external_ids: { ean: "0123456789" } } }], next: null });
     const result = await importSpotifyPlaylist(id, client, redirect, grant, transport);
     expect(result).toMatchObject({ kind: "imported", completion: "complete", playlist: {
       origin: { provider: "spotify", id },
@@ -596,14 +569,13 @@ describe("Spotify playlist metadata adapter", () => {
   it("imports album tracks in order and keeps the exact source edition for typography", async () => {
     const albumId = "2lIZef4lzdvZkiiCzvPKj7";
     const path = `https://api.spotify.com/v1/albums/${albumId}`;
-    const transport = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json(token))
-      .mockResolvedValueOnce(Response.json({ id: albumId, name: "BRAT", tracks: {
+    const transport = mockFetch(token,
+      { id: albumId, name: "BRAT", tracks: {
         offset: 0, next: `${path}/tracks?offset=2`, items: [entry.item, null],
-      } }))
-      .mockResolvedValueOnce(Response.json({ offset: 2, next: null,
+      } },
+      { offset: 2, next: null,
         items: [{ ...entry.item, id: "second-track", name: "Second track" }],
-      }));
+      });
     const result = await importSpotifyPlaylist(albumId, client, redirect, grant, transport, undefined, undefined, "album");
     expect(result).toMatchObject({ kind: "imported", completion: "complete", playlist: {
       origin: { provider: "spotify", id: albumId, resource: "album" },
@@ -626,16 +598,16 @@ describe("Spotify playlist metadata adapter", () => {
     await expect(importSpotifyPlaylist(id, client, redirect, grant, expired)).resolves.toEqual({
       kind: "error", code: "spotify_reauthorize",
     });
-    const forbidden = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(token)).mockResolvedValueOnce(Response.json(metadata))
-      .mockResolvedValueOnce(new Response(null, { status: 403 }));
+    const forbidden = mockFetch(token, metadata, new Response(null, { status: 403 }));
     await expect(importSpotifyPlaylist(id, client, redirect, grant, forbidden)).resolves.toEqual({
       kind: "error", code: "playlist_forbidden",
     });
   });
 
   it("keeps earlier rows as a partial import without following an unexpected continuation origin", async () => {
-    const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(token)).mockResolvedValueOnce(Response.json(metadata))
-      .mockResolvedValueOnce(Response.json({ offset: 0, items: [entry], next: "https://untrusted.example/next?offset=1" }));
+    const transport = mockFetch(token,
+      metadata,
+      { offset: 0, items: [entry], next: "https://untrusted.example/next?offset=1" });
     await expect(importSpotifyPlaylist(id, client, redirect, grant, transport)).resolves.toMatchObject({
       kind: "imported", completion: "partial", playlist: { entries: [{ id: "track-1" }] },
     });

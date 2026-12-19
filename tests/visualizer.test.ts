@@ -16,11 +16,10 @@ import { activeLineIndex, activeWordIndex, lineStart, lineText, lyricsTier, type
 
 describe("embedded lyric timing", () => {
   it("preserves authored word timestamps and attributes the source to the selected playback asset", () => {
-    const candidate = embeddedLyricCandidate([
+    expect(embeddedLyricCandidate([
       { kind: "text", text: "Early daylight" },
       { kind: "text", text: "[00:01.00]<00:01.00>Early <00:01.70>daylight<00:02.90>" },
-    ], 5000, "local-recording");
-    expect(candidate).toMatchObject({
+    ], 5000, "local-recording")).toMatchObject({
       evidence: "embedded-file", playbackAssetId: "local-recording", format: "lrc",
       lyrics: { kind: "timed", lines: [{ kind: "words", words: [
         { text: "Early ", startMs: 1000, endMs: 1700 }, { text: "daylight", startMs: 1700, endMs: 2900 },
@@ -108,8 +107,8 @@ describe("demo cue playback", () => {
     }
   });
 
-  it("generates audible PCM with a self-consistent WAV header", async () => {
-    const audio = demoAudio(demoTracks[0].midiRoot);
+  it.each(demoTracks)("generates independent, repeatable PCM with a self-consistent WAV header for $id", async ({ midiRoot }) => {
+    const audio = demoAudio(midiRoot);
     const buffer = await audio.arrayBuffer();
     const wav = new DataView(buffer);
     expect(audio.type).toBe("audio/wav");
@@ -117,6 +116,10 @@ describe("demo cue playback", () => {
     expect(wav.getUint32(40, true)).toBe(buffer.byteLength - 44);
     expect(wav.getUint32(40, true) / wav.getUint32(28, true)).toBe(demoDuration);
     expect(wav.getInt16(44 + 1024 * 2, true)).not.toBe(0);
+    const replay = demoAudio(midiRoot);
+    expect(replay).not.toBe(audio);
+    expect(replay.type).toBe(audio.type);
+    expect(Buffer.from(await replay.arrayBuffer()).equals(Buffer.from(buffer))).toBe(true);
   });
 });
 

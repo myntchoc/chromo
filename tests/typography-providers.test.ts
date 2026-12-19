@@ -33,13 +33,10 @@ const provider = (overrides: Partial<TypographyKnowledgeProvider> = {}): Typogra
 describe("typography knowledge provider policy", () => {
   it("does not call providers without reviewed, enabled automated access", async () => {
     const discover = vi.fn(async () => ({ status: "matches" as const, claims: [claim("fixture-font")] }));
-    const result = await discoverTypography(provider({
-      access: { mode: "manual-only", policyReviewed: true, enabled: false,
-        retention: "metadata-only", requestTimeoutMs: 100, maxRetries: 0 },
+    expect(await discoverTypography(provider({
+      access: { ...provider().access, mode: "manual-only", enabled: false },
       discover,
-    }), release);
-
-    expect(result).toEqual({ status: "blocked", reason: "access-policy" });
+    }), release)).toEqual({ status: "blocked", reason: "access-policy" });
     expect(discover).not.toHaveBeenCalled();
   });
 
@@ -78,85 +75,65 @@ describe("typography knowledge provider policy", () => {
   });
 
   it("bounds provider calls that ignore their abort signal", async () => {
-    const result = await discoverTypography(provider({
-      access: { mode: "approved-api", policyReviewed: true, enabled: true,
-        retention: "metadata-only", requestTimeoutMs: 100, maxRetries: 0 },
+    expect(await discoverTypography(provider({
       async discover() { return await new Promise(() => {}); },
-    }), release);
-
-    expect(result).toEqual({ status: "failed", reason: "timeout" });
+    }), release)).toEqual({ status: "failed", reason: "timeout" });
   });
 
   it("preserves conflicting provider evidence without choosing a winner", async () => {
-    const result = await discoverTypography(provider({ async discover() {
+    expect(await discoverTypography(provider({ async discover() {
       return { status: "matches", claims: [claim("first-font"), claim("second-font")] };
-    } }), release);
-
-    expect(result).toEqual({ status: "conflicting", claims: [claim("first-font"), claim("second-font")] });
+    } }), release)).toEqual({ status: "conflicting", claims: [claim("first-font"), claim("second-font")] });
   });
 
   it("preserves variant conflicts within one typeface family", async () => {
     const claims = [claim("fixture-font", "Regular"), claim("fixture-font", "Bold")];
-    const result = await discoverTypography(provider({ async discover() {
+    expect(await discoverTypography(provider({ async discover() {
       return { status: "matches", claims };
-    } }), release);
-
-    expect(result).toEqual({ status: "conflicting", claims });
+    } }), release)).toEqual({ status: "conflicting", claims });
   });
 
   it("rejects provider claims that try to bypass review", async () => {
-    const result = await discoverTypography(provider({ async discover() {
+    expect(await discoverTypography(provider({ async discover() {
       return { status: "matches", claims: [{ ...claim("fixture-font"), status: "reviewed" }] } as never;
-    } }), release);
-
-    expect(result).toEqual({ status: "failed", reason: "invalid-response" });
+    } }), release)).toEqual({ status: "failed", reason: "invalid-response" });
   });
 
   it("requires a provider request gate before making rate-limited calls", async () => {
     const discover = vi.fn(async () => ({ status: "none" as const }));
-    const result = await discoverTypography(provider({
-      access: { mode: "approved-api", policyReviewed: true, enabled: true,
-        retention: "metadata-only", minimumIntervalMs: 1_000, requestTimeoutMs: 100, maxRetries: 0 },
+    expect(await discoverTypography(provider({
+      access: { ...provider().access, minimumIntervalMs: 1_000 },
       discover,
-    }), release);
-
-    expect(result).toEqual({ status: "blocked", reason: "rate-limiter-unavailable" });
+    }), release)).toEqual({ status: "blocked", reason: "rate-limiter-unavailable" });
     expect(discover).not.toHaveBeenCalled();
   });
 
   it("reports health without contacting an adapter disabled by policy", async () => {
     const health = vi.fn(async () => ({ state: "available" as const, checkedAt: "2026-12-11T00:00:00Z" }));
-    const result = await checkTypographyProviderHealth(provider({
+    expect((await checkTypographyProviderHealth(provider({
       access: { mode: "disabled", policyReviewed: false, enabled: false, retention: "none",
         requestTimeoutMs: 100, maxRetries: 0 }, health,
-    }));
-
-    expect(result.state).toBe("disabled");
+    }))).state).toBe("disabled");
     expect(health).not.toHaveBeenCalled();
   });
 
   it("bounds provider health checks", async () => {
-    const result = await checkTypographyProviderHealth(provider({
+    expect((await checkTypographyProviderHealth(provider({
       async health() { return await new Promise(() => {}); },
-    }));
-
-    expect(result.state).toBe("unavailable");
+    }))).state).toBe("unavailable");
   });
 
   it("retries transient provider failures with exponential backoff", async () => {
     let attempts = 0;
     const wait = vi.fn(async () => {});
-    const result = await discoverTypography(provider({
-      access: { mode: "approved-api", policyReviewed: true, enabled: true,
-        retention: "metadata-only", minimumIntervalMs: 1_000, requestTimeoutMs: 100, maxRetries: 1 },
+    expect(await discoverTypography(provider({
+      access: { ...provider().access, minimumIntervalMs: 1_000, maxRetries: 1 },
       async discover() {
         attempts += 1;
         if (attempts === 1) throw new Error("temporary outage");
         return { status: "none" };
       },
-    }), release, { rateLimitGate: async () => true, wait });
-
-    expect(result).toEqual({ status: "none" });
+    }), release, { rateLimitGate: async () => true, wait })).toEqual({ status: "none" });
     expect(attempts).toBe(2);
     expect(wait).toHaveBeenCalledWith(250);
   });

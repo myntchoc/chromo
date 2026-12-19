@@ -7,6 +7,17 @@ function rgb(color: string): Rgb {
   return [byte(1), byte(3), byte(5)];
 }
 
+function cover(...swatches: [number, number, number, number][]) {
+  const pixels = swatches.flatMap(([count, r, g, b]) => Array(count).fill([r, g, b, 255]).flat());
+  const profile = artworkProfile(new Uint8ClampedArray(pixels));
+  if (!profile) throw new Error("Expected cover profile");
+  return profile;
+}
+
+function coverColors({ recipe, palette, accentLight, dominant }: ReturnType<typeof cover>) {
+  return listeningColors(recipe, palette, accentLight ?? dominant, dominant);
+}
+
 function assertListeningContrast(colors: ReturnType<typeof listeningColors>) {
   for (const surface of [colors.page, colors.header, colors.transport, colors.menu]) {
     expect(ratio(rgb(colors.ink), rgb(surface))).toBeGreaterThanOrEqual(7);
@@ -48,26 +59,19 @@ describe("artwork themes", () => {
   });
 
   it("keeps a black cover neutral and retains a small chromatic accent", () => {
-    const pixels = new Uint8ClampedArray(2000 * 4);
-    for (let pixel = 0; pixel < pixels.length; pixel += 4) pixels[pixel + 3] = 255;
-    pixels.set([255, 50, 0, 255, 255, 50, 0, 255], 0);
-    const result = artworkProfile(pixels);
-    expect(result?.dominant).toBe("#000000");
-    expect(result?.accentLight).toBe("#ff3200");
-    expect(result?.palette.accent).toMatch(/^#([a-f0-9]{2})\1\1$/);
-    if (!result?.accentLight) throw new Error("Expected a cover accent");
-    const colors = listeningColors(result.recipe, result.palette, result.accentLight, result.dominant);
+    const result = cover([2, 255, 50, 0], [1998, 0, 0, 0]);
+    expect(result.dominant).toBe("#000000");
+    expect(result.accentLight).toBe("#ff3200");
+    expect(result.palette.accent).toMatch(/^#([a-f0-9]{2})\1\1$/);
+    const colors = coverColors(result);
     expect(colors.page).toMatch(/^#([a-f0-9]{2})\1\1$/);
     expect(colors.accent).not.toMatch(/^#([a-f0-9]{2})\1\1$/);
     assertListeningContrast(colors);
   });
 
   it("keeps common cover hues in the moving background and rejects tiny accent lettering", () => {
-    const blue = [28, 61, 127, 255];
-    const ochre = [186, 154, 37, 255];
-    const profile = artworkProfile(new Uint8ClampedArray([...Array(70).fill(blue), ...Array(29).fill(ochre), [244, 0, 190, 255]].flat()));
+    const profile = cover([70, 28, 61, 127], [29, 186, 154, 37], [1, 244, 0, 190]);
     expect(profile?.backdrop).toEqual(["#1c3d7f", "#ba9a25"]);
-    if (!profile) throw new Error("Expected cover profile");
     const { colors, readable } = backdropTones(profile.recipe, profile, profile.dominant, profile.accentLight ?? profile.dominant);
     expect(colors.every(readable)).toBe(true);
     expect(readable("#ffffff")).toBe(false);
@@ -76,9 +80,7 @@ describe("artwork themes", () => {
   });
 
   it("preserves readable labels where light complementary cover colors overlap", () => {
-    const source = [[243, 66, 34, 255], [196, 253, 247, 255], [29, 169, 66, 255], [14, 222, 76, 255]];
-    const profile = artworkProfile(new Uint8ClampedArray([60, 47, 34, 21].flatMap((count, i) => Array(count).fill(source[i]).flat())));
-    if (!profile) throw new Error("Expected cover profile");
+    const profile = cover([60, 243, 66, 34], [47, 196, 253, 247], [34, 29, 169, 66], [21, 14, 222, 76]);
     const { colors } = backdropTones(profile.recipe, profile, profile.dominant, profile.accentLight ?? profile.dominant);
     const [base, lead, edge] = colors.map(rgb);
     if (!base || !lead || !edge) throw new Error("Expected backdrop colors");
@@ -91,33 +93,23 @@ describe("artwork themes", () => {
   });
 
   it("keeps prominent cool and warm colors on artwork with a neutral dark mode", () => {
-    const pixels = new Uint8ClampedArray([
-      ...Array.from({ length: 43 }, () => [30, 30, 30, 255]).flat(),
-      ...Array.from({ length: 28 }, () => [11, 112, 190, 255]).flat(),
-      ...Array.from({ length: 15 }, () => [218, 65, 45, 255]).flat(),
-      ...Array.from({ length: 14 }, () => [110, 75, 60, 255]).flat(),
-    ]);
-    const result = artworkProfile(pixels);
-    expect(result?.dominant).toBe("#0b70be");
-    expect(result?.accentLight).toBe("#da412d");
-    if (!result?.accentLight) throw new Error("Expected an artwork palette");
-    const wash = artworkLighting(result);
-    expect(wash["--cover-light-base"]).not.toBe(wash["--cover-light-accent"]);
-    const [r, , b] = rgb(result.palette.surface);
-    expect(b).toBeGreaterThan(r);
-    assertListeningContrast(listeningColors(result.recipe, result.palette, result.accentLight, result.dominant));
+    for (const scale of [1, 2, 5]) {
+      const result = cover([43 * scale, 30, 30, 30], [28 * scale, 11, 112, 190], [15 * scale, 218, 65, 45], [14 * scale, 110, 75, 60]);
+      expect(result.dominant).toBe("#0b70be");
+      expect(result.accentLight).toBe("#da412d");
+      const wash = artworkLighting(result);
+      expect(wash["--cover-light-base"]).not.toBe(wash["--cover-light-accent"]);
+      const [r, , b] = rgb(result.palette.surface);
+      expect(b).toBeGreaterThan(r);
+      assertListeningContrast(coverColors(result));
+    }
   });
 
   it("keeps bright cover accents from washing out a dark listening view", () => {
-    const pixels = new Uint8ClampedArray([
-      ...Array.from({ length: 60 }, () => [0, 0, 0, 255]).flat(),
-      ...Array.from({ length: 40 }, () => [0, 255, 0, 255]).flat(),
-    ]);
-    const result = artworkProfile(pixels);
-    expect(result?.dominant).toBe("#000000");
-    expect(result?.accentLight).toBe("#00ff00");
-    if (!result?.accentLight) throw new Error("Expected an artwork palette");
-    assertListeningContrast(listeningColors(result.recipe, result.palette, result.accentLight, result.dominant));
+    const result = cover([60, 0, 0, 0], [40, 0, 255, 0]);
+    expect(result.dominant).toBe("#000000");
+    expect(result.accentLight).toBe("#00ff00");
+    assertListeningContrast(coverColors(result));
   });
 
   it("falls back when the artwork is fully transparent", () => {
@@ -126,8 +118,9 @@ describe("artwork themes", () => {
 });
 
 it("keeps generated album theme text and controls readable across the listening view", () => {
-  const { recipe, palette, dominant, accentLight } = generatedPalette(["album", "record 62", "artist 19"]);
-  assertListeningContrast(listeningColors(recipe, palette, accentLight ?? dominant, dominant));
+  for (let record = 0; record < 64; record++) {
+    assertListeningContrast(coverColors(generatedPalette(["album", `record ${record}`, "artist 19"])));
+  }
 });
 
 describe("mascot stripes", () => {

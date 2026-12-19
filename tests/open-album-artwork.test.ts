@@ -14,6 +14,29 @@ const options = {
   signal: new AbortController().signal,
 };
 
+const wrap = (value: string) => ({ value });
+const publisherLink = () => Response.json({ resource: publisher, relations: [{ type: "purchase for download", release: { id } }] });
+const edition = (download = false) => Response.json({
+  id, title: "Digital Edition", "artist-credit": [{ name: "Artist" }],
+  relations: [{ type: "purchase for download", url: { resource: publisher } },
+    ...(download ? [{ type: "download for free", url: { resource: archive } }] : [])],
+});
+
+function archiveMetadata(path: string, result: string) {
+  if (path === `/metadata/${index}`) {
+    return Response.json({ files: [{ name: `${index}-62.jpg`, format: "JPEG", sha1: hash, source: "original" }] });
+  }
+  if (path === "/metadata/public-edition") return Response.json({
+    metadata: {
+      identifier: "public-edition",
+      "external-identifier": result === "alternate edition" ? [] : [`urn:mb_release_id:${id}`],
+      licenseurl: result === "unlicensed" ? null : "https://creativecommons.org/publicdomain/zero/1.0/",
+    },
+    files: [{ name: "cover.jpg", format: "Item Image", sha1: result === "different front" ? "1".repeat(40) : hash,
+      size: "50000", source: "original" }],
+  });
+}
+
 describe("open album front artwork", () => {
   it.each(["CC BY", "CC0", "restricted", "uncredited", "different bytes"] as const)(
     "checks the license and bytes of a file matching an exact release front: %s", async (result) => {
@@ -21,18 +44,11 @@ describe("open album front artwork", () => {
       const sha1 = createHash("sha1").update(bytes).digest("hex");
       const url = "https://upload.wikimedia.org/wikipedia/commons/f/f0/Edition_cover.png";
       const source = "https://commons.wikimedia.org/wiki/File:Edition_cover.png";
-      const wrap = (value: string) => ({ value });
       const original = `${index}-62.png`;
       const fetcher = vi.fn<typeof fetch>().mockImplementation(async (request, init) => {
         const target = new URL(String(request));
-        if (target.pathname === "/ws/2/url") {
-          return Response.json({ resource: publisher, relations: [{ type: "purchase for download", release: { id } }] });
-        }
-        if (target.pathname === `/ws/2/release/${id}`) {
-          return Response.json({ id, title: "Digital Edition", "artist-credit": [{ name: "Artist" }], relations: [
-            { type: "purchase for download", url: { resource: publisher } },
-          ] });
-        }
+        if (target.pathname === "/ws/2/url") return publisherLink();
+        if (target.pathname === `/ws/2/release/${id}`) return edition();
         if (target.hostname === "coverartarchive.org") {
           return Response.json({ images: [{ front: true, approved: true, image: `https://coverartarchive.org/release/${id}/62.png` }] });
         }
@@ -78,7 +94,7 @@ describe("open album front artwork", () => {
           if (result === "match" && attempts++ === 0) {
             return new Response(null, { status: 503, headers: { "retry-after": "1" } });
           }
-          return Response.json({ resource: publisher, relations: [{ type: "purchase for download", release: { id } }] });
+          return publisherLink();
         }
         if (url.pathname === `/ws/2/release/${id}`) {
           expect(url.searchParams.get("inc")?.split(" ")).toContain("recordings");
@@ -103,21 +119,7 @@ describe("open album front artwork", () => {
             { front: true, approved: true, image: `http://coverartarchive.org/release/${id}/62.jpg` },
           ] });
         }
-        if (url.pathname === `/metadata/${index}`) {
-          return Response.json({ files: [{ name: `${index}-62.jpg`, format: "JPEG", sha1: hash, source: "original" }] });
-        }
-        if (url.pathname === "/metadata/public-edition") {
-          return Response.json({
-            metadata: {
-              identifier: "public-edition",
-              "external-identifier": result === "alternate edition" ? [] : [`urn:mb_release_id:${id}`],
-              licenseurl: result === "unlicensed" ? null : "https://creativecommons.org/publicdomain/zero/1.0/",
-            },
-            files: [{ name: "cover.jpg", format: "Item Image", sha1: result === "different front" ? "1".repeat(40) : hash,
-              size: "50000", source: "original" }],
-          });
-        }
-        return new Response(null, { status: 404 });
+        return archiveMetadata(url.pathname, result) ?? new Response(null, { status: 404 });
       });
 
       const actual = await resolveOpenAlbumArtwork(publisher, { ...options, fetcher });
@@ -135,33 +137,18 @@ describe("open album front artwork", () => {
 
   it.each(["match", "exact front available", "unreviewed", "alternate cover", "back cover", "different publisher", "restricted"] as const)(
     "uses a credited CC BY front only when Commons corroborates the exact release: %s", async (result) => {
-      const wrap = (value: string) => ({ value });
       const attribution = "Album Artist";
       const url = "https://upload.wikimedia.org/wikipedia/commons/f/f0/Edition_cover.jpg";
       const source = "https://commons.wikimedia.org/wiki/File:Edition_cover.jpg";
       const fetcher = vi.fn<typeof fetch>().mockImplementation(async (request) => {
         const requestUrl = new URL(String(request));
-        if (requestUrl.pathname === "/ws/2/url") {
-          return Response.json({ resource: publisher, relations: [{ type: "purchase for download", release: { id } }] });
-        }
-        if (requestUrl.pathname === `/ws/2/release/${id}`) {
-          return Response.json({
-            id, title: "Digital Edition", "artist-credit": [{ name: "Artist" }],
-            relations: [{ type: "purchase for download", url: { resource: publisher } },
-              ...(result === "exact front available" ? [{ type: "download for free", url: { resource: archive } }] : [])],
-          });
-        }
+        if (requestUrl.pathname === "/ws/2/url") return publisherLink();
+        if (requestUrl.pathname === `/ws/2/release/${id}`) return edition(result === "exact front available");
         if (result === "exact front available" && requestUrl.hostname === "coverartarchive.org") {
           return Response.json({ images: [{ front: true, approved: true, image: `https://coverartarchive.org/release/${id}/62.jpg` }] });
         }
-        if (result === "exact front available" && requestUrl.pathname === `/metadata/${index}`) {
-          return Response.json({ files: [{ name: `${index}-62.jpg`, format: "JPEG", sha1: hash, source: "original" }] });
-        }
-        if (result === "exact front available" && requestUrl.pathname === "/metadata/public-edition") {
-          return Response.json({ metadata: { identifier: "public-edition", "external-identifier": [`urn:mb_release_id:${id}`],
-            licenseurl: "https://creativecommons.org/publicdomain/zero/1.0/" },
-          files: [{ name: "cover.jpg", format: "Item Image", sha1: hash, size: "50000", source: "original" }] });
-        }
+        const metadata = result === "exact front available" && archiveMetadata(requestUrl.pathname, result);
+        if (metadata) return metadata;
         if (requestUrl.searchParams.get("generator") === "exturlusage") {
           expect(requestUrl.searchParams.get("geuquery")).toBe(publisher.slice("https://".length));
           return Response.json({ query: { pages: [{ imageinfo: [{
@@ -233,14 +220,15 @@ describe("open album playback association", () => {
     expect(matchesOpenAlbumRecording(goldberg, variations, { title, durationMs })).toBe(expected);
   });
 
-  it.each([
-    ["Goldberg Variations Complete (J.S. Bach BWV 988), with score, Kimiko Ishizaka piano", true],
-    ["Goldberg Variations Complete (J.S. Bach BWV 987), with score, Kimiko Ishizaka piano", false],
-    ["Goldberg Variations Complete (J.S. Bach BWV 988–990), with score, Kimiko Ishizaka piano", false],
-  ] as const)("rejects a conflicting catalog number for a complete program: %s", (title, expected) => {
-    expect(matchesOpenAlbumRecording(goldberg, variations, { title, durationMs: 487000 })).toBe(expected);
-    expect(matchesOpenAlbumRecording({ ...goldberg, title: "Goldberg Variations" }, variations,
-      { title, durationMs: 487000 })).toBe(expected);
+  // 4de1e382 and 375ab7c7: the same catalog number can come from the album or every track.
+  it.each([goldberg.title, "Goldberg Variations"])("checks complete program catalog numbers for %s", (album) => {
+    const numbers = ["987", "988", "989", ...["-", "–", "—", " to "].map((separator) => `988${separator}990`)];
+    for (const number of numbers) for (const delta of [-5001, -5000, 0, 5000, 5001]) {
+      const title = `Goldberg Variations Complete (J.S. Bach BWV ${number}), with score, Kimiko Ishizaka piano`;
+      const recording = { title, durationMs: 487000 + delta };
+      expect(matchesOpenAlbumRecording({ ...goldberg, title: album }, variations, recording))
+        .toBe(number === "988" && Math.abs(delta) <= 5000);
+    }
   });
 
   it("abstains for missing duration or more than one plausible track", () => {

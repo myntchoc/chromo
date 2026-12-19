@@ -56,5 +56,4 @@ class ReviewSpecimensTest(unittest.TestCase):
                 approved_specimen(review_root, approved, "AB", candidate)
             changed = dict(catalog, version="a" * 64)
             (registry / "registry.json").write_bytes(canonical(changed))
-            with self.assertRaisesRegex(ValueError, "catalog hash"):
-                specimen_catalogs([registry])
+            self.assertRaisesRegex(ValueError, "catalog hash", specimen_catalogs, [registry])

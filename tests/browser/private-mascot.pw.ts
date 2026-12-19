@@ -1,6 +1,7 @@
+import { deferred } from "./fixtures/deferred";
 import { expect, type Locator, test } from "@playwright/test";
 import { defaultPreferences } from "../../shared/contracts";
-import { demoAudio } from "../../src/visualizer/demo";
+import { attachWave, lyricUpload } from "./fixtures/media";
 
 const origin = "http://127.0.0.1:4188";
 
@@ -39,10 +40,8 @@ test("private mascot follows playback on desktop and rests with reduced motion o
 
 test("private mascot illustrates playlist, artwork, and lyric states", async ({ page }) => {
   test.skip(process.env.CHROMO_TEST_PRIVATE_MASCOT !== "1", "Requires the private SVG exports in local-design");
-  let finishImport: (() => void) | undefined;
-  const importPending = new Promise<void>((resolve) => { finishImport = resolve; });
-  let finishLookup: (() => void) | undefined;
-  const lookupPending = new Promise<void>((resolve) => { finishLookup = resolve; });
+  const { promise: importPending, resolve: finishImport } = deferred();
+  const { promise: lookupPending, resolve: finishLookup } = deferred();
   await page.route(/^https?:/, async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
@@ -85,7 +84,7 @@ test("private mascot illustrates playlist, artwork, and lyric states", async ({ 
     await page.getByLabel("Playlist URL").fill("https://music.apple.com/us/playlist/pl.fixture");
     await page.getByRole("button", { name: "Import playlist", exact: true }).click();
     await expectMascot("importing");
-    finishImport?.();
+    finishImport();
     await expectMascot("error");
 
     await page.getByRole("link", { name: "Play local audio" }).click();
@@ -97,9 +96,7 @@ test("private mascot illustrates playlist, artwork, and lyric states", async ({ 
       ink.fillRect(0, 0, canvas.width, canvas.height);
       return canvas.toDataURL().split(",")[1] ?? "";
     });
-    await page.getByLabel("Audio file", { exact: true }).setInputFiles({
-      name: "mascot-fixture.wav", mimeType: "audio/wav", buffer: Buffer.from(await demoAudio(50).arrayBuffer()),
-    });
+    await attachWave(page, "mascot-fixture.wav");
     await page.getByLabel("Recording title").fill("Mascot fixture");
     await page.getByLabel("Artist", { exact: true }).fill("Fixture artist");
     await page.getByLabel("Album", { exact: true }).fill("Fixture album");
@@ -116,16 +113,16 @@ test("private mascot illustrates playlist, artwork, and lyric states", async ({ 
     await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
     await page.getByRole("button", { name: "Look up lyrics on LRCLIB" }).click();
     await expectMascot("searching");
-    finishLookup?.();
+    finishLookup();
     await expectMascot("missing");
     await page.getByRole("dialog", { name: "Lyrics source" }).getByRole("button", { name: "Import lyrics", exact: true }).click();
     const lyrics = page.getByLabel("Import lyrics for this recording");
-    await lyrics.setInputFiles({ name: "word.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:01]<00:01>Soft <00:02>light<00:03>") });
+    await lyrics.setInputFiles(lyricUpload("word.lrc", "[00:01]<00:01>Soft <00:02>light<00:03>"));
     await expectMascot("word-found");
-    await lyrics.setInputFiles({ name: "line.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:01]Soft light") });
+    await lyrics.setInputFiles(lyricUpload("line.lrc", "[00:01]Soft light"));
     await expectMascot("line-found");
   } finally {
-    finishImport?.();
-    finishLookup?.();
+    finishImport();
+    finishLookup();
   }
 });

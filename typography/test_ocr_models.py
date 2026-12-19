@@ -2,7 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 from urllib.error import HTTPError
 
 from PIL import Image
@@ -27,15 +27,12 @@ class PackTest(unittest.TestCase):
             lock.write_text(json.dumps({"revision": "a" * 40, "files": {
                 "eng.traineddata": {"bytes": len(pack), "sha256": digest(pack)},
             }}))
-            fake = Mock()
-            fake.open.return_value.__enter__ = Mock()
-            fake.open.return_value.__exit__ = Mock()
+            fake = MagicMock()
             get = fake.open.return_value.__enter__.return_value
             get.read.return_value = b"x" * len(pack)
             target = root / "packs"
             with patch("ocr_models.build_opener", return_value=fake):
-                with self.assertRaisesRegex(ValueError, "pinned revision"):
-                    install(target, lock)
+                self.assertRaisesRegex(ValueError, "pinned revision", install, target, lock)
                 self.assertFalse((target / "eng.traineddata").exists())
                 get.read.return_value = pack
                 response = fake.open.return_value
@@ -50,15 +47,13 @@ class PackTest(unittest.TestCase):
                 install(target, lock)
                 fake.open.assert_not_called()
                 fake.open.side_effect = HTTPError("https://example.invalid", 403, "Forbidden", None, None)
-                with self.assertRaises(HTTPError):
-                    install(root / "new-packs", lock)
+                self.assertRaises(HTTPError, install, root / "new-packs", lock)
                 fake.open.assert_called_once()
             verify_packs(target, "eng", lock)
             with self.assertRaisesRegex(ValueError, "outside the reviewed pack list"):
                 verify_packs(target, "eng+ell", lock)
             (target / "eng.traineddata").write_bytes(b"tampered")
-            with self.assertRaisesRegex(ValueError, "pinned revision"):
-                verify_packs(target, "eng", lock)
+            self.assertRaisesRegex(ValueError, "pinned revision", verify_packs, target, "eng", lock)
 
 
     def test_pinned_directory_needs_only_models_without_tsv_presets(self):
@@ -75,5 +70,4 @@ class PackTest(unittest.TestCase):
             verify.assert_called_once_with(Path(directory).resolve(), "jpn+eng")
             self.assertEqual(run.call_args.args[0][-2:], ["-c", "tessedit_create_tsv=1"])
             result.stderr = b"Failed loading language 'eng'"
-            with self.assertRaisesRegex(ValueError, "could not be loaded"):
-                tesseract(image, "jpn+eng")
+            self.assertRaisesRegex(ValueError, "could not be loaded", tesseract, image, "jpn+eng")

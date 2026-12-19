@@ -136,9 +136,12 @@ export function loadPreferredFont(font: RenderingFont, hash: string, releases: (
 }
 
 export function useTypographyFont(font: RenderingFont | undefined, text: string, letterCase?: TypographyDirection["letterCase"]) {
-  const sample = (letterCase === "uppercase" ? text.toUpperCase() : letterCase === "lowercase" ? text.toLowerCase() : text).normalize("NFC");
-  const eligible = font && fontCovers(font, sample) ? font : undefined;
-  const hash = eligible ? preferredFontHash(eligible, sample) : undefined;
+  const hash = useMemo(() => {
+    if (!font) return;
+    const sample = (letterCase === "uppercase" ? text.toUpperCase() : letterCase === "lowercase" ? text.toLowerCase() : text).normalize("NFC");
+    if (fontCovers(font, sample)) return preferredFontHash(font, sample);
+  }, [font, letterCase, text]);
+  const eligible = hash === undefined ? undefined : font;
   const [loaded, setLoaded] = useState<{ hash: string; family?: string }>();
   useEffect(() => {
     if (!eligible || !hash) return;
@@ -573,7 +576,8 @@ export function useLyricTypographyPreferences(release: string | undefined, lyric
 function useLyricFace(text: string, automatic: RenderingFont | undefined, forceReading: boolean, fontId: string | undefined) {
   const manual = useSelectedFont(forceReading ? undefined : fontId);
   const reading = automatic && ["reading", "sans", "serif"].includes(automatic.classification) ? automatic : undefined;
-  const font = forceReading ? undefined : manual && fontCovers(manual, text) ? manual : reading;
+  const font = useMemo(() => forceReading ? undefined : manual && fontCovers(manual, text) ? manual : reading,
+    [forceReading, manual, reading, text]);
   return useTypographyFont(text ? font : undefined, text).family;
 }
 

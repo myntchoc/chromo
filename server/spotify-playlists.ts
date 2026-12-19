@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { recordingIsrc } from "../shared/lyric-lookup";
 import { type ExportedPlaylist, maxLivePlaylistEntries, playlistAlbumReference, type PlaylistEntry, type SpotifyGrant } from "../shared/playlists";
-import { maxPlaylistPagesPerRequest, playlistBatchBudgetMs, type PlaylistImport, type PlaylistImportError } from "./playlist-import";
+import { maxPlaylistPagesPerRequest, playlistBatchBudgetMs, playlistRequest, type PlaylistImport, type PlaylistImportError } from "./playlist-import";
 
 const accounts = "https://accounts.spotify.com";
 const api = "https://api.spotify.com";
@@ -41,7 +41,6 @@ const tokenEnvelope = z.object({
   expires_in: z.number().int().positive().optional(),
 });
 
-type SpotifyReply = { kind: "ok"; payload: unknown } | { kind: "error"; code: PlaylistImportError };
 type SaveCursor = (state: SpotifyImportState) => Promise<string>;
 
 export function spotifyRedirect(origin: string): string | null {
@@ -59,20 +58,10 @@ export function spotifyAuthorization(clientId: string, redirect: string, state: 
   return url.href;
 }
 
-async function request(target: URL, options: RequestInit, fetcher: typeof fetch): Promise<SpotifyReply> {
-  try {
-    const response = await fetcher(target, { ...options, redirect: "error" });
-    if (response.ok) return { kind: "ok", payload: await response.json() };
-    if (response.status === 401 || (response.status === 400 && target.origin === accounts)) {
-      return { kind: "error", code: "spotify_reauthorize" };
-    }
-    if (response.status === 403) return { kind: "error", code: "playlist_forbidden" };
-    if (response.status === 404) return { kind: "error", code: "playlist_not_found" };
-    if (response.status === 429) return { kind: "error", code: "provider_rate_limited" };
-  } catch {
-    return { kind: "error", code: "provider_unavailable" };
-  }
-  return { kind: "error", code: "provider_unavailable" };
+function request(target: URL, options: RequestInit, fetcher: typeof fetch) {
+  return playlistRequest(target, options, fetcher, {
+    unauthorized: "spotify_reauthorize", badRequest: target.origin === accounts ? "spotify_reauthorize" : undefined,
+  });
 }
 
 export async function importSpotifyPlaylist(

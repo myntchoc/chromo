@@ -67,16 +67,23 @@ export function lyricLaneKey(line: LyricMetadata) {
 }
 
 export function separateOverlaps(lines: LyricLine[], endOf = (line: LyricLine) => line.endMs ?? 0): LyricLine[] | undefined {
-  const groups = new Map<string, { startMs: number; endMs: number }[]>();
+  const groups = new Map<string, { earliest: number; next: number; slots: { start: number; end: number }[] }>();
   const separated: LyricLine[] = [];
   for (const line of lines.sort((first, second) => first.startMs - second.startMs)) {
     const key = lyricLaneKey(line);
-    const previous = groups.get(key) ?? [];
-    groups.set(key, previous);
-    const index = previous.findIndex((cue) => cue.startMs < line.startMs && cue.endMs <= line.startMs);
-    const slot = index < 0 ? previous.length : index;
+    const group = groups.get(key) ?? { earliest: Infinity, next: 0, slots: [] };
+    const { slots, earliest, next } = group;
+    // At the same start, the prefix through the last assignment is still occupied.
+    let slot = line.startMs < earliest ? slots.length : next && slots[next - 1]?.start === line.startMs ? next : 0;
+    for (let cue = slots[slot]; cue; cue = slots[++slot]) {
+      if (cue.start < line.startMs && cue.end <= line.startMs) break;
+    }
     if (slot && line.lane?.kind === "vocal") return undefined;
-    previous[slot] = { startMs: line.startMs, endMs: endOf(line) };
+    const end = endOf(line);
+    slots[slot] = { start: line.startMs, end };
+    group.earliest = Math.min(earliest, end);
+    group.next = slot + 1;
+    if (!next) groups.set(key, group);
     separated.push(slot === 0 ? line : {
       ...line,
       lane: { kind: line.lane?.kind ?? "vocal", id: `parallel:${key}:${slot}` },
@@ -87,18 +94,22 @@ export function separateOverlaps(lines: LyricLine[], endOf = (line: LyricLine) =
 
 const vocalTimelines = new WeakMap<readonly LyricLine[], LyricLine[][]>();
 
-export function vocalLinesByLane(lines: readonly LyricLine[]): readonly (readonly LyricLine[])[] {
-  const cached = vocalTimelines.get(lines);
-  if (cached) return cached;
+function groupLanes(lines: readonly LyricLine[], vocalOnly: boolean) {
   const grouped = new Map<string, LyricLine[]>();
   for (const line of lines) {
-    if (!isVocalLine(line)) continue;
+    if (vocalOnly && !isVocalLine(line)) continue;
     const key = lyricLaneKey(line);
     const group = grouped.get(key);
     if (group) group.push(line);
     else grouped.set(key, [line]);
   }
-  const ordered = [...grouped.values()].sort((first, second) =>
+  return grouped;
+}
+
+export function vocalLinesByLane(lines: readonly LyricLine[]): readonly (readonly LyricLine[])[] {
+  const cached = vocalTimelines.get(lines);
+  if (cached) return cached;
+  const ordered = [...groupLanes(lines, true).values()].sort((first, second) =>
     Number(first[0]?.lane?.kind === "background") - Number(second[0]?.lane?.kind === "background"));
   vocalTimelines.set(lines, ordered);
   return ordered;
@@ -127,19 +138,11 @@ export function lyricDisplayEnd(lane: readonly LyricLine[], line: LyricLine, dur
 export function lyricsWithDisplayEnds(lyrics: Lyrics, durationMs: number, scope: "source" | "voice"): Lyrics {
   if (lyrics.kind !== "timed" || lyrics.lines.every(({ endMs }) => endMs !== undefined)) return lyrics;
   const { lines } = lyrics;
-  const lanes = new Map<string, LyricLine[]>();
-  if (scope === "voice") {
-    for (const line of lines) {
-      const key = lyricLaneKey(line);
-      const lane = lanes.get(key);
-      if (lane) lane.push(line);
-      else lanes.set(key, [line]);
-    }
-  }
+  const lanes = scope === "voice" ? groupLanes(lines, false) : undefined;
   const [first, ...rest] = lines;
   const withEnd = (line: LyricLine): LyricLine => {
     if (line.endMs !== undefined) return line;
-    let endMs = lyricDisplayEnd(lanes.get(lyricLaneKey(line)) ?? lines, line, durationMs);
+    let endMs = lyricDisplayEnd(lanes?.get(lyricLaneKey(line)) ?? lines, line, durationMs);
     if (lyrics.untimedTranscript) {
       const lastWord = line.kind === "words" ? line.words.at(-1) : undefined;
       // A partial timeline can skip whole verses between supplied cues.

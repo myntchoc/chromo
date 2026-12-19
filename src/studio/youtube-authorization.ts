@@ -1,3 +1,4 @@
+import { providerSdk } from "./provider-sdk";
 import { youtubeReadScope } from "../../shared/playlists";
 
 type GoogleOAuth = {
@@ -13,39 +14,11 @@ type GoogleOAuth = {
 
 export type RequestYoutubeCode = (signal: AbortSignal) => Promise<string>;
 
-const sdk = () => (window as Window & { google?: { accounts?: { oauth2?: GoogleOAuth } } }).google?.accounts?.oauth2;
-let loading: Promise<GoogleOAuth> | undefined;
-
-function loadGoogleOAuth() {
-  const auth = sdk();
-  if (auth) return Promise.resolve(auth);
-  if (loading) return loading;
-  const script = document.createElement("script");
-  script.src = "https://accounts.google.com/gsi/client";
-  script.async = true;
-  loading = new Promise<GoogleOAuth>((resolve, reject) => {
-    const listeners = new AbortController();
-    const timeout = window.setTimeout(fail, 15_000);
-    function finish() {
-      window.clearTimeout(timeout);
-      listeners.abort();
-    }
-    function fail() {
-      finish();
-      script.remove();
-      reject(new Error("Google authorization could not load. Try again."));
-    }
-    script.addEventListener("load", () => {
-      const loaded = sdk();
-      if (!loaded) return fail();
-      finish();
-      resolve(loaded);
-    }, { signal: listeners.signal });
-    script.addEventListener("error", fail, { signal: listeners.signal });
-    document.head.appendChild(script);
-  }).finally(() => { loading = undefined; });
-  return loading;
-}
+const loadGoogleOAuth = providerSdk(
+  "https://accounts.google.com/gsi/client",
+  () => (window as Window & { google?: { accounts?: { oauth2?: GoogleOAuth } } }).google?.accounts?.oauth2,
+  "load", "Google authorization could not load. Try again.",
+);
 
 export async function prepareYoutubeAuthorization(clientId: string, signal: AbortSignal): Promise<RequestYoutubeCode> {
   const auth = await loadGoogleOAuth();

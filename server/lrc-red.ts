@@ -4,7 +4,7 @@ import { lrcRedLookupResponse, recordingIsrc, type LyricLookupRequest, type LrcR
 import { maxLyricFileBytes } from "../shared/lrc";
 import { parseTtml } from "../shared/ttml";
 import { readBoundedJson, readBoundedText } from "./read-json";
-import { retryAfterSeconds } from "./retry-after";
+import { lookupGate, retryAfterSeconds } from "./retry-after";
 
 export const lrcRedContact = z.email().max(254);
 const catalog = z.object({ hits: z.array(z.unknown()).max(100) });
@@ -14,22 +14,16 @@ const song = z.object({
 const normalize = (value: string) => value.normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " ");
 
 export function createLrcRedLookup(fetcher = fetch, now = Date.now) {
-  let retryAt = 0;
-  let active = false;
+  const gate = lookupGate(now);
   return async (query: LyricLookupRequest, email: string, signal: AbortSignal): Promise<LrcRedLookupResult> => {
-    if (retryAt > now()) return { kind: "rate_limited", retryAfterSeconds: Math.ceil((retryAt - now()) / 1000) };
-    if (active) return { kind: "rate_limited", retryAfterSeconds: 1 };
-    active = true;
+    const blocked = gate.start();
+    if (blocked) return blocked;
     const request = (url: URL, accept: string) => fetcher(url, {
       headers: { accept, "User-Agent": `Chromo/${version} (https://chromo.live; ${email})` },
       credentials: "omit", redirect: "error", signal,
     });
     const status = (response: Response): LrcRedLookupResult => {
-      if (response.status === 429) {
-        const seconds = retryAfterSeconds(response.headers.get("retry-after"), now()) ?? 60;
-        retryAt = now() + seconds * 1000;
-        return { kind: "rate_limited", retryAfterSeconds: seconds };
-      }
+      if (response.status === 429) return gate.defer(retryAfterSeconds(response.headers.get("retry-after"), now()) ?? 60);
       if (response.status === 404) return { kind: "no_match" };
       return { kind: response.status === 504 ? "timeout" : "unavailable" };
     };
@@ -59,7 +53,7 @@ export function createLrcRedLookup(fetcher = fetch, now = Date.now) {
     } catch {
       return { kind: signal.reason instanceof DOMException && signal.reason.name === "TimeoutError" ? "timeout" : "unavailable" };
     } finally {
-      active = false;
+      gate.finish();
     }
   };
 }

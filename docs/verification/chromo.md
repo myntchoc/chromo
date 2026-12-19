@@ -1,0 +1,259 @@
+# Chromo verification
+
+These results compare the local changes with `c4737b9b`. Proofs below are manual arguments about the indicated implementations under stated assumptions. The refresh test pins its decision body so a change requires review. The other proofs need review whenever the code or assumptions change.
+
+## Performance and scope
+
+The [Library test](../../tests/browser/library-pages.pw.ts) generates 10,000 rows including repeated IDs, missing artists and unavailable recordings. It checks the original positions on both pages after changing filters and sort keys. To time the same action, put that test and its [fixture helper](../../tests/browser/fixtures/playlist.ts) in both checkouts. Run the following command from each repository root.
+
+```sh
+CHROMO_TIME_PAGES=1 npm run test:browser -- tests/browser/library-pages.pw.ts \
+  --workers=1 --project=chromium-desktop --project=webkit-desktop
+```
+
+The local fixture alternates next and previous in playlist order. After 50 warmup clicks, it times 50 batches of 10 clicks and checks the DOM after each one. The numbers below are per-click medians from two runs per revision, in baseline, candidate, candidate, baseline order. They exclude page paint, network time and initial import.
+
+| Desktop engine | Baseline | With cached rows and counts |
+| --- | --- | --- |
+| Chromium | 0.71 and 0.72 ms | 0.34 and 0.33 ms |
+| WebKit | 2.1 and 1.9 ms | 0.5 and 0.3 ms |
+
+A separate Chromium benchmark ran only the row calculation in a production React component returning no DOM. For a stable 10,000-entry playlist, the median fell from 340–404 µs to about 0.5 µs per warm render. Sorting by artist raised the old median to 1,375–1,516 µs. The cached median remained near the timer resolution at 0.5 µs. The first render, changed playlist, new search and new sort still require work. The 100× threshold was reached for this isolated calculation. The table gives the measured effect on interaction time.
+
+The same harness with 10,000 synthetic timed lines measured 9.4–10.0 µs for the local lyric tier calculation and React render before reuse and about 0.4 µs after. With 100 lines the difference was at most 0.2 µs. This stress case cannot predict playback frame rate.
+
+**Imports.** Two isolated Node 24 runs alternated 100 imports per revision after four warmups. Each import parsed and validated the same 10,000 rows with simulated HTTP responses. With 200 batches the median fell from 12.83 to 10.94 ms and from 11.08 to 9.04 ms. The corresponding 95th percentiles fell from 18.90 to 16.59 ms and from 13.89 to 11.21 ms. With two batches, medians differed by less than 0.1 ms. In an earlier 20-sample trial alongside browser tests, the 200-batch 95th percentile rose from 81 to 114 ms. Tail behavior under contention is still uncertain. These measurements exclude provider latency.
+
+### Playback costs
+
+Each column gives the range of two warm medians in microseconds, using the same four-run order. The stage measurement used production React with synchronous DOM updates, changing the clock on each render. Font selection used the real hook, a covered ASCII sample and a mocked asset failure. Each test used 25 batches after 30 warmups. Batches used 10 baseline updates for 1,600 lines, 50 for 100 lines, and 500 for cached updates to reduce timer quantization. The two versions agreed on 112 rendered states per engine and the asset request sequence.
+
+| Work per update | Chromium before | Chromium after | WebKit before | WebKit after |
+| --- | ---: | ---: | ---: | ---: |
+| Untimed stage, 100 lines | 28 | 2 | 20–40 | 2 |
+| Untimed stage, 1,600 lines | 400–410 | 8–8.2 | 300 | 8 |
+| Font selection, 100 lines | 98 | 0.6 | 320–340 | Below resolution |
+| Font selection, 1,600 lines | 1,510 | 0.4 | 5,200 | Below resolution |
+| Demo WAV creation on replay | 5,380–5,520 | 10.8–12.6 | 6,000–11,200 | 30 |
+
+Demo WAV measurements cycled through all five pitches for 17 batches of five original or 500 cached calls. They exclude decoding, playback and URL creation. All bytes and media types agreed on both passes through the five pitches and on two calls with an uncached pitch. First play still synthesizes the waveform. Keeping all five costs up to 2,560,220 bytes of retained waveform data, excluding browser overhead. The build entry grew from 188.52 to 188.64 kB gzipped.
+
+### Assigning overlapping lyrics
+
+In Node 24, two runs of [separateOverlaps](../../shared/lyric-timeline.ts) alternated the order of the two implementations over 24 batches each, discarding three for warmup. Times below are median microseconds per call with already sorted input. Each run also compared the same 25,000 seeded examples for output, reuse of input objects, in-place ordering and callback order.
+
+| Cues | Before | After |
+| --- | ---: | ---: |
+| 100 consecutive | 3.24–3.28 | 2.83–2.93 |
+| 1,600 consecutive | 48.94–49.00 | 42.55–43.12 |
+| 1,600 overlapping with distinct starts | 1,988–1,996 | 86.09–86.67 |
+| 1,600 starting together | 1,575–1,583 | 78.05–81.69 |
+
+At 10,000 simultaneous starts the speedup was 116×. This exceeds the 1,600-line input limit of the measured lyric providers. The largest gain in the table is 23×. A stale lower bound can still leave quadratic work on other inputs.
+
+### Cover recognition
+
+The [worker](../../typography/recognize.py) was measured against the baseline implementation, which is byte-identical to the one in the approved V22 revision `4b8592d8`. Both local Python 3.12 runs used 15 alternating batches per input, dropping the first two. Times are median microseconds per call. Contrast cases use seeded grayscale noise and a solid border. The band detector used six separated rows of synthetic lettering. The overlap score uses two 144 × 32 masks after resizing.
+
+| Operation | Before | After | Speedup |
+| --- | ---: | ---: | ---: |
+| Contrast mask, 140 × 24 | 490–510 | 53–58 | 8.9–9.3× |
+| Contrast mask, 800 × 130 | 15,899–15,971 | 189–191 | 83.7–84.0× |
+| Contrast mask, 960 × 230 | 34,313–35,821 | 294–321 | 111.6–116.6× |
+| Flat lettering regions, 960 × 960 | 13,589–14,685 | 1,030–1,180 | 12.4–13.2× |
+| Connected ink width | 5,324–5,503 | 1,992–2,056 | 2.7× |
+| Mask overlap sums | 768–784 | 151–152 | 5.1× |
+
+A separate check used rendered text on a solid RGB background. At 800 × 130 the median dropped from 9.93 to 0.34 ms (29×). At 960 × 230 it dropped from 21.01 to 0.63 ms (33×). Python-traced peak allocation at the larger size fell from 10,806,232 to 442,297 bytes. This measurement excludes native allocations. The result above 100× is specific to the large noisy grayscale crop.
+
+With eight synthetic faces and the label `BBBBB`, median ranking time fell from 35.0 to 13.6 ms on Python 3.12 and from 35.4 to 13.1 ms on Python 3.11. These numbers include reading and rendering the specimens. They exclude OCR, catalog compilation and process startup. No additional heavy library import was introduced.
+
+### All handwritten code
+
+The goal is at most 18,249 lines. The baseline is 36,499. The working tree has 36,472, down 27 lines. The app group fell from 16,258 to 16,210. Tests rose from 12,300 to 12,326. Tools, workers and remaining configuration fell from 7,941 to 7,936.
+
+Count nonblank physical lines in tracked files plus new nonignored files, once per path. Include TS, TSX, CSS, Python, MJS, shell, YAML, HTML, JSONC, Dockerfiles, package and Python dependency manifests, TypeScript and CI policy configuration, public headers and routes, and the handwritten [feedback function](../../drizzle/0011_typography_feedback_quota.sql). Exclude generated Drizzle output, lockfiles, data, licenses, assets, documentation and ignored run artifacts. Strip CSS block comments and skip lines starting with a language comment marker after trimming. This is an estimate because multiline strings and mixed comments can resemble code. The app group includes src, server, functions, shared, the SQL function and index.html. The tests group includes tests and Python test modules.
+
+The two consolidation passes removed 388 and 22 net lines from the earlier 36,882-line candidate. The remaining gap is 18,223 lines. Repeated runs of at least six trimmed lines account for 52 surplus lines, down from 107 at baseline. Even keeping just one copy of each distinct trimmed baseline line would leave 27,555 lines, 9,306 above target. Such deletion would break the code. Reaching the goal requires changes beyond exact deduplication. No equivalence proof currently supports retiring the tested workflows or removing their assertions.
+
+## Verification boundary
+
+Local verification passed type checking, lint, migration checks, build, 399 Vitest cases, 90 typography tests with 50 subtests, ten archived runner tests and both Pages smoke modes. The eight Chromium and WebKit profiles each ran 109 browser cases. Of the 872 distinct combinations, 850 passed, 16 private mascot cases lacked local SVGs, and six non-desktop profiles skipped the desktop-only audio visualization. There were no browser failures. All 218 Chromium desktop and WebKit mobile combinations retained traces. Two complete runs matched by project, file, title and outcome. The subsequent server retry change was checked by unit, differential and Pages tests. The guest browser fixtures simulate provider requests.
+
+The managed Linux matrix, live provider behavior, deployment rehearsal and private 100-cover comparison remain unverified. The classifier changes have local differential coverage. The approved 4,201-face archive and its pinned digest were unavailable, so the managed 100-cover gate still applies before release. New timing checks do not cover every workflow. The existing build still warns about a JavaScript chunk over 500 kB.
+
+## Historical regressions
+
+The discovery inventory includes 556 reachable commits, 58 pull requests and one issue. Grouping the source, test and workflow changes by stable Git patch ID produced 378 groups and left 102 individual commits, including merges, outside that comparison. Of 263 commits flagged by subject, 254 mapped to 208 groups and nine remained individual. A subject match or repeated patch does not establish a distinct defect. After the replays, 170 groups flagged by subject and 108 more groups identified through tests still need review. The remaining 155 groups were outside those filters.
+
+Each row below failed with pre-fix logic in isolation and passed with current code. The replay substituted the affected module, function or decision from the fix's parent while retaining the current test harness. When old data shapes differed, the harness projected the old output onto the tested observation, such as text versus word spans. The cold-start replay called the original two-argument controller with the same CPU and memory inputs. The rows represent 47 revisions. Repeated fixes can share the same failing behavior. Both migration commits had the same pre-fix target code. The catalog number fixes cover two different evidence sources. Full historical coverage and discovery of all implicit rules remain open.
+
+| Fix | Failing behavior | Property |
+| --- | --- | --- |
+| `a1bd277c` | An intentional cap blocked a valid refresh | [Refresh decision](../../tests/playlist-refresh.test.ts) |
+| `dc302c8e` | A rejected session never renewed | [Bounded retry](../../tests/playlist-batches.test.ts) |
+| `d4d57854` | An older Apple link lost its album | [Song and storefront matching](../../tests/playlist-batches.test.ts) |
+| `13396cb4` | A wrong recording ID excluded the reviewed album | [Sequence identity](../../tests/reviewed-album-presentation.test.ts) |
+| `38016066` | A whole phrase appeared word-timed | [JSON timing](../../tests/lyric-properties.test.ts) |
+| `f7a1243d` | Backing vocals lost their duration | [TTML timing](../../tests/lyric-properties.test.ts) |
+| `3cfdbfea` | A lyric extended past the next voice | [Source and voice timing](../../tests/lyric-properties.test.ts) |
+| `98b22d83` | A delayed clock sample switched sources mid-phrase | [Forward and backward handoffs](../../tests/lyric-lookup.test.ts) |
+| `691d9c96`, `b3864b1c` | An extra routing parameter passed migration checks | [Mocked migration target](../../tests/foundation.integration.test.ts) |
+| `ebd6797b` | Only one of two credits survived the region limit | [Shared OCR roles](../../typography/test_recognition.py) |
+| `77ceb052` | A shared credit lost the individual boxes | [Credit order and translation](../../typography/test_recognition.py) |
+| `caf3da2e` | Split titles went unrecognized | [Fragment geometry](../../typography/test_recognition.py) |
+| `b3921177` | A matching encrypted Clerk binding failed preflight | [Issuer, candidate host and branch tip](../../tests/pages-release-guard.test.mjs) |
+| `05e9bb33` | Reading the storage getter crashed Spotify return | [Blocked session storage](../../tests/playlist-batches.test.ts) |
+| `e09d8a75` | Word spans broke contextual shaping | [Cue boundaries across six scripts](../../tests/lyric-properties.test.ts) |
+| `41a91212` | A font lacking required glyphs appeared as an available match | [Remove one glyph at a time](../../tests/typography.integration.test.ts) |
+| `2d39e279` | A modified face appeared as the original | [Separate treatment and base face](../../tests/typography.integration.test.ts) |
+| `8c2d7177` | Conflicting variants of the same family passed review | [Variant order and case](../../tests/typography.integration.test.ts) |
+| `e825bb73` | Reprints counted as independent evidence | [Publication identity](../../tests/typography.integration.test.ts) |
+| `4de1e382`, `375ab7c7` | A complete program with a conflicting catalog number matched | [Album and track evidence, ranges and duration limits](../../tests/open-album-artwork.test.ts) |
+| `af24d0d5` | Valid assignments using the issued runner settings failed validation | [JIT identity and lifecycle fields](../../scripts/ci/test_guards.py) |
+| `ff7fd44e` | A runner could start with an incorrect rendering thread count | [Thread limits](../../scripts/ci/test_guards.py) |
+| `5c8d1617` | Cold starts incorrectly used the running CPU limit | [Startup and active CPU boundaries](../../scripts/ci/test_guards.py) |
+| `0521c9b9` | Corroborated Art Tracks lost artist and album labels | [Two channel formats and conflicting evidence](../../tests/playlists.test.ts) |
+| `b28bccc0` | Protected preview hid opted-in public metadata | [Origin, binding and opt-in combinations](../../tests/foundation.integration.test.ts) |
+| `3d61a5e5` | Another signed-in account could not import a public playlist | [Public YouTube host variants](../../tests/foundation.integration.test.ts) |
+| `a9f50941` | The opted-in import owner saw no LRCLIB capability | [Account and lyric opt-in combinations](../../tests/foundation.integration.test.ts) |
+| `9b579407`, `2385d598` | Overlapping cover colors reduced muted text contrast to 4.4875 | [66 convex combinations of three backdrop tones](../../tests/album-theme.test.ts) |
+| `f7bfb18d`, `f955d89a`, `cc1ac75c`, `bc58ed6e` | Neutral pixels displaced the prominent blue on a dark cover | [Three pixel multiplicities with fixed proportions](../../tests/album-theme.test.ts) |
+| `a0e9393c` | Generated album colors gave text contrast below 7 | [64 album identities across four surfaces](../../tests/album-theme.test.ts) |
+| `e613be30` | Disconnected marks with overlapping horizontal spans were treated as joined | [Contact, gaps and threshold intensities](../../typography/test_recognition.py) |
+| `85d4bc2e` | Tall frame rules became part of the title | [Four rule characters at the edges and inside the text](../../typography/test_recognition.py) |
+| `a7ff49cd` | Rectification clipped accents above fitted glyphs | [Three accent positions](../../typography/test_recognition.py) |
+| `429ee093` | A weak full reading suppressed supported title fragments | [Confidence on either side of 0.80](../../typography/test_recognition.py) |
+| `ae18aaff`, `2ceb21f7` | Contrast recovery was absent or ran out of time | [Three initial OCR durations under deskew timeouts](../../typography/test_recognition.py) |
+| `9e850f7e` | Zero advances caused a logarithm domain error before ranking | [Alternate a usable and an unusable specimen](../../typography/test_recognition.py) |
+| `1290daf4` | Unrestricted nearest variants displaced other families | [Family sizes from zero through 30 and both input orders](../../typography/test_recognition.py) |
+| `a9a60587` | Accented Latin text was ranked without the shaping engine | [ASCII and accented text with and without RAQM](../../typography/test_recognition.py) |
+| `cbe28b86` | A cold index reread a newly written cache entry before it was visible | [One, two and four uncached descriptors](../../typography/test_recognition.py) |
+| `170bc724` | Weak primary reads prevented confident secondary title recovery | [Confidence boundaries with and without corroboration](../../typography/test_recognition.py) |
+
+For the frame-rule replay, the parent parsed TSV inside its OCR subprocess wrapper. The replay feeds those same rows directly to the original parser body. For the shortlist, the replay applies the original nearest-12 selection to the same candidate stream. The two timeout replays use a simulated clock. Each row covers the described defect only.
+
+A separate local check exercised 50,000 generated identities with record numbers 0 through 49,999 and fixed artist 19. Minimum observed contrast ratios were 7.0818 for ink, 4.8001 for muted text, 6.0000 for accents, 3.4000 for borders, 7.0000 on accents and 4.6000 against individual backdrop tones. This finite check leaves other identities and continuous blends open.
+
+The historical [Mac runner tests](../../scripts/ci/test_guards.py) also exposed a baseline failure. Commit `51776b0e` retired the production job on GitHub. The archived validator correctly rejects that workflow. Its positive test now reads the original approved workflow from `1a2395ee` in local Git history. A shallow checkout without that commit cannot run the positive fixture. The negative test uses the current file. No runner policy, deployment digest or job changed.
+
+## Playlist refresh
+
+[Production decision](../../src/studio/StudioViews.tsx) · [Executable cases and source guard](../../tests/playlist-refresh.test.ts) · [Browser fixture](../../tests/browser/apple-import.pw.ts)
+
+**Claim.** A completed import can replace the saved playlist. A partial import may replace it exactly when it reached Chromo’s cap and would not shorten a previously complete list.
+
+**Domain.** Inputs are ordinary validated playlist records with stable fields, dense arrays, and completion in {complete, partial}. The limit marker is absent or true. A warning is a string or absent. The result is normal return or rejection by throwing. This proof concerns the synchronous decision. It assumes the caller supplies the right records and accurate limit marker.
+
+**Proof by exhaustive partition of the implementation.** Let C mean the result is complete, P the previous list is complete, L the marker is true, and S the new array length is strictly smaller. Each is Boolean. Every pair of lengths maps to exactly one value of S, including equal lengths. No other use of either length occurs. The warning is read only after the decision.
+
+| Disjoint inputs | Executed path | Result |
+| --- | --- | --- |
+| C | First return | Accept |
+| ¬C ∧ ¬L | Second guard short circuits | Reject |
+| ¬C ∧ L ∧ P ∧ S | The loss flag is true | Reject |
+| ¬C ∧ L ∧ ¬(P ∧ S) | Second return | Accept |
+
+The rows partition all 16 Boolean valuations into groups of 8, 4, 1, and 3. The implementation assigns the loss flag exactly P ∧ S. Normal return is therefore C ∨ (¬C ∧ L ∧ ¬(P ∧ S)), equivalent by absorption and De Morgan’s law to C ∨ (L ∧ (¬P ∨ ¬S)). This is the claim. The remaining path throws the supplied warning, including an empty string, or the fallback if absent. No path mutates an input. The source guard flags changes requiring renewed review. This is a deductive proof by cases, with executable regression checks.
+
+The broader claim that **every partial refresh preserves the previous list** is false. A previous capped list of 10,000 entries and a new capped list of 10,000 entries with a changed first title give C=false, L=true, S=false. The fixture observes the replacement and then verifies that a provider failure preserves it. Commit `a1bd277c` changed the earlier guard, which rejected both cases.
+
+
+## Library and import equivalence
+
+**Library.** Assume immutable React playlist inputs, the fixed demo list, a stable browser locale, and standard dense arrays of validated records. Let F(p,q,s) be the ordered sequence of (entry, original index) pairs and both availability counts for playlist p, normalized filter q, and sort s. Each operation reads only those inputs. Each sort writes only its fresh pair array. With empty q, every entry passes because its required title is a string and every string contains the empty string. Omitting that filter is equivalent. Counts do not depend on q or s.
+
+For every render, a missing or invalidated memo computes F directly. With unchanged dependencies, the cached value equals F by substitution of equal inputs. No consumer mutates the pairs, and their object identities never serve as keys. The rendered page is the same slice of F, or the full sequence for an export. This proves the result by induction over renders, including discarded caches. The playlist producer replaces imported snapshots on refresh. In-place edits to entries or a live change of default locale would invalidate the assumptions.
+
+**Import.** Assume ordinary validated arrays, standard JavaScript operations with sufficient memory, and a fresh private accumulator per call. Let K be the cap. Before a batch that can continue, the accumulator A is the exact concatenation of prior accepted batches and |A| < K. Initially A is empty. Validation and cancellation occur before writes. For new batch B, the new length before truncation is n = |A| + |B|. Appending in order until K gives precisely prefix(K,A ++ B), including duplicates. The original complete branch accepts exactly when completion is complete and n ≤ K. In that case the prefix is the full result. Otherwise the original truncated prefix and progress count are unchanged. The limit comparison uses n ≥ K and all other limit flags are unchanged. A continued batch therefore restores the induction hypothesis.
+
+Only a number escapes through the progress callback. If it throws, the new partial result has already been assigned, as before. A failed request or validation before append leaves the previous result intact. An abort propagates. Once a result escapes by return there is no subsequent write. This proves equivalence for each finite batch sequence, including the request bound. The old implementation copied each growing prefix up to twice per batch. The new one visits each appended entry once.
+
+## Authorization SDK loader equivalence
+
+Assume normal browser APIs, a stable global document, and provider SDKs with the declared shapes. The new factory has two closed instantiations. Substitute the arguments and rename its local SDK variable. For Apple the ready target reduces to document, the event to musickitloaded, and the read to window.MusicKit. For Google the target is the newly created script, the event is load, and the read is the optional Google OAuth access. Each call site supplies its original script URL and error text. Each factory call allocates a distinct pending slot, initially undefined.
+
+The relation between old and new state pairs the pending slot, installed listeners, timer, script, and pending promise per provider. It holds at initialization. A load with an SDK returns that SDK. With no SDK but a pending promise it returns the same promise. Otherwise both register the same timer, ready and error listeners and append one script. Success clears the timer and listeners before resolving. Error, timeout and readiness without the SDK perform the same cleanup, remove the script and reject. Both clear the slot on settlement via finally. Thus each possible input preserves the relation and produces the same effects, so by induction every finite event trace agrees. Authorization and cancellation after loading are unchanged.
+
+## Playback clock updates
+
+The lyric tier depends only on the lyric kind, presence of an untimed transcript and the set of vocal cue kinds. In the scan, after each prefix, the two flags indicate whether that prefix contains a word or line cue respectively, excluding translations and romanizations. This follows from the initial false flags and the single flag set on each eligible cue. Once both are true no suffix changes the answer.
+
+For immutable lyric snapshots the result is constant between replacements, independent of playback position. The local player keys the calculation by the selected lyrics. The YouTube player keys it by the actual stage lyrics, including transitions to and from missing clock data. As in the Library proof, recomputation and reuse return the same scalar by equality of the input snapshot. Both badge and stage see that scalar. This proof does not cover mutation of a published lyric object.
+
+### Untimed rendering and font selection
+
+Assume immutable lyric and font records, React's dependency comparison, stable built-ins and no external mutation of the lyric subtree. In [LyricStage](../../src/visualizer/LyricStage.tsx) the plain branch reads only the lyrics, reading preference, reduced motion, constant labels and the pure language function. Each input line contributes exactly one paragraph with its existing key, language, label and text. The section is non-null exactly for plain lyrics. The missing-lyrics branch has a disjoint discriminant. Thus memoizing the same element on the three input values preserves the branch and paragraph sequence, including transitions between kinds. A discarded cache runs the original construction. Playback position affects none of these expressions.
+
+In [useTypographyFont](../../src/visualizer/typography.ts), let S be text after the selected case mapping and NFC normalization. For a missing font, both eligible face and hash are absent. For a present face failing coverage of S, both are again absent. For a covering face, [preferredFontHash](../../shared/typography.ts) returns its full hash or the subset hash. The schema requires both to be nonempty strings whenever present. Hence the test for a defined hash selects exactly the previously eligible face. The sample, coverage and hash depend only on font, text and case. Manual lyric selection first checks force-reading, manual face coverage and automatic reading face. The memo includes all four values it reads.
+
+Induct on committed renders. At the first render both versions select the same face and hash by the cases above. On each later render, every memo either recomputes those expressions or reuses the value for equal inputs. The effect depends on the same face identity and hash, so the same transitions start and release loads. For the same sequence of load outcomes, the displayed family and failure flag agree. Changing a face's coverage in place would invalidate this proof. Asset availability and scheduling across network requests are outside the claim.
+
+### Handoff counterexample
+
+The assertion that a forward handoff during an active cue requires a sample within 150 ms of the cue's start is false. A valid word cue starts at 1,000 ms with words at 1,500 and 1,600 ms. From 1,000 to 1,499 ms, [atLyricBoundary](../../src/visualizer/sources.ts) returns true. The first word has yet to start. At 1,600 ms it returns false even though only 100 ms have passed since the first word started. The second word is active. The [generated cases](../../tests/lyric-properties.test.ts) preserve both behaviors. No optimization may substitute a single cue-start comparison.
+
+For a forward sample the implementation takes the conjunction over all vocal lanes. A silent lane passes. A line cue requires a different sounding index and an elapsed time at most 150 ms. A word cue requires the preceding sample to be before the first word, the new sample to be no later than 150 ms after that word's start, and either a lead-in or an active first word. These cases exhaust the discriminants. Backward seeks and untimed input take the early returns.
+
+### Demo audio
+
+For [demoAudio](../../src/visualizer/demo.ts), fix the platform's numeric functions and standard immutable Blob behavior. Let W(p) be the original 44-byte header followed by the 256,000 signed samples for pitch p. The synthesis loop is unchanged. A miss returns W(p) and stores a private full-length slice only for a key created at module initialization. A hit returns a fresh full-length slice with the same media type. By induction over calls, each of the five slots is empty or contains exactly W(p) for its key. No call creates a new key, exposes the stored object, or retains a caller's URL. Thus subsequent calls and revocation of earlier URLs preserve the invariant. The browser measurement compared all 512,044 bytes per call against baseline on both engines.
+
+## Lyric lane assignment
+
+Assume dense arrays of records with finite timestamps and a deterministic end callback that leaves those records and their order intact. Both [implementations](../../shared/lyric-timeline.ts) perform the same stable in-place sort. Induct on the number of lines processed. For every key, the new slots have the old starts and ends in order. The new `earliest` is the minimum of **all** ends assigned so far for that key, including overwritten ends. This is a lower bound on every current end. The new `next` is one past the last slot written for that key. Empty groups satisfy these claims with an infinite bound and zero cursor.
+
+For start t below the bound, no slot ends at or before t. Appending is mandatory. Otherwise, if the last write had start t, every earlier slot failed the eligibility predicate at t and has been unchanged since that write. The written slot fails the strict start comparison. Scanning from the cursor therefore skips only failures. All other cases scan from zero. Since the array has no holes and the predicate is unchanged, all three paths choose the original first eligible index or the same append position. A nonzero explicit vocal assignment returns before invoking the callback in either implementation. Every accepted line makes one identical callback, updates the same slot, takes the new minimum and records the successor index. This preserves the induction claims and the original choice of object reuse or parallel lane. The [availability test](../../tests/lyric-properties.test.ts) exercises all 64 masks of six prior slots.
+
+For each prefix, `groupLanes` stores exactly the subsequence of accepted records per key, in first occurrence order, by appending once per accepted record. The vocal path keeps the original filter, sort and cache. Voice-scoped ends include all records. Source-scoped ends always fall back to the original array, as they did with an empty map. This assumes plain data fields with no observable getters.
+
+## Provider responses and playback listeners
+
+[Playlist requests](../../server/playlist-import.ts) preserve the target, method, headers, body, abort signal and redirect policy at each call site. Assume standard fetch semantics and no external mutation of the request URL. For successful responses each path parses JSON once. Invalid success JSON and transport errors yield provider unavailability. The remaining cases partition the status codes.
+
+| Status | Result in both versions |
+| --- | --- |
+| 400 | Reauthorize for Spotify accounts, unavailable elsewhere |
+| 401 | Reject Apple credentials, reauthorize Spotify or private YouTube, unavailable for public YouTube |
+| 403 | Playlist forbidden unless YouTube reports a quota or configuration error. Quota takes priority, then configuration, then forbidden |
+| 404 | Playlist missing |
+| 429 | Rate limited |
+| Other unsuccessful response | Unavailable |
+
+These are the arguments and branches of the shared request function. The YouTube decoder still treats malformed 403 details as an empty reason list. This proves equality of the provider decisions for the same response stream, excluding exact microtask scheduling. A differential check matched 108 cases across six request modes.
+
+In [Player](../../src/visualizer/Player.tsx) the listener object has ten distinct own enumerable string keys, none an array index. Both enumerations therefore visit the same insertion order as the old lists. No code mutates the object. Setup and cleanup receive identical event names and callback references, including the shared time update and seek completion handler.
+
+## Retry deadline counterexample
+
+With a 60,000 ms deadline, the old guard could observe 59,999 ms, decide to block, then observe 60,000 ms and return zero seconds. All three providers reproduced this violation of the positive delay contract. At 1,001 ms remaining the same drift could report one second instead of two. The [boundary test](../../tests/lyric-lookup.test.ts) covers 1, 999, 1,000 and 1,001 ms remaining.
+
+For [lookupGate](../../server/retry-after.ts), assume ordinary finite integer millisecond readings and representable deadlines. Each instance starts with no active request and deadline zero. At entry the single clock reading gives a difference d. If d is positive, the result is ⌈d/1000⌉ ≥ 1 and the state is unchanged. Otherwise an active request yields one second without mutation. Only an idle, expired instance can set the flag and reach the fetch. This transition is synchronous. Each admitted request clears the flag in its finally block. A deferral stores the current reading plus 1,000 times the same positive provider delay. Unison retains the pending status on pending replies. LRCLIB and Unison take the maximum of the deadline and the finish time plus 250 ms. Lrc.red leaves the deadline unchanged.
+
+These transitions preserve the old flag and deadline by induction when clock readings agree during each decision. The changing-clock case intentionally uses entry time for both comparison and delay. Across 3,120 simulated calls, including pairs started concurrently, provider results and fetch counts agreed on stable clocks. A clock crossing the deadline now yields one second at the earlier decision instant for all three providers.
+
+## Recognition equivalence
+
+These arguments concern the actual functions in [recognize.py](../../typography/recognize.py). Assume nonempty, positive-size grayscale masks as returned by the worker and specimen renderer, standard Pillow operations and ordinary immutable inputs during each call. OCR comparison holds for identical engine responses and clock decisions. A faster stage can leave more time for a later retry. The argument does not establish identical timing or the result of a deadline race.
+
+**Contrast.** In `observed_mask`, taking the first and last rows and both edge columns of the interior produces the same multiset as visiting each outer edge in the old order. This preserves duplicate contributions from a one-row or one-column crop. Median and median absolute deviation depend only on the multiset. Let H(v) count intensity v, b be the background median and p the original polarity. Each pixel contributes d(v) = (v − b)p. Traversing the 256 bins in increasing intensity for p = 1, decreasing for p = −1, orders d nondecreasingly. For zero-based rank k, the first cumulative count greater than k gives exactly element k of the expanded sorted list, including ties and half-integer b. The same 38 cutoff, contrast fraction and minimum of 30 define the binary table. Summing H over selected bins counts precisely the white pixels. A zero count is equivalent to an empty bounding box. All other masks pass the identical 65% limit before the same crop. This removes the per-pixel sort and distance list.
+
+**Bands and connectivity.** Every maximal run of nonzero bytes has exactly one leftmost start and exclusive end returned by the greedy byte pattern in `runs`. This also covers a run ending at the last byte. Flat masks contain only 0 and 255, so counting 255 per row equals summing histogram bins 128 through 255. Each nonempty column in the projection corresponds to one true flag in the old scan. Counting runs therefore counts the same islands. The glyph path retains its original BOX projection, including its rounding for very tall masks. In `longest_joined_run`, map (x, y) to offset (y + 1)(width + 2) + x + 1. The eight offsets enumerate the original neighbors plus possible zero border bytes. Those bytes cannot meet the threshold of 96. By induction on the flood fill, the same connected component is marked exactly once. Both extrema shift by one column, preserving the width and final ratio.
+
+**Ranking.** For every byte pair, v ↦ v/255 is increasing. Applying the lookup after the darker or lighter operation yields exactly the old per-pixel minimum or maximum. Both sums see the same row-major sequence of floats, preserving summation and ties. The descriptor uses the same row slices, adjacent pairs and transposed columns. The shared source reader preserves path, size limit and digest validation at both call sites. For each candidate list the first requested confident title still has priority, with artist selection only for artist-only requests. The same rule applies before retries, after retries and during rotation.
+
+**Checks.** Both Python versions matched all 65,536 byte pairs, 512 small threshold masks, 1,500 generated mask, band and descriptor examples, 3,000 crop checks, 500 region checks and 250 larger mask comparisons. Cold indices and all fields of 62 rankings across eight generated faces matched, as did ten full reports with fixed OCR readings. The [regression suite](../../typography/test_recognition.py) retains the confidence, contact, mask density and historical cases. The differential checks used the same seeds on both runtimes.
+
+## Source identity and test equivalence
+
+The following command identifies the 19 implementation files reviewed together. The expected result is `96eaed58c1e61a160d7b6752681e11e118869e594dcf6875f0986cf1611ee79c`. Recheck the affected arguments after any change.
+
+```sh
+shasum -a 256 src/studio/{StudioViews.tsx,YouTubePlayer.tsx,apple-authorization.ts,youtube-authorization.ts,provider-sdk.ts} \
+  src/visualizer/{Player.tsx,LyricStage.tsx,demo.ts,typography.ts} shared/lyric-timeline.ts \
+  server/{playlist-import,apple-playlists,spotify-playlists,youtube-playlists,retry-after,lrc-red,lrclib,unison}.ts typography/recognize.py | shasum -a 256
+```
+
+The shared playback prop type contains exactly the 16 identical declarations from the outer and inner props. Each intersection retains the other declarations, including different optionality for source readiness. Type checking passed and erasing the types produced identical JavaScript before and after that extraction. Inlining the [YouTube fixture](../../tests/browser/fixtures/playlist.ts) at each of ten sites gives the same four awaited actions in the same order. Every site passes its original URL, including the distinction between music and www hosts.
+
+The [fetch fixture](../../tests/mock-fetch.ts) queues one reply per argument in order, passing through existing responses and serializing plain objects once. The [upload helpers](../../tests/browser/fixtures/media.ts) preserve file names, payloads, exact input labels and media types. Each delayed action keeps its own promise and resolver. Import and lyric fixtures still install their routes before the actions they intercept. The typography helpers create separate directories, edition keys, fonts, reviewed faces and completed jobs with the test's original parameters. Cleanup hooks capture the corresponding paths and keys per test. The comparison against the previous candidate retained all 397 Vitest names and outcomes and added the deadline and lane properties. Matching inventories cannot by themselves prove every assertion equivalent.

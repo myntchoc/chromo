@@ -29,34 +29,21 @@ def region(text, role="album-title", match=None, candidates=(), confidence=.90):
 
 class CorpusTest(unittest.TestCase):
     def test_disallows_group_or_image_leakage_across_splits(self):
-        with self.assertRaisesRegex(ValueError, "group"):
-            validate_cases([cover("one"), cover("two", split="calibration")])
-        with self.assertRaisesRegex(ValueError, "image"):
-            validate_cases([cover("one"), cover("two", group="another", split="calibration")])
-        with self.assertRaisesRegex(ValueError, "image"):
-            validate_cases([cover("one"), cover("two", group="another")])
+        for split in ("calibration", "held-out"):
+            with self.assertRaisesRegex(ValueError, "image"):
+                validate_cases([cover("one"), cover("two", group="another", split=split)])
+        self.assertRaisesRegex(ValueError, "group", validate_cases, [cover("one"), cover("two", split="calibration")])
         first, second = cover("one"), cover("two", group="another")
         second["artwork"].update(file=first["artwork"]["file"], sha256="b" * 64)
-        with self.assertRaisesRegex(ValueError, "filename"):
-            validate_cases([first, second])
+        self.assertRaisesRegex(ValueError, "filename", validate_cases, [first, second])
 
     def test_rejects_unapproved_artwork_and_unsubstantiated_font_labels(self):
-        case = cover("one")
-        case["artwork"]["analyze"] = False
-        with self.assertRaisesRegex(ValueError, "rights"):
-            validate_cases([case])
-        case["artwork"]["analyze"] = True
-        case["artwork"]["url"] = case["artwork"]["url"].replace("Example", "Different")
-        with self.assertRaisesRegex(ValueError, "rights"):
-            validate_cases([case])
-        case["artwork"]["url"] = case["artwork"]["url"].replace("Different", "Example")
-        case["typeface"] = {"kind": "indexed", "fontId": "archivo.regular"}
-        with self.assertRaisesRegex(ValueError, "evidence"):
-            validate_cases([case])
-        for label in (None, {}):
-            case["typeface"] = label
-            with self.assertRaisesRegex(ValueError, "evidence"):
-                validate_cases([case])
+        artwork = cover("one")["artwork"]
+        for change in ({"analyze": False}, {"url": artwork["url"].replace("Example", "Different")}):
+            with self.assertRaisesRegex(ValueError, "rights"):
+                validate_cases([dict(cover("one"), artwork=artwork | change)])
+        for label in ({"kind": "indexed", "fontId": "archivo.regular"}, None, {}):
+            self.assertRaisesRegex(ValueError, "evidence", validate_cases, [dict(cover("one"), typeface=label)])
 
     def test_keeps_detection_separate_from_font_ground_truth(self):
         candidate = {"fontId": "archivo.regular", "retrievalRank": 3}
@@ -90,8 +77,7 @@ class CorpusTest(unittest.TestCase):
         self.assertEqual(report["baseline"]["pooled"]["confidentTitleAssociation"]["hits"], 0)
         self.assertEqual(report["candidate"]["splits"]["held-out"]["confidentTitleAssociation"]["hits"], 1)
         candidate["cases"][0]["printedTitle"] = "ALTERED LABEL"
-        with self.assertRaisesRegex(ValueError, "identical case inputs and labels"):
-            compare_reports(baseline, candidate)
+        self.assertRaisesRegex(ValueError, "identical case inputs and labels", compare_reports, baseline, candidate)
 
     def test_style_coverage_counts_printed_titles_once_without_a_face_match(self):
         style = {"fontId": "archivo.regular", "axes": {"wght": 400, "wdth": 75}, "tracking": 0}
@@ -118,12 +104,10 @@ class CorpusTest(unittest.TestCase):
             dict(cover("three"), regions=[ranked]),
         ]
         measures = summarize(results)
-        self.assertEqual((measures["titleCandidateCoverage"]["hits"], measures["titleCandidateCoverage"]["total"]), (2, 3))
-        self.assertEqual((measures["indexedCandidateCoverage"]["hits"], measures["indexedCandidateCoverage"]["total"]), (1, 2))
-        self.assertEqual((measures["topOneRetrieval"]["hits"], measures["topOneRetrieval"]["total"]), (0, 2))
-        self.assertEqual((measures["topFiveRetrieval"]["hits"], measures["topFiveRetrieval"]["total"]), (1, 2))
-        self.assertEqual((measures["topOneReranking"]["hits"], measures["topOneReranking"]["total"]), (1, 2))
-        self.assertEqual((measures["topFiveReranking"]["hits"], measures["topFiveReranking"]["total"]), (1, 2))
+        for field, expected in {"titleCandidateCoverage": (2, 3), "indexedCandidateCoverage": (1, 2),
+                                "topOneRetrieval": (0, 2), "topFiveRetrieval": (1, 2),
+                                "topOneReranking": (1, 2), "topFiveReranking": (1, 2)}.items():
+            self.assertEqual((measures[field]["hits"], measures[field]["total"]), expected, field)
 
     def test_diagnostics_distinguish_split_ocr_and_single_region_without_candidates(self):
         first = dict(region("Morning"), association="secondary-ocr", classification="unresolved-lettering")
@@ -194,8 +178,7 @@ class CorpusTest(unittest.TestCase):
             opener.return_value.open.assert_not_called()
             file.unlink()
             opener.return_value.open.return_value.__enter__.return_value.read.return_value = b"evil"
-            with self.assertRaisesRegex(ValueError, "differs from its lock"):
-                stage_assets([case], root)
+            self.assertRaisesRegex(ValueError, "differs from its lock", stage_assets, [case], root)
             self.assertFalse(file.exists())
             opener.return_value.open.return_value.__enter__.return_value.read.return_value = b"good"
             stage_assets([case], root)
@@ -204,73 +187,67 @@ class CorpusTest(unittest.TestCase):
     def test_combined_manifests_cannot_split_one_artist_across_cohorts(self):
         first, second = cover("one"), cover("two", split="development")
         second["artwork"]["sha256"] = "b" * 64
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            held_out, development = root / "held-out.json", root / "development.json"
-            held_out.write_text(json.dumps({"version": 1, "cases": [first]}))
-            development.write_text(json.dumps({"version": 1, "cases": [second]}))
-            with self.assertRaisesRegex(ValueError, "crosses dataset splits"):
-                load_corpus((held_out, development))
-            second["group"] = "another"
-            development.write_text(json.dumps({"version": 1, "cases": [second]}))
-            combined = load_corpus((held_out, development))
-            self.assertEqual(combined["cases"], [first, second])
-            self.assertEqual(len(combined["componentSha256"]), 2)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        held_out = self.manifest(root / "held-out.json", [first])
+        development = self.manifest(root / "development.json", [second])
+        self.assertRaisesRegex(ValueError, "crosses dataset splits", load_corpus, (held_out, development))
+        second["group"] = "another"
+        combined = load_corpus((held_out, self.manifest(development, [second])))
+        self.assertEqual(combined["cases"], [first, second])
+        self.assertEqual(len(combined["componentSha256"]), 2)
+
+    def manifest(self, path, cases):
+        path.write_text(json.dumps({"version": 1, "cases": cases}))
+        return path
+
+    def local_evaluation(self, cases, registry=None):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict("os.environ", {"TYPOGRAPHY_TESSDATA_DIR": "/pinned"}))
+        manifest = self.manifest(root / "corpus.json", cases)
+        (root / "registry.json").write_text(json.dumps(registry or {"version": "catalog", "fonts": {}}))
+        return manifest, root, root / "result.json"
 
     def test_artist_scope_excludes_title_measures_and_rejects_leaked_title_regions(self):
         case = cover("one")
         case["artwork"].update(bytes=4, sha256=digest(b"good"))
         case["typeface"] = {"kind": "indexed", "fontId": "archivo.regular", "evidence": "Designer source"}
-        with tempfile.TemporaryDirectory() as temporary, patch.dict("os.environ", {"TYPOGRAPHY_TESSDATA_DIR": "/pinned"}):
-            root = Path(temporary)
-            (root / "one.png").write_bytes(b"good")
-            (root / "registry.json").write_text('{"version": "catalog", "fonts": {}}')
-            manifest, output = root / "corpus.json", root / "result.json"
-            manifest.write_text(json.dumps({"version": 1, "cases": [case]}))
-            with patch("evaluate_corpus.analyze") as analyze:
-                analyze.return_value = {"model": "fixture", "catalogVersion": "catalog", "artworkHash": digest(b"good"), "regions": [
-                    region("Fixture Artist", role="artist-name", candidates=[{"fontId": "archivo.regular"}]),
-                ]}
-                report = run(manifest, root, root, output, roles=("artist-name",))
-                self.assertEqual(analyze.call_args.args[-1], ("artist-name",))
-                self.assertEqual(json.loads(output.read_text())["roles"], ["artist-name"])
-                self.assertEqual(report["pooledDescriptive"]["coversWithArtistAssociation"], 1)
-                self.assertEqual(report["pooledDescriptive"]["coversWithArtistCandidate"], 1)
-                self.assertNotIn("titleAssociation", report["pooledDescriptive"])
-                analyze.return_value["regions"].append(region("Leaked title"))
-                with self.assertRaisesRegex(ValueError, "outside the requested scope"):
-                    run(manifest, root, root, output, roles=("artist-name",))
+        manifest, root, output = self.local_evaluation([case])
+        (root / "one.png").write_bytes(b"good")
+        with patch("evaluate_corpus.analyze") as analyze:
+            analyze.return_value = {"model": "fixture", "catalogVersion": "catalog", "artworkHash": digest(b"good"), "regions": [
+                region("Fixture Artist", role="artist-name", candidates=[{"fontId": "archivo.regular"}]),
+            ]}
+            report = run(manifest, root, root, output, roles=("artist-name",))
+            self.assertEqual(analyze.call_args.args[-1], ("artist-name",))
+            self.assertEqual(json.loads(output.read_text())["roles"], ["artist-name"])
+            self.assertEqual(report["pooledDescriptive"]["coversWithArtistAssociation"], 1)
+            self.assertEqual(report["pooledDescriptive"]["coversWithArtistCandidate"], 1)
+            self.assertNotIn("titleAssociation", report["pooledDescriptive"])
+            analyze.return_value["regions"].append(region("Leaked title"))
+            with self.assertRaisesRegex(ValueError, "outside the requested scope"):
+                run(manifest, root, root, output, roles=("artist-name",))
 
     def test_evaluation_cannot_publish_mixed_recognition_results(self):
-        with tempfile.TemporaryDirectory() as temporary, patch.dict("os.environ", {"TYPOGRAPHY_TESSDATA_DIR": "/pinned"}):
-            root = Path(temporary)
-            cases, results = [], []
-            for name in ("one", "two"):
-                payload = name.encode()
-                case = cover(name)
-                case["artwork"].update(bytes=len(payload), sha256=digest(payload))
-                (root / case["artwork"]["file"]).write_bytes(payload)
-                cases.append(case)
-                results.append({"model": "fixed", "catalogVersion": "catalog", "artworkHash": digest(payload), "regions": []})
-            manifest, output = root / "corpus.json", root / "result.json"
-            manifest.write_text(json.dumps({"version": 1, "cases": cases}))
-            (root / "registry.json").write_text('{"version": "catalog", "fonts": {}}')
-            for field, error in (("model", "Recognition model"), ("catalogVersion", "Catalog version"), ("artworkHash", "artwork hash")):
-                with self.subTest(field=field), patch("evaluate_corpus.analyze", side_effect=[results[0], {**results[1], field: "other"}]):
-                    with self.assertRaisesRegex(ValueError, f"{error}.*two"):
-                        run(manifest, root, root, output)
-                    self.assertFalse(output.exists())
+        cases, results = [], []
+        for name in ("one", "two"):
+            payload = name.encode()
+            case = cover(name)
+            case["artwork"].update(bytes=len(payload), sha256=digest(payload))
+            cases.append(case)
+            results.append({"model": "fixed", "catalogVersion": "catalog", "artworkHash": digest(payload), "regions": []})
+        manifest, root, output = self.local_evaluation(cases)
+        for case in cases:
+            (root / case["artwork"]["file"]).write_bytes(case["id"].encode())
+        for field, error in (("model", "Recognition model"), ("catalogVersion", "Catalog version"), ("artworkHash", "artwork hash")):
+            with self.subTest(field=field), patch("evaluate_corpus.analyze", side_effect=[results[0], {**results[1], field: "other"}]):
+                self.assertRaisesRegex(ValueError, f"{error}.*two", run, manifest, root, root, output)
+                self.assertFalse(output.exists())
 
     def test_local_evaluation_checks_the_declared_byte_count_before_ocr(self):
         case = cover("one")
         case["artwork"].update(bytes=5, sha256=digest(b"four"))
-        with tempfile.TemporaryDirectory() as temporary, patch.dict("os.environ", {"TYPOGRAPHY_TESSDATA_DIR": "/pinned"}):
-            root = Path(temporary)
-            (root / "one.png").write_bytes(b"four")
-            (root / "registry.json").write_text('{"fonts": {}}')
-            manifest = root / "corpus.json"
-            manifest.write_text(json.dumps({"version": 1, "cases": [case]}))
-            with patch("evaluate_corpus.analyze") as analyze:
-                with self.assertRaisesRegex(ValueError, "Local corpus artwork differs"):
-                    run(manifest, root, root, root / "result.json")
-                analyze.assert_not_called()
+        manifest, root, output = self.local_evaluation([case], {"fonts": {}})
+        (root / "one.png").write_bytes(b"four")
+        with patch("evaluate_corpus.analyze") as analyze:
+            self.assertRaisesRegex(ValueError, "Local corpus artwork differs", run, manifest, root, root, output)
+            analyze.assert_not_called()

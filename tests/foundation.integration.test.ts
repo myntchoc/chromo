@@ -20,8 +20,29 @@ import { openAlbumArtworkPayload } from "../shared/open-album-artwork";
 import { maxLivePlaylistEntries, type PlaylistContinuation, playlistImportResult, playlistLimitHeader, playlistPublisherAlbumHeader, youtubeReadScope } from "../shared/playlists";
 import { accountPreferences, preferenceChanges } from "../src/studio/preferences";
 import { accountSongOverrides } from "../src/studio/account-song-overrides";
+import { mockFetch } from "./mock-fetch";
 
 const origin = "http://localhost:8788";
+const liveOrigin = "https://chromo.example.test";
+
+function productionEnv(base: Env, url = liveOrigin): Env {
+  return {
+    ...base, APP_ENV: "production", APP_URL: url, ALLOWED_ORIGINS: url,
+    CLERK_PUBLISHABLE_KEY: base.CLERK_PUBLISHABLE_KEY?.replace("pk_test_", "pk_live_"),
+    CLERK_SECRET_KEY: "sk_live_fixture",
+  };
+}
+
+function expectPrivate(response: Response, status = 200, retryAfter?: string) {
+  expect(response.status).toBe(status);
+  if (retryAfter) expect(response.headers.get("retry-after")).toBe(retryAfter);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+}
+
+function patchBody(authorization: string, value: object, from = origin) {
+  return { method: "PATCH", headers: { authorization, origin: from, "content-type": "application/json" }, body: JSON.stringify(value) };
+}
+
 const clerkHost = "chromo-local.clerk.accounts.dev";
 const issuer = `https://${clerkHost}`;
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -67,6 +88,9 @@ function request(path: string, bearer?: string, options: RequestInit = {}) {
   return new Request(origin + path, { ...options, headers });
 }
 
+const accountTransport: typeof fetch = async (path, options) => handleApi(new Request(origin + path, options), env, services);
+const api = (...args: Parameters<typeof request>) => handleApi(request(...args), env, services);
+
 const engine = new PGlite();
 const db = drizzle(engine);
 const repository = createRepository(db);
@@ -90,12 +114,12 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
     const item = { key: crypto.randomUUID(), playlist: { title: "Saved export", entries: [
       { source: "youtube", id: "abcdefghijk", title: "Opening track", availability: "listed" },
     ] } };
-    const save = (bearer: string) => handleApi(request(path, bearer, {
+    const save = (bearer: string) => api(path, bearer, {
       method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(item),
-    }), env, services);
-    const remove = (bearer: string) => handleApi(request(`${path}?key=${item.key}`, bearer, { method: "DELETE" }), env, services);
-    const list = async (bearer: string) => (await handleApi(request(path, bearer), env, services)).json();
-    expect((await handleApi(request(path), env, services)).status).toBe(401);
+    });
+    const remove = (bearer: string) => api(`${path}?key=${item.key}`, bearer, { method: "DELETE" });
+    const list = async (bearer: string) => (await api(path, bearer)).json();
+    expect((await api(path)).status).toBe(401);
     expect((await save(token("user_playlistowner"))).status).toBe(204);
     expect((await save(token("user_playlistowner"))).status).toBe(204);
     expect((await remove(token("user_playlistother"))).status).toBe(204);
@@ -107,10 +131,9 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
 
   it("reapplies the versioned schema without duplicating the migration", async () => {
     await migrate(db, { migrationsFolder: "./drizzle" });
-    const result = await db.execute<{ count: number }>(
+    expect((await db.execute<{ count: number }>(
       sql`select count(*)::int as count from drizzle.__drizzle_migrations`,
-    );
-    expect(result.rows).toEqual([{ count: migrationJournal.entries.length }]);
+    )).rows).toEqual([{ count: migrationJournal.entries.length }]);
   });
 
   it("adds appearance and source defaults to existing rows while keeping the saved settings", async () => {
@@ -129,11 +152,10 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
       `);
       await older.exec(readability);
       await older.exec(sources);
-      const result = await older.query(`
+      expect((await older.query(`
         select preferences_version, reduced_motion, theme_intensity, high_contrast, prefer_reading_font, disabled_lyric_providers
         from user_preferences
-      `);
-      expect(result.rows).toEqual([{
+      `)).rows).toEqual([{
         preferences_version: 3, reduced_motion: true, theme_intensity: "low", high_contrast: false, prefer_reading_font: false,
         disabled_lyric_providers: [],
       }]);
@@ -144,12 +166,10 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
 
   it("rejects missing and cookie-only credentials, without requiring bindings", async () => {
     const missing = await handleApi(request("/api/me"), {}, services);
-    expect(missing.status).toBe(401);
-    expect(missing.headers.get("cache-control")).toBe("no-store");
-    const cookie = await handleApi(request("/api/me", undefined, {
+    expectPrivate(missing, 401);
+    expect((await api("/api/me", undefined, {
       headers: { cookie: `__session=${token("user_alice")}` },
-    }), env, services);
-    expect(cookie.status).toBe(401);
+    })).status).toBe(401);
   });
 
   it.each([
@@ -161,13 +181,13 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
     ["non-session", { sid: undefined }],
     ["pending session", { sts: "pending" }],
   ])("rejects a locally signed %s token", async (_name, claims) => {
-    expect((await handleApi(request("/api/me", token("user_alice", claims)), env, services)).status).toBe(401);
+    expect((await api("/api/me", token("user_alice", claims))).status).toBe(401);
   });
 
   it("rejects an invalid signature and honors a configured audience", async () => {
     const valid = token("user_alice");
     const invalidSignature = `${valid.slice(0, valid.lastIndexOf(".") + 1)}${"A".repeat(342)}`;
-    expect((await handleApi(request("/api/me", invalidSignature), env, services)).status).toBe(401);
+    expect((await api("/api/me", invalidSignature)).status).toBe(401);
     const withAudience = { ...env, CLERK_JWT_AUDIENCE: "chromo-api" };
     expect((await handleApi(request("/api/me", valid), withAudience, services)).status).toBe(401);
     expect((await handleApi(request("/api/me", token("user_alice", { aud: "chromo-api" })), withAudience, services)).status).toBe(200);
@@ -176,31 +196,29 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
   it("creates a profile once and persists atomic preferences updates only for the verified subject", async () => {
     const alice = token("user_alice");
     const bob = token("user_bob");
-    const profile = await handleApi(request("/api/me", alice), env, services);
-    expect(profile.status).toBe(200);
-    expect(profile.headers.get("cache-control")).toBe("no-store");
+    const profile = await api("/api/me", alice);
+    expectPrivate(profile);
     const identity = await profile.json();
     expect(identity).toMatchObject({ userId: "user_alice", profileCreatedAt: expect.any(String) });
-    expect(await (await handleApi(request("/api/me", alice), env, services)).json()).toEqual(identity);
-    const patch = (bearer: string, body: unknown) => handleApi(request("/api/preferences", bearer, {
+    expect(await (await api("/api/me", alice)).json()).toEqual(identity);
+    const patch = (bearer: string, body: unknown) => api("/api/preferences", bearer, {
       method: "PATCH",
       headers: { "content-type": "application/json", origin },
       body: JSON.stringify(body),
-    }), env, services);
+    });
 
     const created = await patch(alice, { reducedMotion: true });
-    expect(created.status).toBe(200);
-    expect(created.headers.get("cache-control")).toBe("no-store");
+    expectPrivate(created);
     expect(await created.json()).toMatchObject({ preferencesVersion: 1, reducedMotion: true });
     const updated = await patch(alice, { manualLyricOffsetMs: -600 });
     expect(await updated.json()).toMatchObject({ preferencesVersion: 2, reducedMotion: true, manualLyricOffsetMs: -600 });
     expect((await patch(bob, { userId: "user_alice", reducedMotion: false })).status).toBe(400);
 
-    const other = await handleApi(request("/api/preferences?userId=user_alice", bob), env, services);
+    const other = await api("/api/preferences?userId=user_alice", bob);
     expect(await other.json()).toMatchObject({ preferencesVersion: 0, reducedMotion: false, manualLyricOffsetMs: 0 });
     const concurrent = await Promise.all([patch(alice, { themeIntensity: "low" }), patch(alice, { preferWordSync: false })]);
     expect(concurrent.map((response) => response.status)).toEqual([200, 200]);
-    const saved = await handleApi(request("/api/preferences", alice), env, services);
+    const saved = await api("/api/preferences", alice);
     expect(saved.headers.get("cache-control")).toBe("no-store");
     expect(await saved.json()).toMatchObject({
       preferencesVersion: 4, reducedMotion: true, manualLyricOffsetMs: -600, themeIntensity: "low", preferWordSync: false,
@@ -213,10 +231,9 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
       ["https://other.example.test", "{}", 403],
       [origin, `{"reducedMotion":true}${" ".repeat(4096)}`, 400],
     ] as const) {
-      const response = await handleApi(request("/api/preferences", alice, {
+      expect((await api("/api/preferences", alice, {
         method: "PATCH", headers: { origin: requestOrigin, "content-type": "application/json" }, body,
-      }), env, services);
-      expect(response.status).toBe(status);
+      })).status).toBe(status);
     }
   });
 
@@ -224,15 +241,13 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
     const connect = vi.fn(() => repository);
     const get = () => request("/api/preferences", token("user_alice"));
     for (const options of ["sslmode=require", "application_name=fixture"]) {
-      const response = await handleApi(get(), { ...env, DATABASE_URL: `${databaseUrl}&${options}` },
-        { ...services, repository: connect });
-      expect(response.status).toBe(503);
+      expect((await handleApi(get(), { ...env, DATABASE_URL: `${databaseUrl}&${options}` },
+        { ...services, repository: connect })).status).toBe(503);
     }
     expect(connect).not.toHaveBeenCalled();
 
-    const response = await handleApi(get(), { ...env, DATABASE_URL: `${databaseUrl}&channel_binding=%72equire` },
-      { ...services, repository: connect });
-    expect(response.status).toBe(200);
+    expect((await handleApi(get(), { ...env, DATABASE_URL: `${databaseUrl}&channel_binding=%72equire` },
+      { ...services, repository: connect })).status).toBe(200);
     expect(connect).toHaveBeenCalledExactlyOnceWith(`${databaseUrl}&channel_binding=require`);
   });
 
@@ -240,8 +255,7 @@ describe("Pages API with real Clerk verification and isolated local PostgreSQL",
     const transport = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ fields: [], rows: [] }));
     vi.stubGlobal("fetch", transport);
     try {
-      const response = await handleApi(request("/api/preferences", token("user_alice")), env);
-      expect(response.status).toBe(200);
+      expect((await handleApi(request("/api/preferences", token("user_alice")), env)).status).toBe(200);
       expect(transport).toHaveBeenCalledTimes(1);
       const [endpoint, options] = transport.mock.calls[0] ?? [];
       expect(String(endpoint)).toBe("https://api.us-east-2.aws.neon.tech/sql");
@@ -287,22 +301,20 @@ describe("Resend HTTP is mocked and sends are tracked in isolated local PostgreS
     });
   });
 
-  it("keeps an ambiguous send pending and does not submit a second provider request", async () => {
+  for (const { name, id, status } of [
+    { name: "keeps an ambiguous send pending and does not submit a second provider request",
+      id: "f2429785-ec5b-49f6-9090-ba32ad5f4341", status: "pending" },
+    { name: "records a definitive provider rejection without reporting acceptance",
+      id: "76cd74dc-40fc-4db8-8018-9d01bf39dfce", status: "failed" },
+  ]) it(name, async () => {
     send.mockClear();
-    send.mockRejectedValueOnce(new Error("simulated network failure"));
+    if (status === "pending") send.mockRejectedValueOnce(new Error("simulated network failure"));
+    else send.mockResolvedValueOnce(Response.json({ message: "Invalid sender" }, { status: 422 }));
     const mail = () => handleApi(request("/api/email/test", token("user_alice"), { method: "POST" }),
-      { ...sendEnv, EMAIL_TEST_RUN_ID: "f2429785-ec5b-49f6-9090-ba32ad5f4341" }, services);
+      { ...sendEnv, EMAIL_TEST_RUN_ID: id }, services);
     expect((await mail()).status).toBe(502);
-    expect(await (await mail()).json()).toEqual({ status: "pending" });
+    expect(await (await mail()).json()).toEqual({ status });
     expect(send).toHaveBeenCalledTimes(1);
-  });
-
-  it("records a definitive provider rejection without reporting acceptance", async () => {
-    send.mockResolvedValueOnce(Response.json({ message: "Invalid sender" }, { status: 422 }));
-    const mail = () => handleApi(request("/api/email/test", token("user_alice"), { method: "POST" }),
-      { ...sendEnv, EMAIL_TEST_RUN_ID: "76cd74dc-40fc-4db8-8018-9d01bf39dfce" }, services);
-    expect((await mail()).status).toBe(502);
-    expect(await (await mail()).json()).toEqual({ status: "failed" });
   });
 });
 
@@ -313,6 +325,29 @@ describe("migration branch guard with mocked Neon management metadata", () => {
     NEON_PROJECT_ID: "example-project-12345678",
   };
 
+  function branchMetadata(endpointHost = host, branch_id = "br-dev", name = "development", flags = 0) {
+    const endpoint = { host: endpointHost, branch_id, type: flags & 2 ? "read_only" : "read_write" };
+    const branch = { name, default: Boolean(flags & 4), protected: Boolean(flags & 8) };
+    return mockFetch({ endpoint }, { branch });
+  }
+
+  it("target, host, write access and both branch flags must all match", async () => {
+    for (const target of ["development", "preview"] as const) {
+      for (const name of ["development", "preview", "production"]) {
+        for (let flags = 0; flags < 16; flags++) {
+          const endpointHost = flags & 1 ? "ep-other.us-east-2.aws.neon.tech" : host;
+          for (const branchId of ["br-dev", "br-other"]) {
+            const metadata = branchMetadata(endpointHost, branchId, name, flags);
+            const result = verifyMigrationTarget(target, migrationEnv, metadata);
+            if (flags === 0 && target === name) await expect(result).resolves.toBe(databaseUrl);
+            else await expect(result).rejects.toThrow(flags & 3 ? "writable endpoint" : target);
+            expect(metadata).toHaveBeenCalledTimes(flags & 3 ? 1 : 2);
+          }
+        }
+      }
+    }
+  });
+
   it.each([undefined, "../another-project"])("rejects a missing or invalid project ID before network access (%s)", async (projectId) => {
     const metadata = vi.fn<typeof fetch>();
     await expect(verifyMigrationTarget("development", { ...migrationEnv, NEON_PROJECT_ID: projectId }, metadata))
@@ -321,9 +356,7 @@ describe("migration branch guard with mocked Neon management metadata", () => {
   });
 
   it("checks the selected project and permits only a direct development endpoint", async () => {
-    const metadata = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json({ endpoint: { host, branch_id: "br-dev", type: "read_write" } }))
-      .mockResolvedValueOnce(Response.json({ branch: { name: "development", default: false, protected: false } }));
+    const metadata = branchMetadata();
     await expect(verifyMigrationTarget("development", migrationEnv, metadata)).resolves.toBe(databaseUrl);
     expect(metadata.mock.calls.map(([url]) => url)).toEqual([
       "https://console.neon.tech/api/v2/projects/example-project-12345678/endpoints/ep-development",
@@ -339,13 +372,16 @@ describe("migration branch guard with mocked Neon management metadata", () => {
     ["a duplicate SSL mode", "sslmode=require"],
     ["a duplicate channel binding", "channel_binding=require&channel_binding=require"],
     ["an unsupported TLS option", "channel_binding=disable"],
-  ])("rejects %s before requesting Neon metadata", async (_description, options) => {
-    const metadata = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json({ endpoint: { host, branch_id: "br-dev", type: "read_write" } }))
-      .mockResolvedValueOnce(Response.json({ branch: { name: "development", default: false, protected: false } }));
-    const url = `${databaseUrl}&${options}`;
-    await expect(verifyMigrationTarget("development", { ...migrationEnv, DATABASE_URL: url }, metadata))
-      .rejects.toThrow("Use sslmode=require and optionally channel_binding=require");
+    ["a second host", "host=other.invalid"],
+    ["an extra option", "options=test"],
+  ])("691d9c96 and b3864b1c: reject %s before requesting Neon metadata in either order", async (_description, extra) => {
+    const metadata = branchMetadata();
+    for (const params of [[extra, "sslmode=require"], ["sslmode=require", extra]]) {
+      const url = new URL(databaseUrl);
+      url.search = params.join("&");
+      await expect(verifyMigrationTarget("development", { ...migrationEnv, DATABASE_URL: url.href }, metadata))
+        .rejects.toThrow("Use sslmode=require and optionally channel_binding=require");
+    }
     expect(metadata).not.toHaveBeenCalled();
   });
 
@@ -358,22 +394,8 @@ describe("migration branch guard with mocked Neon management metadata", () => {
   it("permits the independently verified preview branch through its own command", async () => {
     const previewHost = "ep-preview.us-east-2.aws.neon.tech";
     const previewUrl = `${databaseUrl.replace(host, previewHost)}&channel_binding=require`;
-    const metadata = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json({ endpoint: { host: previewHost, branch_id: "br-preview", type: "read_write" } }))
-      .mockResolvedValueOnce(Response.json({ branch: { name: "preview", default: false, protected: false } }));
+    const metadata = branchMetadata(previewHost, "br-preview", "preview");
     await expect(verifyMigrationTarget("preview", { ...migrationEnv, DATABASE_URL: previewUrl }, metadata)).resolves.toBe(previewUrl);
-  });
-
-  it.each([
-    { name: "production", default: false, protected: false },
-    { name: "preview", default: false, protected: false },
-    { name: "development", default: true, protected: false },
-    { name: "development", default: false, protected: true },
-  ])("rejects ineligible branch metadata %j", async (branch) => {
-    const metadata = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json({ endpoint: { host, branch_id: "br-other", type: "read_write" } }))
-      .mockResolvedValueOnce(Response.json({ branch }));
-    await expect(verifyMigrationTarget("development", migrationEnv, metadata)).rejects.toThrow("development");
   });
 });
 
@@ -413,11 +435,7 @@ describe("playlist import availability", () => {
     expect(await (await call("user_alice", canonical, { ...configured,
       YOUTUBE_DATA_API_KEY: undefined, APPLE_MUSIC_WEB_DEVELOPER_TOKEN: configured.APPLE_MUSIC_DEVELOPER_TOKEN })).json())
       .toEqual({ ...disabled, spotify: true, youtubePrivate: true, appleCatalog: true });
-    const production: Env = {
-      ...configured, APP_ENV: "production",
-      CLERK_PUBLISHABLE_KEY: configured.CLERK_PUBLISHABLE_KEY?.replace("pk_test_", "pk_live_"),
-      CLERK_SECRET_KEY: "sk_live_fixture",
-    };
+    const production = { ...productionEnv(configured, canonical), ALLOWED_ORIGINS: configured.ALLOWED_ORIGINS };
     expect(await (await call("user_alice", canonical, production)).json()).toEqual(disabled);
     const optedInSpotify: Env = { ...production, ENABLE_SPOTIFY_PLAYLIST_IMPORT: "true" };
     expect(await (await call("user_alice", canonical, optedInSpotify)).json()).toEqual({ ...disabled, spotify: true });
@@ -478,11 +496,9 @@ describe("opt-in YouTube playlist import endpoint", () => {
   });
 
   it("lets another signed-in production account import public YouTube and YouTube Music playlists only", async () => {
-    const canonical = "https://chromo.example.test";
+    const canonical = liveOrigin;
     const production: Env = {
-      ...configured, APP_ENV: "production", APP_URL: canonical, ALLOWED_ORIGINS: canonical,
-      CLERK_PUBLISHABLE_KEY: configured.CLERK_PUBLISHABLE_KEY?.replace("pk_test_", "pk_live_"),
-      CLERK_SECRET_KEY: "sk_live_fixture", ENABLE_PUBLIC_YOUTUBE_IMPORT: "true",
+      ...productionEnv(configured), ENABLE_PUBLIC_YOUTUBE_IMPORT: "true",
       ENABLE_SPOTIFY_PLAYLIST_IMPORT: "true", SPOTIFY_CLIENT_ID: "b".repeat(32),
     };
     const provider = vi.fn<typeof fetch>(async (target) => {
@@ -529,9 +545,8 @@ describe("opt-in YouTube playlist import endpoint", () => {
       ...configured, APP_ENV: "preview", APP_URL: canonical, ALLOWED_ORIGINS: [canonical, alternate].join(","),
       ENABLE_PUBLIC_YOUTUBE_IMPORT: "true",
     };
-    const provider = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json({ items: [{ snippet: { title: "Public playlist" } }] }))
-      .mockResolvedValueOnce(Response.json({ items: [{ id: "entry-1", snippet: { title: "Unavailable video" } }] }));
+    const provider = mockFetch({ items: [{ snippet: { title: "Public playlist" } }] },
+      { items: [{ id: "entry-1", snippet: { title: "Unavailable video" } }] });
     const path = "/api/playlists/import";
     const call = (target: string, bindings: Env, payload?: object, signedIn = true) => {
       const headers = new Headers({ origin: target });
@@ -541,12 +556,15 @@ describe("opt-in YouTube playlist import endpoint", () => {
         headers, ...(payload && { method: "POST", body: JSON.stringify(payload) }),
       }), bindings, { ...services, playlistFetch: provider });
     };
-    const url = `https://music.youtube.com/playlist?list=${playlistId}`;
+    // b28bccc0. Only the opted-in canonical deployment may expose public import.
     expect((await call(canonical, preview, { url }, false)).status).toBe(401);
-    for (const [target, bindings] of [[canonical, { ...preview, ENABLE_PUBLIC_YOUTUBE_IMPORT: undefined }],
-      [alternate, preview], [alternate, { ...preview, APP_URL: alternate }]] as const) {
-      expect(await (await call(target, bindings)).json()).toMatchObject({ youtubePublic: false });
-      expect((await call(target, bindings, { url })).status).toBe(403);
+    for (const target of [canonical, alternate]) for (const APP_URL of [canonical, alternate]) {
+      for (const enabled of [undefined, "false", "true"]) {
+        if (target === canonical && APP_URL === canonical && enabled === "true") continue;
+        const bindings = { ...preview, APP_URL, ENABLE_PUBLIC_YOUTUBE_IMPORT: enabled };
+        expect(await (await call(target, bindings)).json()).toMatchObject({ youtubePublic: false });
+        expect((await call(target, bindings, { url })).status).toBe(403);
+      }
     }
     expect((await call(canonical, preview, { url, youtubeGrant: { code: "private-code" } })).status).toBe(403);
     expect((await call(canonical, preview, { url: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M" })).status).toBe(403);
@@ -559,7 +577,7 @@ describe("opt-in YouTube playlist import endpoint", () => {
   });
 
   it("publishes an official album cover and its verified track IDs to signed-in production listeners", async () => {
-    const canonical = "https://chromo.example.test";
+    const canonical = liveOrigin;
     const albumPlaylist = "OLAK5uy_fixtureAlbum01";
     const copiedPlaylist = "PLcopiedAlbum123456";
     const albumId = "MPREfixture01";
@@ -567,9 +585,7 @@ describe("opt-in YouTube playlist import endpoint", () => {
     const albumArtistId = "UCfixtureArtist";
     const cover = "https://yt3.googleusercontent.com/fixture-art=w544-h544";
     const production: Env = {
-      ...configured, APP_ENV: "production", APP_URL: canonical, ALLOWED_ORIGINS: canonical,
-      CLERK_PUBLISHABLE_KEY: configured.CLERK_PUBLISHABLE_KEY?.replace("pk_test_", "pk_live_"),
-      CLERK_SECRET_KEY: "sk_live_fixture", ENABLE_PUBLIC_YOUTUBE_IMPORT: "true", ENABLE_YOUTUBE_ALBUM_ARTWORK: "true",
+      ...productionEnv(configured), ENABLE_PUBLIC_YOUTUBE_IMPORT: "true", ENABLE_YOUTUBE_ALBUM_ARTWORK: "true",
     };
     const column = (text: string, browseId?: string) => ({
       musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{
@@ -667,14 +683,12 @@ describe("opt-in YouTube playlist import endpoint", () => {
   });
 
   it("imports metadata through the authenticated route without writing to the database", async () => {
-    const playlistFetch = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json({ items: [{ snippet: { title: "Fixture playlist" } }] }))
-      .mockResolvedValueOnce(Response.json({ items: [{ id: "entry-1", snippet: { title: "Unavailable video" } }] }));
+    const playlistFetch = mockFetch({ items: [{ snippet: { title: "Fixture playlist" } }] },
+      { items: [{ id: "entry-1", snippet: { title: "Unavailable video" } }] });
     const response = await handleApi(request("/api/playlists/import", token("user_alice"), options), configured, {
       ...services, playlistFetch, repository: () => { throw new Error("Metadata import must not touch the database"); },
     });
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expectPrivate(response);
     expect(await response.json()).toEqual({ completion: "complete", playlist: { title: "Fixture playlist", origin: { provider: "youtube", id: "PL0123456789_abcdef" }, entries: [
       { source: "youtube", id: "entry-1", title: "Unavailable video", availability: "unavailable" },
     ] } });
@@ -835,10 +849,11 @@ describe("private YouTube playlist authorization", () => {
 
   it("rejects wider Google permissions and distinguishes an expired access token", async () => {
     const good = { access_token: accessToken, scope: youtubeReadScope, token_type: "Bearer", expires_in: 3600 };
-    const playlistFetch = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json({ ...good, scope: `${youtubeReadScope} https://www.googleapis.com/auth/youtube` }))
-      .mockResolvedValueOnce(Response.json(good))
-      .mockResolvedValueOnce(new Response(null, { status: 401 }));
+    const playlistFetch = mockFetch(
+      { ...good, scope: `${youtubeReadScope} https://www.googleapis.com/auth/youtube` },
+      good,
+      new Response(null, { status: 401 }),
+    );
     const load = () => handleApi(request(importPath, token("user_alice"), post(grant)), configured, { ...services, playlistFetch });
     for (const calls of [1, 3]) {
       const rejected = await load();
@@ -872,8 +887,7 @@ describe("opt-in Apple Music playlist import endpoint", () => {
     const valid = webToken({ origin: [origin], exp: now + 120 });
     const bindings = { ...libraryEnabled, APPLE_MUSIC_WEB_DEVELOPER_TOKEN: valid };
     const response = await handleApi(request(path, token("user_alice"), post), bindings, services);
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expectPrivate(response);
     expect(await response.json()).toEqual({ developerToken: valid });
     expect((await handleApi(request(path, token("user_bob"), post), bindings, services)).status).toBe(403);
     for (const invalid of [
@@ -890,9 +904,10 @@ describe("opt-in Apple Music playlist import endpoint", () => {
   });
 
   it("routes catalog metadata through authenticated API with only the Apple credential configured", async () => {
-    const playlistFetch = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json({ data: [{ id: "pl.fixture", type: "playlists", attributes: { name: "Apple catalog" } }] }))
-      .mockResolvedValueOnce(Response.json({ data: [{ id: "song-1", type: "songs", attributes: { name: "Sample", artwork } }] }));
+    const playlistFetch = mockFetch(
+      { data: [{ id: "pl.fixture", type: "playlists", attributes: { name: "Apple catalog" } }] },
+      { data: [{ id: "song-1", type: "songs", attributes: { name: "Sample", artwork } }] },
+    );
     const response = await handleApi(request("/api/playlists/import", token("user_alice"), options(catalog)), configured, {
       ...services, playlistFetch, repository: () => { throw new Error("Metadata import must not touch the database"); },
     });
@@ -907,12 +922,13 @@ describe("opt-in Apple Music playlist import endpoint", () => {
     [undefined, "unavailable"],
     ["extended", "unsupported"],
   ])("preserves ordered rows for playlist status format %s", async (format, availability) => {
-    const playlistFetch = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json({ data: [{ id: "pl.fixture", type: "playlists", attributes: { name: "Apple catalog" } }] }))
-      .mockResolvedValueOnce(Response.json({ data: [
+    const playlistFetch = mockFetch(
+      { data: [{ id: "pl.fixture", type: "playlists", attributes: { name: "Apple catalog" } }] },
+      { data: [
         { id: "other-1", type: "unknown-resource", attributes: { name: "Other item" } },
         { id: "song-1", type: "songs", attributes: { name: "Sample" } },
-      ] }));
+      ] },
+    );
     const init = options(catalog);
     const headers = new Headers(init.headers);
     if (format) headers.set("x-chromo-playlist-status", format);
@@ -937,16 +953,16 @@ describe("opt-in Apple Music playlist import endpoint", () => {
   it("reads the authorized library playlist at its Apple library ID and preserves ordered metadata", async () => {
     const root = "/v1/me/library/playlists/p.personal";
     const track = { id: "a.fixture", type: "library-songs", attributes: { name: "Personal track", durationInMillis: 100_000, artwork } };
-    const playlistFetch = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json({ data: [{ id: "p.personal", type: "library-playlists", attributes: { name: "Personal library" } }] }))
-      .mockResolvedValueOnce(Response.json({ data: [track, { id: "a.missing", type: "library-songs" }], next: `${root}/tracks?offset=2` }))
-      .mockResolvedValueOnce(Response.json({ data: [track] }));
+    const playlistFetch = mockFetch(
+      { data: [{ id: "p.personal", type: "library-playlists", attributes: { name: "Personal library" } }] },
+      { data: [track, { id: "a.missing", type: "library-songs" }], next: `${root}/tracks?offset=2` },
+      { data: [track] },
+    );
     const response = await handleApi(
       request("/api/playlists/import?include=apple-artwork", token("user_alice"), options(library, fixtureUserToken)),
       libraryEnabled, { ...services, playlistFetch, repository: () => { throw new Error("Apple import must not use the database"); } },
     );
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expectPrivate(response);
     const body = await response.text();
     expect(body).not.toContain(fixtureUserToken);
     expect(body).not.toContain(configured.APPLE_MUSIC_DEVELOPER_TOKEN);
@@ -1007,8 +1023,8 @@ describe("opt-in Apple Music playlist import endpoint", () => {
 });
 
 describe("Account demo song overrides", () => {
+  const transport = accountTransport;
   const signal = new AbortController().signal;
-  const transport: typeof fetch = async (path, options) => handleApi(new Request(origin + path, options), env, services);
   const alice = async () => token("user_songAlice");
   const bob = async () => token("user_songBob");
 
@@ -1038,16 +1054,10 @@ describe("Account demo song overrides", () => {
       { "postcard:offset:demo-original": 10 }, { "porch-light:offset:demo-line": 30_001 },
       { "porch-light:theme": { owner: "another-account" } },
     ]) {
-      const result = await transport("/api/song-overrides", {
-        method: "PATCH", headers: { authorization, origin, "content-type": "application/json" }, body: JSON.stringify({ changes }),
-      });
-      expect(result.status).toBe(400);
+      expect((await transport("/api/song-overrides", patchBody(authorization, { changes }))).status).toBe(400);
     }
-    const denied = await transport("/api/song-overrides", {
-      method: "PATCH", headers: { authorization, origin: "https://other.example.test", "content-type": "application/json" },
-      body: JSON.stringify({ changes: { "porch-light:theme": "paper-sun" } }),
-    });
-    expect(denied.status).toBe(403);
+    expect((await transport("/api/song-overrides", patchBody(authorization,
+      { changes: { "porch-light:theme": "paper-sun" } }, "https://other.example.test"))).status).toBe(403);
     expect((await transport("/api/song-overrides")).status).toBe(401);
     expect(await accountSongOverrides(bob, signal, undefined, transport)).toEqual({ initialized: false, overrides: {} });
   });
@@ -1077,9 +1087,7 @@ describe("Studio preference client on the existing account API", () => {
 
   it("reads and saves the user's settings with a field-level PATCH and leaves unrelated fields alone", async () => {
     const getToken = async () => token("user_settingsfixture");
-    const transport = vi.fn<typeof fetch>(
-      async (path, options) => handleApi(new Request(origin + path, options), env, services),
-    );
+    const transport = vi.fn<typeof fetch>(accountTransport);
     const signal = new AbortController().signal;
     const start = await accountPreferences(getToken, signal, undefined, transport);
     const draft = { ...start, reducedMotion: true, manualLyricOffsetMs: -300, providerPriority: ["demo-line"], highContrast: true, preferReadingFont: true };
@@ -1089,10 +1097,8 @@ describe("Studio preference client on the existing account API", () => {
     expect(await accountPreferences(getToken, signal, undefined, transport)).toEqual(draft);
     expect(transport.mock.calls[1]?.[1]).toMatchObject({ method: "PATCH", credentials: "same-origin", redirect: "error" });
     expect(preferenceChanges(draft, { ...draft, providerPriority: [...draft.providerPriority] })).toEqual({});
-    expect(originalPreferencesResponse.parse(await (await transport("/api/preferences", {
-      method: "PATCH", headers: { authorization: `Bearer ${await getToken()}`, origin, "content-type": "application/json" },
-      body: JSON.stringify({ reducedMotion: false }),
-    })).json())).toMatchObject({ reducedMotion: false, manualLyricOffsetMs: -300 });
+    const reset = await transport("/api/preferences", patchBody(`Bearer ${await getToken()}`, { reducedMotion: false }));
+    expect(originalPreferencesResponse.parse(await reset.json())).toMatchObject({ reducedMotion: false, manualLyricOffsetMs: -300 });
     expect(await accountPreferences(getToken, signal, undefined, transport)).toEqual({ ...draft, reducedMotion: false });
     expect(await accountPreferences(async () => token("user_otherreadability"), signal, undefined, transport))
       .toMatchObject({ highContrast: false, preferReadingFont: false });
@@ -1100,7 +1106,7 @@ describe("Studio preference client on the existing account API", () => {
 
   it("saves source enablement independently and keeps both older response shapes", async () => {
     const getToken = async () => token("user_sourcefixture");
-    const transport = vi.fn<typeof fetch>(async (path, options) => handleApi(new Request(origin + path, options), env, services));
+    const transport = vi.fn<typeof fetch>(accountTransport);
     const signal = new AbortController().signal;
     await accountPreferences(getToken, signal, { highContrast: true, providerPriority: ["unison", "lrclib"] }, transport);
     expect(await accountPreferences(getToken, signal, { disabledLyricProviders: ["unison"] }, transport)).toMatchObject({
@@ -1108,11 +1114,7 @@ describe("Studio preference client on the existing account API", () => {
     });
     const authorization = `Bearer ${await getToken()}`;
     for (const disabledLyricProviders of [["local-file"], ["unison", "unison"]]) {
-      const invalid = await transport("/api/preferences?view=studio", {
-        method: "PATCH", headers: { authorization, origin, "content-type": "application/json" },
-        body: JSON.stringify({ disabledLyricProviders }),
-      });
-      expect(invalid.status).toBe(400);
+      expect((await transport("/api/preferences?view=studio", patchBody(authorization, { disabledLyricProviders }))).status).toBe(400);
     }
     const original = await transport("/api/preferences", { headers: { authorization } });
     const readability = await transport("/api/preferences?view=readability", { headers: { authorization } });
@@ -1187,8 +1189,7 @@ describe("opt-in Spotify authorization on the playlist API", () => {
     const payload = { state: start.state, challenge: start.challenge };
     expect((await handleApi(spotifyRequest(path, payload, "user_bob"), configured, services)).status).toBe(403);
     const approved = await handleApi(spotifyRequest(path, payload), configured, services);
-    expect(approved.status).toBe(200);
-    expect(approved.headers.get("cache-control")).toBe("no-store");
+    expectPrivate(approved);
     const data = await approved.json();
     if (!data || typeof data !== "object" || !("url" in data) || typeof data.url !== "string") throw new Error("Expected authorization URL");
     const destination = new URL(data.url);
@@ -1199,12 +1200,10 @@ describe("opt-in Spotify authorization on the playlist API", () => {
   it("routes an authorized Spotify album import to its catalog edition", async () => {
     const albumId = "2lIZef4lzdvZkiiCzvPKj7";
     const albumUrl = `https://open.spotify.com/album/${albumId}`;
-    const playlistFetch = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json({ access_token: accessToken, token_type: "Bearer" }))
-      .mockResolvedValueOnce(Response.json({
+    const playlistFetch = mockFetch({ access_token: accessToken, token_type: "Bearer" }, {
         id: albumId, name: "BRAT",
         tracks: { offset: 0, next: null, items: [{ type: "track", id: "recording", name: "360" }] },
-      }));
+      });
     const dependencies = { ...services, playlistFetch };
     const continuation = { provider: "spotify", cursor: "a".repeat(43) };
     const rejected = await handleApi(spotifyRequest(importPath, { url: albumUrl, continuation }), configured, dependencies);
@@ -1227,10 +1226,9 @@ describe("opt-in Spotify authorization on the playlist API", () => {
     const state = { accessToken, offset, snapshotId, expiresAt: Date.now() + 60_000 };
     const cursor = await savePlaylistCursor(repository, binding, state);
     const metadata = { id, name: "Capped Spotify playlist", snapshot_id: snapshotId };
-    const playlistFetch = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json(metadata))
-      .mockResolvedValueOnce(Response.json({ offset, items: [{ item: null }], next: `https://api.spotify.com/v1/playlists/${id}/items?offset=${maxLivePlaylistEntries}` }))
-      .mockResolvedValueOnce(Response.json(metadata));
+    const playlistFetch = mockFetch(metadata,
+      { offset, items: [{ item: null }], next: `https://api.spotify.com/v1/playlists/${id}/items?offset=${maxLivePlaylistEntries}` },
+      metadata);
     const continuation = { provider: "spotify", cursor };
     const response = await handleApi(spotifyRequest(importPath, { url, continuation }), configured, { ...services, playlistFetch });
     expect(response.status).toBe(200);
@@ -1239,10 +1237,11 @@ describe("opt-in Spotify authorization on the playlist API", () => {
   });
 
   it("does not contact Spotify without a grant, and returns only requested metadata when authorized", async () => {
-    const playlistFetch = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json({ access_token: "fixture-access-token", token_type: "Bearer", refresh_token: "fixture-refresh-token" }))
-      .mockResolvedValueOnce(Response.json({ id, name: "Fixture Spotify" }))
-      .mockResolvedValueOnce(Response.json({ offset: 0, items: [{ item: null }], next: null }));
+    const playlistFetch = mockFetch(
+      { access_token: "fixture-access-token", token_type: "Bearer", refresh_token: "fixture-refresh-token" },
+      { id, name: "Fixture Spotify" },
+      { offset: 0, items: [{ item: null }], next: null },
+    );
     const dependencies = { ...services, playlistFetch };
     expect((await handleApi(spotifyRequest(importPath, { url }), configured, dependencies)).status).toBe(400);
     expect(playlistFetch).not.toHaveBeenCalled();
@@ -1342,9 +1341,9 @@ describe("opt-in Spotify authorization on the playlist API", () => {
 });
 
 describe("opt-in lyric lookup endpoint", () => {
+  const configured: Env = { ...env, LYRIC_LOOKUP_USER_ID: "user_alice", ENABLE_LRCLIB_LOOKUP: "true" };
   it("reports only the verified session's enabled lyric providers without database or catalog access", async () => {
     const path = "/api/lyrics/capabilities";
-    const configured: Env = { ...env, LYRIC_LOOKUP_USER_ID: "user_alice", ENABLE_LRCLIB_LOOKUP: "true" };
     const database = vi.fn(() => repository);
     const lookupLyrics = vi.fn<NonNullable<ApiServices["lookupLyrics"]>>();
     const lookupUnison = vi.fn<NonNullable<ApiServices["lookupUnison"]>>();
@@ -1356,8 +1355,7 @@ describe("opt-in lyric lookup endpoint", () => {
     expect((await call(undefined)).status).toBe(401);
     expect((await call(alice, configured, { origin: "https://unrelated.example.test" })).status).toBe(403);
     const permitted = await call(alice);
-    expect(permitted.status).toBe(200);
-    expect(permitted.headers.get("cache-control")).toBe("no-store");
+    expectPrivate(permitted);
     expect(await permitted.json()).toEqual({ lrclib: true, unison: false });
     expect(await (await call(alice, { ...configured, ENABLE_LRCLIB_LOOKUP: undefined, ENABLE_UNISON_LOOKUP: "true" })).json())
       .toEqual({ lrclib: false, unison: true });
@@ -1366,13 +1364,10 @@ describe("opt-in lyric lookup endpoint", () => {
     expect(await (await call(alice, { ...configured, LYRIC_LOOKUP_USER_ID: undefined })).json())
       .toEqual({ lrclib: false, unison: false });
 
-    const liveOrigin = "https://chromo.example.test";
     const live = await handleApi(new Request(liveOrigin + path, {
       headers: { authorization: `Bearer ${token("user_alice", { azp: liveOrigin })}` },
     }), {
-      ...configured, APP_ENV: "production", APP_URL: liveOrigin, ALLOWED_ORIGINS: liveOrigin,
-      CLERK_PUBLISHABLE_KEY: configured.CLERK_PUBLISHABLE_KEY?.replace("pk_test_", "pk_live_"),
-      CLERK_SECRET_KEY: "sk_live_fixture", ENABLE_UNISON_LOOKUP: "true",
+      ...productionEnv(configured), ENABLE_UNISON_LOOKUP: "true",
     }, deps);
     expect(live.status).toBe(200);
     expect(await live.json()).toEqual({ lrclib: false, unison: false });
@@ -1381,7 +1376,6 @@ describe("opt-in lyric lookup endpoint", () => {
     expect(lookupUnison).not.toHaveBeenCalled();
   });
 
-  const configured = { ...env, LYRIC_LOOKUP_USER_ID: "user_alice", ENABLE_LRCLIB_LOOKUP: "true" };
   const options = {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ title: "Title", artist: "Artist", album: "Album", durationMs: 5000 }),
@@ -1389,11 +1383,9 @@ describe("opt-in lyric lookup endpoint", () => {
 
 
   it("isolates production YouTube lyric lookup to the opted-in public import owner", async () => {
-    const origin = "https://chromo.example.test";
+    const origin = liveOrigin;
     const bindings: Env = {
-      ...configured, APP_ENV: "production", APP_URL: origin, ALLOWED_ORIGINS: origin,
-      CLERK_PUBLISHABLE_KEY: configured.CLERK_PUBLISHABLE_KEY?.replace("pk_test_", "pk_live_"),
-      CLERK_SECRET_KEY: "sk_live_fixture", PLAYLIST_IMPORT_USER_ID: "user_alice", YOUTUBE_DATA_API_KEY: "A".repeat(39),
+      ...productionEnv(configured), PLAYLIST_IMPORT_USER_ID: "user_alice", YOUTUBE_DATA_API_KEY: "A".repeat(39),
       ENABLE_PUBLIC_YOUTUBE_IMPORT: "true", ENABLE_UNISON_LOOKUP: "true",
     };
     const lookupLyrics = vi.fn<NonNullable<ApiServices["lookupLyrics"]>>().mockResolvedValue({ kind: "no_match" });
@@ -1401,22 +1393,20 @@ describe("opt-in lyric lookup endpoint", () => {
     const deps = { ...services, lookupLyrics, lookupUnison };
     const recording = { title: "drop dead", artist: "Olivia Rodrigo",
       album: "you seem pretty sad for a girl so in love", durationMs: 225_000 };
-    function capability(owner: string, config: Env) {
-      return handleApi(new Request(`${origin}/api/lyrics/capabilities?source=youtube`, {
-        headers: { authorization: `Bearer ${token(owner, { azp: origin })}` },
-      }), config, deps);
-    }
+    const authorization = (owner: string) => `Bearer ${token(owner, { azp: origin })}`;
     function lookup(path: string, owner: string, config: Env, input: object = recording) {
       return handleApi(new Request(origin + path, {
-        method: "POST", headers: { authorization: `Bearer ${token(owner, { azp: origin })}`, "content-type": "application/json" },
+        method: "POST", headers: { authorization: authorization(owner), "content-type": "application/json" },
         body: JSON.stringify(input),
       }), config, deps);
     }
     const path = "/api/lyrics/lookup?source=youtube";
     const enabled = { ...bindings, ENABLE_PUBLIC_YOUTUBE_LYRIC_SYNC: "true" };
-    expect(await (await capability("user_alice", bindings)).json()).toEqual({ lrclib: false, unison: false });
-    expect(await (await capability("user_bob", enabled)).json()).toEqual({ lrclib: false, unison: false });
-    expect(await (await capability("user_alice", enabled)).json()).toEqual({ lrclib: true, unison: false });
+    for (const owner of ["user_alice", "user_bob"]) for (const config of [bindings, enabled]) {
+      const request = new Request(`${origin}/api/lyrics/capabilities?source=youtube`, { headers: { authorization: authorization(owner) } });
+      const response = await handleApi(request, config, deps);
+      expect(await response.json()).toEqual({ lrclib: config === enabled && owner === "user_alice", unison: false });
+    }
     expect((await lookup(path, "user_alice", enabled, { ...recording, album: undefined })).status).toBe(400);
     expect((await lookup(path, "user_alice", bindings)).status).toBe(503);
     expect((await lookup(path, "user_alice", { ...enabled, ENABLE_PUBLIC_YOUTUBE_IMPORT: undefined })).status).toBe(503);
@@ -1439,9 +1429,7 @@ describe("opt-in lyric lookup endpoint", () => {
     expect((await handleApi(request(path, token("user_alice"), options), env, dependencies)).status).toBe(503);
     expect(lookupLyrics).not.toHaveBeenCalled();
     const response = await handleApi(request(path, token("user_alice"), options), configured, dependencies);
-    expect(response.status).toBe(429);
-    expect(response.headers.get("retry-after")).toBe("8");
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expectPrivate(response, 429, "8");
     expect(await response.json()).toEqual({ kind: "rate_limited", retryAfterSeconds: 8 });
     lookupLyrics.mockResolvedValueOnce({ kind: "timeout" });
     const timedOut = await handleApi(request(path, token("user_alice"), options), configured, dependencies);
@@ -1464,8 +1452,7 @@ describe("opt-in lyric lookup endpoint", () => {
     const response = await handleApi(request(path, token("user_alice"), {
       ...options, body: JSON.stringify({ isrc: "USABC2412345", title: "Title", artist: "Artist", durationMs: 5000 }),
     }), configured, { ...services, lookupUnison });
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expectPrivate(response);
     expect(await response.json()).toEqual({ ...reply,
       lyrics: { kind: "timed", lines: [line], ...(includesAnnotations ? { untimedAnnotations: [annotation] } : {}) },
     });
@@ -1474,34 +1461,29 @@ describe("opt-in lyric lookup endpoint", () => {
   it("protects Unison behind a separate opt-in and normalizes only an exact recording request", async () => {
     const path = "/api/lyrics/unison";
     const unison = { ...env, LYRIC_LOOKUP_USER_ID: "user_alice", ENABLE_UNISON_LOOKUP: "true" };
-    const lookupUnison = vi.fn<NonNullable<ApiServices["lookupUnison"]>>(() =>
-      Promise.resolve({ kind: "pending", retryAfterSeconds: 4 }));
+    const lookupUnison = vi.fn<NonNullable<ApiServices["lookupUnison"]>>().mockResolvedValue({ kind: "pending", retryAfterSeconds: 4 });
     const dependencies = { ...services, lookupUnison };
     const recording = { isrc: "us-abc-24-12345", title: "Title", artist: "Artist", durationMs: 5000 };
-    const send = (value: object, id: string) => request(path, token(id), {
-      ...options, body: JSON.stringify(value),
-    });
+    const send = (value: object, id = "user_alice", config: Env = unison) =>
+      handleApi(request(path, token(id), { ...options, body: JSON.stringify(value) }), config, dependencies);
     expect((await handleApi(request(path, undefined, options), unison, dependencies)).status).toBe(401);
-    expect((await handleApi(send(recording, "user_bob"), unison, dependencies)).status).toBe(403);
-    expect((await handleApi(send(recording, "user_alice"), configured, dependencies)).status).toBe(503);
-    expect((await handleApi(send({ ...recording, isrc: "wrong" }, "user_alice"), unison, dependencies)).status).toBe(400);
-    expect((await handleApi(send({ ...recording, videoUrl: "https://example.invalid" }, "user_alice"), unison, dependencies)).status).toBe(400);
-    expect((await handleApi(send({ ...recording, cache: { etag: "*" } }, "user_alice"), unison, dependencies)).status).toBe(400);
+    expect((await send(recording, "user_bob")).status).toBe(403);
+    expect((await send(recording, "user_alice", configured)).status).toBe(503);
+    for (const invalid of [{ isrc: "wrong" }, { videoUrl: "https://example.invalid" }, { cache: { etag: "*" } }]) {
+      expect((await send({ ...recording, ...invalid })).status).toBe(400);
+    }
     expect(lookupUnison).not.toHaveBeenCalled();
-    const response = await handleApi(send(recording, "user_alice"), unison, dependencies);
-    expect(response.status).toBe(503);
-    expect(response.headers.get("retry-after")).toBe("4");
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    const response = await send(recording);
+    expectPrivate(response, 503, "4");
     expect(await response.json()).toEqual({ kind: "pending", retryAfterSeconds: 4 });
     expect(lookupUnison.mock.calls[0]?.[0]).toEqual({ ...recording, isrc: "USABC2412345" });
     lookupUnison.mockResolvedValueOnce({ kind: "unchanged" });
-    const conditional = await handleApi(send({ ...recording, cache: { etag: '"fixture"' } }, "user_alice"), unison, dependencies);
-    expect(conditional.status).toBe(200);
-    expect(conditional.headers.get("cache-control")).toBe("no-store");
+    const conditional = await send({ ...recording, cache: { etag: '"fixture"' } });
+    expectPrivate(conditional);
     expect(await conditional.json()).toEqual({ kind: "unchanged" });
     expect(lookupUnison.mock.calls[1]?.[0].cache).toEqual({ etag: '"fixture"' });
     lookupUnison.mockResolvedValueOnce({ kind: "timeout" });
-    const timedOut = await handleApi(send(recording, "user_alice"), unison, dependencies);
+    const timedOut = await send(recording);
     expect(timedOut.status).toBe(504);
     expect(await timedOut.json()).toEqual({ kind: "timeout" });
   });

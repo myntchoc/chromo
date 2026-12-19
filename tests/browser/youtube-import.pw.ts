@@ -1,3 +1,4 @@
+import { deferred } from "./fixtures/deferred";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
@@ -5,6 +6,13 @@ import { defaultPreferences } from "../../shared/contracts";
 import { youtubeReadScope } from "../../shared/playlists";
 import { neutralDirection } from "../../shared/typography";
 import { ratio, type Rgb } from "../../src/visualizer/palette";
+import { openYouTubeLibrary, origin, playlistFixture } from "./fixtures/playlist";
+
+function allowPublicYouTube(page: Page) {
+  return page.route("**/api/playlists/capabilities", (route) => route.fulfill({ json: {
+    spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false,
+  } }));
+}
 
 for (const profileKind of ["missing", "neutral", "resolved"] as const) {
   test(`reports the displayed album typeface with a ${profileKind} profile`, { tag: "@ci-single-viewport" }, async ({ page }) => {
@@ -18,9 +26,7 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
     await page.route("https://coverartarchive.org/**", (route) => route.abort());
     await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ body: "" }));
     await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ body: "" }));
-    await page.route("**/api/playlists/capabilities", (route) => route.fulfill({ json: {
-      spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false,
-    } }));
+    await allowPublicYouTube(page);
     await page.route("**/api/playlists/import", (route) => route.fulfill({ json: {
       completion: "complete", playlist: { title: "Album - Submarine", origin: { provider: "youtube", id }, entries },
     } }));
@@ -49,8 +55,7 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
       },
     } }));
     let overrideVersion = 0;
-    let releasePreferences = () => {};
-    const preferencesReady = new Promise<void>((resolve) => { releasePreferences = resolve; });
+    const { promise: preferencesReady, resolve: releasePreferences } = deferred();
     const overrideWrites: { release: string; role: string; value: unknown }[] = [];
     await page.route("**/api/typography/override*", async (route) => {
       if (route.request().method() !== "PATCH") {
@@ -65,10 +70,7 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
       return route.fulfill({ json: { version: ++overrideVersion, value: write.value } });
     });
 
-    await page.goto("http://127.0.0.1:4188/tests/browser/fixtures/playlist-import.html");
-    await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${id}`);
-    await page.getByRole("button", { name: "Import playlist", exact: true }).click();
-    await page.getByRole("link", { name: "Open library" }).click();
+    await openYouTubeLibrary(page, `https://music.youtube.com/playlist?list=${id}`);
     await page.getByRole("link", { name: "Play Ride, entry 1" }).click();
     await page.getByRole("button", { name: "Album typography", exact: true }).click();
     const inspector = page.getByRole("region", { name: "Album typography" });
@@ -143,13 +145,10 @@ for (const profileKind of ["missing", "neutral", "resolved"] as const) {
 
 for (const renewedSessionWorks of [true, false]) {
   test(`playlist import refreshes a rejected session once when renewal ${renewedSessionWorks ? "works" : "fails"}`, { tag: "@ci-single-viewport" }, async ({ page }) => {
-    const origin = "http://127.0.0.1:4188";
     const id = "PL0123456789_abcdef";
     const url = `https://www.youtube.com/playlist?list=${id}`;
     const authorization: (string | null)[] = [];
-    await page.route("**/api/playlists/capabilities", (route) => route.fulfill({ json: {
-      spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false,
-    } }));
+    await allowPublicYouTube(page);
     await page.route("**/api/playlists/import", async (route) => {
       const token = await route.request().headerValue("authorization");
       authorization.push(token);
@@ -160,7 +159,7 @@ for (const renewedSessionWorks of [true, false]) {
         } } })
         : route.fulfill({ status: 401, json: { error: { code: "authentication_required" } } });
     });
-    await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+    await page.goto(playlistFixture);
     const playlistUrl = page.getByLabel("Playlist URL");
     await playlistUrl.pressSequentially(url);
     await expect(playlistUrl).toHaveValue(url);
@@ -175,7 +174,6 @@ const albumPlaylistId = "OLAK5uy_m5n8aTO9Pq_okaD4q_Ww5I2pvg2B3cTOA";
 const mixedPlaylistId = "PL-fixture-mixed-albums";
 
 async function mockNativePlayer(context: BrowserContext, playlistId: string, sharedCover = false) {
-  const origin = "http://127.0.0.1:4188";
   const secondVideo = "A1b2C3d4E5m";
   const eligible = { source: "youtube", id: "A1b2C3d4E5f", title: "Embeddable recording", channel: "Fixture artist - Topic",
     durationMs: 225_000, availability: "listed", youtubeVideo: { embedAllowed: true } };
@@ -271,16 +269,13 @@ async function mockNativePlayer(context: BrowserContext, playlistId: string, sha
     } } });
     return route.continue();
   });
-  return { origin, eligible, embed, secondVideo, requests, typographyLookups };
+  return { eligible, embed, secondVideo, requests, typographyLookups };
 }
 
 test("only plays an eligible YouTube video in its visible native player", async ({ page, context }) => {
   const playlistId = albumPlaylistId;
-  const { origin, eligible, embed, secondVideo, requests, typographyLookups } = await mockNativePlayer(context, playlistId);
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
-  await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${playlistId}`);
-  await page.getByRole("button", { name: "Import playlist", exact: true }).click();
-  await page.getByRole("link", { name: "Open library" }).click();
+  const { eligible, embed, secondVideo, requests, typographyLookups } = await mockNativePlayer(context, playlistId);
+  await openYouTubeLibrary(page, `https://music.youtube.com/playlist?list=${playlistId}`);
   const open = page.getByRole("link", { name: "Play Embeddable recording, entry 1" });
   await expect(page.getByRole("link", { name: /^Play .*entry / })).toHaveCount(2);
   await expect(page.getByRole("link", { name: /Open on YouTube\. Blocked recording/ })).toBeVisible();
@@ -352,15 +347,12 @@ test("only plays an eligible YouTube video in its visible native player", async 
 
 test("retrying a failed YouTube player advances to the next album only after playback", async ({ page, context }) => {
   const playlistId = mixedPlaylistId;
-  const { origin, secondVideo, requests, typographyLookups } = await mockNativePlayer(context, playlistId);
+  const { secondVideo, requests, typographyLookups } = await mockNativePlayer(context, playlistId);
   const open = page.getByRole("link", { name: "Play Embeddable recording, entry 1" });
   const player = page.getByRole("region", { name: "Embeddable recording" });
   const albumCover = player.locator('.demo-sleeve[data-artwork-palette] .demo-cover img');
   const timeline = player.getByRole("slider", { name: "Playback position" });
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
-  await page.getByLabel("Playlist URL").pressSequentially(`https://www.youtube.com/playlist?list=${playlistId}`);
-  await page.getByRole("button", { name: "Import playlist", exact: true }).click();
-  await page.getByRole("link", { name: "Open library" }).click();
+  await openYouTubeLibrary(page, `https://www.youtube.com/playlist?list=${playlistId}`);
   await open.click();
   await expect.poll(() => requests.covers).toBe(1);
   await expect(page.locator("html")).toHaveAttribute("data-fixture-clock", "Embeddable recording");
@@ -388,12 +380,9 @@ test("retrying a failed YouTube player advances to the next album only after pla
 
 test("YouTube recordings with a shared cover reuse the artwork and surface", async ({ page, context }) => {
   const playlistId = mixedPlaylistId;
-  const { origin, requests } = await mockNativePlayer(context, playlistId, true);
+  const { requests } = await mockNativePlayer(context, playlistId, true);
   const open = page.getByRole("link", { name: "Play Embeddable recording, entry 1" });
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
-  await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${playlistId}`);
-  await page.getByRole("button", { name: "Import playlist", exact: true }).click();
-  await page.getByRole("link", { name: "Open library" }).click();
+  await openYouTubeLibrary(page, `https://music.youtube.com/playlist?list=${playlistId}`);
   await open.click();
   const artworkSleeve = page.locator(".demo-sleeve[data-artwork-palette]");
   const activeCover = artworkSleeve.locator(".demo-cover img");
@@ -409,7 +398,6 @@ test("YouTube recordings with a shared cover reuse the artwork and surface", asy
 
 
 test("the shared lyric stage follows drop dead and keeps the native player visible", async ({ page, context }) => {
-  const origin = "http://127.0.0.1:4188";
   const playlistId = "OLAK5uy_kR0kJaYefJVo2FW9_EEqdAexfYuwiWw4A";
   const album = "you seem pretty sad for a girl so in love";
   const videoId = "y_KdWNd7O88";
@@ -420,8 +408,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
   let allowed = false;
   let sdkRequests = 0;
   let embeds = 0;
-  let releaseOldLookup = () => {};
-  const delayedLookup = new Promise<void>((resolve) => { releaseOldLookup = resolve; });
+  const { promise: delayedLookup, resolve: releaseOldLookup } = deferred();
   const requestedReadingFonts: string[] = [];
   const requestedProfiles: string[] = [];
   await page.clock.install();
@@ -535,10 +522,7 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
     return route.continue();
   });
 
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
-  await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${playlistId}`);
-  await page.getByRole("button", { name: "Import playlist", exact: true }).click();
-  await page.getByRole("link", { name: "Open library" }).click();
+  await openYouTubeLibrary(page, `https://music.youtube.com/playlist?list=${playlistId}`);
   const open = page.getByRole("link", { name: /^Play .*entry 1$/ });
   const capability = page.waitForResponse((response) => response.url().includes("/api/lyrics/capabilities?source=youtube"));
   await open.click();
@@ -738,14 +722,11 @@ test("the shared lyric stage follows drop dead and keeps the native player visib
 });
 
 test("public YouTube lookup automatically upgrades line lyrics to word timing", { tag: "@ci-single-viewport" }, async ({ page }) => {
-  const fixture = "http://127.0.0.1:4188/tests/browser/fixtures/playlist-import.html";
   const playlistId = "OLAK5uy_kR0kJaYefJVo2FW9_EEqdAexfYuwiWw4A";
   await page.route("**/api/preferences?*", (route) => route.fulfill({
     json: { ...defaultPreferences, preferencesVersion: 0, updatedAt: null },
   }));
-  await page.route("**/api/playlists/capabilities", (route) => route.fulfill({ json: {
-    youtubePublic: true, youtubePrivate: false, spotify: false, appleCatalog: false, appleLibrary: false,
-  } }));
+  await allowPublicYouTube(page);
   await page.route("**/api/playlists/import", (route) => route.fulfill({ json: { completion: "complete", playlist: {
     title: "Album - Fixture album", origin: { provider: "youtube", id: playlistId }, entries: [{
       source: "youtube", id: "A1b2C3d4E5f", title: "Fixture recording", channel: "Fixture artist - Topic",
@@ -760,8 +741,7 @@ test("public YouTube lookup automatically upgrades line lyrics to word timing", 
       kind: "timed", lines: [{ kind: "line", id: "line", startMs: 1000, text: "Line only" }],
     } },
   }));
-  let releaseWords = () => {};
-  const wordResponse = new Promise<void>((resolve) => { releaseWords = resolve; });
+  const { promise: wordResponse, resolve: releaseWords } = deferred();
   await page.route("**/api/lyrics/lookup?source=youtube&provider=lrc-red", async (route) => {
     await wordResponse;
     return route.fulfill({ json: { kind: "match", lyrics: { kind: "timed", lines: [
@@ -773,10 +753,7 @@ test("public YouTube lookup automatically upgrades line lyrics to word timing", 
     body: "<button>Play video</button>", contentType: "text/html",
   }));
   try {
-    await page.goto(fixture);
-    await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${playlistId}`);
-    await page.getByRole("button", { name: "Import playlist", exact: true }).click();
-    await page.getByRole("link", { name: "Open library" }).click();
+    await openYouTubeLibrary(page, `https://music.youtube.com/playlist?list=${playlistId}`);
     await page.getByRole("link", { name: /^Play .*entry 1$/ }).click();
     await expect(page.getByRole("link", { name: "Lyrics from LRCLIB" })).toBeVisible();
   } finally {
@@ -787,12 +764,10 @@ test("public YouTube lookup automatically upgrades line lyrics to word timing", 
 });
 
 test("public YouTube lookup waits for an account's saved LRCLIB opt-out", { tag: "@ci-single-viewport" }, async ({ page, context }) => {
-  const origin = "http://127.0.0.1:4188";
   const playlistId = "OLAK5uy_lRMI-ecNLxZFTEbLvAGi3nYBOnR_RXP18";
   const videoId = "A1b2C3d4E5f";
   let lookups = 0;
-  let releaseSettings = () => {};
-  const pendingSettings = new Promise<void>((resolve) => { releaseSettings = resolve; });
+  const { promise: pendingSettings, resolve: releaseSettings } = deferred();
   await context.route(/^https?:/, async (route) => {
     const url = new URL(route.request().url());
     if (url.origin === "https://www.youtube-nocookie.com") return route.fulfill({
@@ -822,10 +797,7 @@ test("public YouTube lookup waits for an account's saved LRCLIB opt-out", { tag:
     return route.continue();
   });
 
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
-  await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${playlistId}`);
-  await page.getByRole("button", { name: "Import playlist", exact: true }).click();
-  await page.getByRole("link", { name: "Open library" }).click();
+  await openYouTubeLibrary(page, `https://music.youtube.com/playlist?list=${playlistId}`);
   const capability = page.waitForResponse((response) => response.url().includes("/api/lyrics/capabilities?source=youtube"));
   await page.getByRole("link", { name: /^Play .*entry 1$/ }).click();
   await capability;
@@ -843,7 +815,6 @@ test("public YouTube lookup waits for an account's saved LRCLIB opt-out", { tag:
 });
 
 test("private YouTube playlists use a fresh consent code and preserve metadata when refresh is denied", async ({ page, context }) => {
-  const origin = "http://127.0.0.1:4188";
   const playlistId = "PLprivateFixture1234";
   const playlistUrl = `https://music.youtube.com/playlist?list=${playlistId}`;
   const code = "4/fixture-youtube-code";
@@ -852,8 +823,7 @@ test("private YouTube playlists use a fresh consent code and preserve metadata w
   const next = { provider: "youtube", cursor: "a".repeat(43) };
   let calls = 0;
   let scriptLoads = 0;
-  let finishRefresh: (() => void) | undefined;
-  const pendingRefresh = new Promise<void>((resolve) => { finishRefresh = resolve; });
+  const { promise: pendingRefresh, resolve: finishRefresh } = deferred();
   await context.route(/^https?:/, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -900,7 +870,7 @@ test("private YouTube playlists use a fresh consent code and preserve metadata w
     return route.continue();
   });
 
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.goto(playlistFixture);
   await page.getByLabel("Playlist URL").pressSequentially(playlistUrl);
   await expect(page.getByText("Public YouTube import is unavailable in this session.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Import playlist", exact: true })).toBeDisabled();
@@ -925,7 +895,7 @@ test("private YouTube playlists use a fresh consent code and preserve metadata w
     await page.keyboard.press("Enter");
     await expect(authorize).toBeDisabled();
   } finally {
-    finishRefresh?.();
+    finishRefresh();
   }
   await expect(page.getByText(/Your previous import is still in Library/)).toBeVisible();
   await expect(authorize).toBeFocused();
@@ -936,7 +906,6 @@ test("private YouTube playlists use a fresh consent code and preserve metadata w
 });
 
 test("starts Static with a generated theme and keeps it across Gemini Rights tracks", async ({ page }) => {
-  const fixture = "http://127.0.0.1:4188/tests/browser/fixtures/playlist-import.html";
   const playlistId = "PL0123456789_abcdef";
   const albumPlaylistId = "OLAK5uy_k_FKSK_ztWrxLAieS2Q9m7Mkbw5UhclWw";
   const coverUrl = "https://yt3.googleusercontent.com/fixture-cover=w544-h544";
@@ -953,9 +922,7 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
     id, title, source, availability, durationMs, youtubeVideo,
     channel: index === 0 ? "Steve Lacy - Topic" : "Official channel",
   }));
-  await page.route("**/api/playlists/capabilities", (route) => route.fulfill({ json: {
-    spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false,
-  } }));
+  await allowPublicYouTube(page);
   await page.route("**/api/playlists/import", (route) => {
     const id = new URL(route.request().postDataJSON().url).searchParams.get("list");
     const official = id === albumPlaylistId;
@@ -987,10 +954,7 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
   await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ body: "<button>Play video</button>", contentType: "text/html" }));
 
   async function openStatic(id = playlistId) {
-    await page.goto(fixture);
-    await page.getByLabel("Playlist URL").pressSequentially(`https://music.youtube.com/playlist?list=${id}`);
-    await page.getByRole("button", { name: "Import playlist", exact: true }).click();
-    await page.getByRole("link", { name: "Open library" }).click();
+    await openYouTubeLibrary(page, `https://music.youtube.com/playlist?list=${id}`);
     await page.getByRole("link", { name: "Play Static, entry 1" }).click();
     await expect(page.getByRole("heading", { name: "Static", exact: true })).toBeVisible();
   }
@@ -1076,7 +1040,6 @@ test("starts Static with a generated theme and keeps it across Gemini Rights tra
 
 async function mockRemoteArtwork(page: Page, includeRelated: boolean) {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const origin = "http://127.0.0.1:4188";
   const playlistId = "PL0123456789_abcdef";
   const publisher = "https://example.bandcamp.com/album/remote-art";
   const coverUrl = "https://archive.org/download/remote-art/cover.png";
@@ -1155,9 +1118,7 @@ async function mockRemoteArtwork(page: Page, includeRelated: boolean) {
       },
     } : null } });
   });
-  await page.route("**/api/playlists/capabilities", (route) => route.fulfill({ json: {
-    spotify: false, youtubePublic: true, youtubePrivate: false, appleCatalog: false, appleLibrary: false,
-  } }));
+  await allowPublicYouTube(page);
   const entries = ["First movement", "Second movement", "Unavailable", "Next album"].map((title, index) => ({
     source: "youtube", id: `A1b2C3d4E5${index}`, title, availability: "listed", durationMs: 180000 + index * 30000,
     ...(index === 3 && { album: "Different fixture album" }),
@@ -1199,15 +1160,12 @@ async function mockRemoteArtwork(page: Page, includeRelated: boolean) {
     } });
   });
 
-  return { origin, playlistId, coverUrl, attributedCoverUrl, fontHash, state };
+  return { playlistId, coverUrl, attributedCoverUrl, fontHash, state };
 }
 
 test("applies eligible remote art across a release and clears it on the next release", async ({ page }) => {
-  const { origin, playlistId, coverUrl, attributedCoverUrl, fontHash, state } = await mockRemoteArtwork(page, false);
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
-  await page.getByLabel("Playlist URL").pressSequentially(`https://www.youtube.com/playlist?list=${playlistId}`);
-  await page.getByRole("button", { name: "Import playlist", exact: true }).click();
-  await page.getByRole("link", { name: "Open library" }).click();
+  const { playlistId, coverUrl, attributedCoverUrl, fontHash, state } = await mockRemoteArtwork(page, false);
+  await openYouTubeLibrary(page, `https://www.youtube.com/playlist?list=${playlistId}`);
   await page.getByRole("link", { name: "Play Next album, entry 4" }).click();
   await page.evaluate(() => { Math.random = () => 0.999999; });
   const shuffle = page.getByRole("button", { name: "Shuffle" });
@@ -1337,15 +1295,12 @@ test("applies eligible remote art across a release and clears it on the next rel
 });
 
 test("remote art respects related recordings and falls back to curated covers on failure", async ({ page }) => {
-  const { origin, playlistId, attributedCoverUrl, fontHash, state } = await mockRemoteArtwork(page, true);
+  const { playlistId, attributedCoverUrl, fontHash, state } = await mockRemoteArtwork(page, true);
   const player = page.locator(".studio-youtube-layout");
   const inferredFamily = new RegExp(`Chromo-${fontHash}`);
   let releaseRuntime = () => {};
   state.allowRuntimeCover = new Promise<void>((resolve) => { releaseRuntime = resolve; });
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
-  await page.getByLabel("Playlist URL").pressSequentially(`https://www.youtube.com/playlist?list=${playlistId}`);
-  await page.getByRole("button", { name: "Import playlist", exact: true }).click();
-  await page.getByRole("link", { name: "Open library" }).click();
+  await openYouTubeLibrary(page, `https://www.youtube.com/playlist?list=${playlistId}`);
   const lastLookup = state.lookups;
   const beforeFallback = state.exactProfileRequests;
   try {

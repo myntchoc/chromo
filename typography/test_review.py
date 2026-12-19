@@ -105,8 +105,7 @@ class ReviewTest(unittest.TestCase):
         }
         self.assertEqual(licensed_cases(report, manifest), report["cases"])
         report["cases"][0]["artwork"] = dict(report["cases"][0]["artwork"], creator="Changed credit")
-        with self.assertRaisesRegex(ValueError, "changed the reviewed artwork"):
-            licensed_cases(report, manifest)
+        self.assertRaisesRegex(ValueError, "changed the reviewed artwork", licensed_cases, report, manifest)
 
     def test_corpus_reports_share_one_split_and_artwork_boundary(self):
         base = Path(__file__).with_name("corpus-independent.json")
@@ -130,8 +129,7 @@ class ReviewTest(unittest.TestCase):
             cases, models = load_corpus_reports(inputs)
             self.assertEqual(len(cases), 45)
             self.assertEqual(models, ["v11"])
-            with self.assertRaisesRegex(ValueError, "duplicate corpus case"):
-                load_corpus_reports([*inputs, inputs[1]])
+            self.assertRaisesRegex(ValueError, "duplicate corpus case", load_corpus_reports, [*inputs, inputs[1]])
 
             case = read_json(expansion)["cases"][0]
             edition = dict(case, id="different-id", artwork=dict(case["artwork"], file="different-artwork.jpg"))

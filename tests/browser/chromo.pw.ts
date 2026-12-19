@@ -1,14 +1,23 @@
+import { deferred } from "./fixtures/deferred";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import { demoAudio } from "../../src/visualizer/demo";
 import { ratio, type Rgb } from "../../src/visualizer/palette";
-import { tagWave } from "./fixtures/tagged-wave";
+import { seekAudio, tagWave } from "./fixtures/tagged-wave";
+import { attachCover, attachWave, lyricUpload } from "./fixtures/media";
 
 test.beforeEach(async ({ context, baseURL }) => {
   await context.route(/^https?:/, (route) => new URL(route.request().url()).origin === baseURL
     ? route.continue() : route.abort());
 });
+
+async function openImporter(page: Page) {
+  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
+  const sources = page.getByRole("dialog", { name: "Lyrics source" });
+  await sources.getByRole("button", { name: "Import lyrics", exact: true }).click();
+  return { sources, importer: page.getByRole("dialog", { name: "Import lyrics" }) };
+}
 
 test("page titles identify Studio routes and follow browser history", { tag: "@ci-single-viewport" }, async ({ page }) => {
   await page.goto("/");
@@ -94,10 +103,8 @@ test("keyboard focus survives a change from a long lyric to a short lyric", asyn
   await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
   await page.getByRole("button", { name: "Import lyrics", exact: true }).click();
   const longLine = "All through the storm the small lamp lights the way. ".repeat(5).trim();
-  await page.getByLabel("Import lyrics for this recording").setInputFiles({
-    name: "reading-window.lrc", mimeType: "text/plain",
-    buffer: Buffer.from(`[00:01.00]${longLine}\n[00:06.00]Morning comes`),
-  });
+  await page.getByLabel("Import lyrics for this recording").setInputFiles(lyricUpload("reading-window.lrc",
+    `[00:01.00]${longLine}\n[00:06.00]Morning comes`));
   await expect(page.getByText("Imported and selected for this track.")).toBeVisible();
   await page.getByRole("button", { name: "Back to lyrics" }).click();
 
@@ -124,28 +131,20 @@ test("imported TTML preserves word and line timing with implicit paragraph start
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/player");
   expect(await page.evaluate(() => [...document.fonts].some((font) => font.family.includes("Noto Sans JP")))).toBe(false);
-  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
-  const sources = page.getByRole("dialog", { name: "Lyrics source" });
-  await sources.getByRole("button", { name: "Import lyrics", exact: true }).click();
-  const importer = page.getByRole("dialog", { name: "Import lyrics" });
-  await importer.getByLabel("Import lyrics for this recording").setInputFiles({
-    name: "word-spans.ttml", mimeType: "application/ttml+xml",
-    buffer: Buffer.from(`<tt xmlns="http://www.w3.org/ns/ttml" xmlns:m="http://www.w3.org/ns/ttml#metadata">
+  const { importer, sources } = await openImporter(page);
+  await importer.getByLabel("Import lyrics for this recording").setInputFiles(lyricUpload("word-spans.ttml",
+    `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:m="http://www.w3.org/ns/ttml#metadata">
       <body><div begin="2s"><p>“<span begin="1s" end="2s">Quiet</span>, <span begin="2s" end="3s">bay</span>!”
       <span m:role="x-bg" dur="2s">Soft echo</span>
       <span m:role="x-translation" xml:lang="ar">خليج هادئ</span></p></div>
       <div begin="6s"><p dur="1s">Across the water</p></div>
       <div><p m:role="x-translation" xml:lang="ja">静かな湾</p>
-      <p m:role="x-roman" xml:lang="ja-Latn">Shizuka na wan</p></div></body></tt>`),
-  });
+      <p m:role="x-roman" xml:lang="ja-Latn">Shizuka na wan</p></div></body></tt>`));
   await expect(importer.getByText("Imported and selected for this track.")).toBeVisible();
   await importer.getByRole("button", { name: "Back to sources" }).click();
   await expect(sources.getByRole("radio", { name: "Imported lyrics", exact: true })).toHaveAccessibleDescription(/Mixed timing/);
   await sources.getByRole("button", { name: "Back to lyrics" }).click();
-  const seek = (seconds: number) => page.locator("audio").evaluate((audio, time) => {
-    if (!(audio instanceof HTMLAudioElement)) throw new Error("The audio player is missing");
-    audio.currentTime = time;
-  }, seconds);
+  const seek = seekAudio(page);
   const word = page.locator('.lyric-active [data-active="true"]');
   await seek(4.2);
   await expect(word).toHaveText("bay!”");
@@ -222,16 +221,11 @@ test("active words stay distinct with reduced motion and high contrast", async (
 test("the final enhanced LRC word fills to its paragraph end", { tag: "@ci-single-viewport" }, async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/player");
-  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
-  const sources = page.getByRole("dialog", { name: "Lyrics source" });
-  await sources.getByRole("button", { name: "Import lyrics", exact: true }).click();
-  const importer = page.getByRole("dialog", { name: "Import lyrics" });
-  await importer.getByLabel("Import lyrics for this recording").setInputFiles({
-    name: "final-word.ttml", mimeType: "application/ttml+xml",
-    buffer: Buffer.from(`<tt xmlns="http://www.w3.org/ns/ttml"><body>
+  const { importer } = await openImporter(page);
+  await importer.getByLabel("Import lyrics for this recording").setInputFiles(lyricUpload("final-word.ttml",
+    `<tt xmlns="http://www.w3.org/ns/ttml"><body>
       <p begin="1s" end="5s">“<span begin="0s">Quiet</span>, <span begin="1s">bay</span>!”</p>
-      </body></tt>`),
-  });
+      </body></tt>`));
   await expect(importer.getByText("Imported and selected for this track.")).toBeVisible();
   await importer.getByRole("button", { name: "Back to lyrics" }).click();
   await page.locator("audio").evaluate((media) => { if (media instanceof HTMLAudioElement) media.currentTime = 3; });
@@ -390,12 +384,9 @@ test("a cue that outgrows the glide becomes keyboard-scrollable after text resiz
   await page.setViewportSize({ width: 900, height: 900 });
   await page.goto("/player");
   const cue = "風の音を聞きながら遠くまで歩いて行く夜の街に小さな灯りがともる".repeat(3);
-  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
-  await page.getByRole("dialog", { name: "Lyrics source" }).getByRole("button", { name: "Import lyrics", exact: true }).click();
-  const importer = page.getByRole("dialog", { name: "Import lyrics" });
-  await importer.getByLabel("Import lyrics for this recording").setInputFiles({
-    name: "wrapped.lrc", mimeType: "text/plain", buffer: Buffer.from(`[00:01.00] ${cue}\n[00:09.00] 終わり`),
-  });
+  const { importer } = await openImporter(page);
+  await importer.getByLabel("Import lyrics for this recording").setInputFiles(lyricUpload("wrapped.lrc",
+    `[00:01.00] ${cue}\n[00:09.00] 終わり`));
   await importer.getByRole("button", { name: "Back to lyrics" }).click();
   const audio = page.locator("audio");
   await audio.evaluate((node: HTMLAudioElement) => { node.currentTime = 2.1; });
@@ -421,9 +412,8 @@ test("local lyrics without language tags load the Japanese font when they contai
   await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
   await page.getByRole("button", { name: "Import lyrics", exact: true }).click();
   const importer = page.getByRole("dialog", { name: "Import lyrics" });
-  await importer.getByLabel("Import lyrics for this recording").setInputFiles({
-    name: "local.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:01.00]月光\n[00:03.00]静かな夜"),
-  });
+  await importer.getByLabel("Import lyrics for this recording").setInputFiles(lyricUpload("local.lrc",
+    "[00:01.00]月光\n[00:03.00]静かな夜"));
   await expect(importer.getByText("Imported and selected for this track.")).toBeVisible();
   await importer.getByRole("button", { name: "Back to lyrics" }).click();
   const phrase = page.locator(".lyric-active");
@@ -844,10 +834,7 @@ test("authored phrase ends leave lyric gaps unhighlighted after seeks", { tag: "
   await expect(sources.getByRole("radio", { name: "Imported lyrics", exact: true })).toBeChecked();
   await sources.getByRole("button", { name: "Back to lyrics" }).click();
 
-  const seek = (seconds: number) => page.locator("audio").evaluate((audio, time) => {
-    if (!(audio instanceof HTMLAudioElement)) throw new Error("The audio player is missing");
-    audio.currentTime = time;
-  }, seconds);
+  const seek = seekAudio(page);
   const current = page.locator(".lyric-active");
   const nearby = page.locator(".lyric-nearby");
   await seek(2);
@@ -925,7 +912,7 @@ test("a playlist export preserves duplicate positions and matches lyrics to the 
       const importer = page.getByRole("dialog", { name: "Import lyrics" });
       const lyrics = importer.getByLabel("Import lyrics for this recording");
       await expect(lyrics).toBeFocused();
-      await lyrics.setInputFiles({ name: "original-lyrics.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:00.00]Morning finds the window open") });
+      await lyrics.setInputFiles(lyricUpload("original-lyrics.lrc", "[00:00.00]Morning finds the window open"));
       await expect(importer.getByText("Imported and selected for this track.")).toBeVisible();
       await importer.getByRole("button", { name: "Back to lyrics" }).click();
       await expect(page.locator(".lyric-active")).toHaveText("Morning finds the window open");
@@ -1021,17 +1008,11 @@ test("embedded ID3 syllables play as words after disconnecting before file selec
   });
   const audio = Buffer.from(await demoAudio(50).arrayBuffer());
   await openLocalAudioThenDisconnect(page);
-  await page.getByLabel("Audio file", { exact: true }).setInputFiles({
-    name: "original-syllables.wav", mimeType: "audio/wav",
-    buffer: tagWave(audio, ["SYLT", Buffer.concat([header, ...syllables])]),
-  });
+  await attachWave(page, "original-syllables.wav", tagWave(audio, ["SYLT", Buffer.concat([header, ...syllables])]));
   await page.getByLabel("Recording title", { exact: true }).fill("Embedded syllables fixture");
   await page.getByRole("button", { name: "Open player" }).click();
   await expect(page.locator(".demo-stage-heading .demo-badge")).toHaveText("Mixed timing");
-  const seek = (seconds: number) => page.locator("audio").evaluate((audio, time) => {
-    if (!(audio instanceof HTMLAudioElement)) throw new Error("The audio player is missing");
-    audio.currentTime = time;
-  }, seconds);
+  const seek = seekAudio(page);
   const activeWord = page.locator('.lyric-active [data-active="true"]');
   await seek(1.3);
   await expect(activeWord).toHaveText("Early");
@@ -1053,12 +1034,10 @@ test("local file tags fill recording fields while preserving listener edits offl
   const title = page.getByLabel("Recording title", { exact: true });
   const artist = page.getByLabel("Artist", { exact: true });
   const album = page.getByLabel("Album", { exact: true });
-  const choose = (label: string) => page.getByLabel("Audio file", { exact: true }).setInputFiles({
-    name: `${label}.wav`, mimeType: "audio/wav", buffer: tagWave(audio,
+  const choose = (label: string) => attachWave(page, `${label}.wav`, tagWave(audio,
       ["TIT2", Buffer.from(`\0${label} recording`)],
       ["TPE1", Buffer.from(`\0${label} artist`)],
-      ["TALB", Buffer.from(`\0${label} album`)]),
-  });
+      ["TALB", Buffer.from(`\0${label} album`)]));
 
   await choose("First");
   await expect(title).toHaveValue("First recording");
@@ -1100,9 +1079,7 @@ test("the public visualizer responds to the decoded local audio bands", async ({
   }
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/local-audio");
-  await page.getByLabel("Audio file", { exact: true }).setInputFiles({
-    name: "audio-band-check.wav", mimeType: "audio/wav", buffer: recording,
-  });
+  await attachWave(page, "audio-band-check.wav", recording);
   await page.getByLabel("Recording title", { exact: true }).fill("Audio band check");
   await page.getByRole("button", { name: "Open player" }).click();
   const visualizer = page.locator(".demo-audio-levels");
@@ -1142,15 +1119,12 @@ test("local audio advances through three album designs and timed lyrics after on
   await page.goto("/local-audio");
   for (const [index, { title, album, color }] of [...recordings].reverse().entries()) {
     const cover = await coverPng(page, color);
-    await page.getByLabel("Audio file", { exact: true }).setInputFiles({
-      name: `${album}.wav`, mimeType: "audio/wav",
-      buffer: tagWave(shortRecording,
+    await attachWave(page, `${album}.wav`, tagWave(shortRecording,
         ["TIT2", Buffer.from(`\0${title}`)],
         ["TALB", Buffer.from(`\0${album}`)],
         ["APIC", Buffer.concat([Buffer.from("\0image/png\0\x03\0", "latin1"), cover])],
         ["USLT", Buffer.from(`\0eng\0[00:00.00]${album} opening\n[00:01.00]${album} second line`)],
-      ),
-    });
+      ));
     await expect(page.getByLabel("Recording title", { exact: true })).toHaveValue(title);
     await page.getByRole("button", { name: "Open player" }).click();
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
@@ -1200,14 +1174,11 @@ test("Library reopens local recordings with their own lyrics and timing offset",
   };
   await page.goto("/local-audio");
   await openRecording(first);
-  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
-  const sources = page.getByRole("dialog", { name: "Lyrics source" });
-  const importer = page.getByRole("dialog", { name: "Import lyrics" });
+  const { importer, sources } = await openImporter(page);
   const timing = page.getByRole("dialog", { name: "Timing offset" });
-  await sources.getByRole("button", { name: "Import lyrics", exact: true }).click();
   const lyricFile = importer.getByLabel("Import lyrics for this recording");
   await expect(lyricFile).toBeEnabled();
-  await lyricFile.setInputFiles({ name: "first-local.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:00.00]A verse for the first recording") });
+  await lyricFile.setInputFiles(lyricUpload("first-local.lrc", "[00:00.00]A verse for the first recording"));
   await expect(importer.getByText("Imported and selected for this track.")).toBeVisible();
   await importer.getByRole("button", { name: "Back to sources" }).click();
   const imported = sources.getByRole("radio", { name: "Imported lyrics", exact: true });
@@ -1252,20 +1223,13 @@ test("Library reopens local recordings with their own lyrics and timing offset",
 test("local audio and separate lyrics work when the tag reader cannot load", { tag: "@ci-single-viewport" }, async ({ page }) => {
   await page.route(/\/assets\/embedded-media\.worker-[^/]+\.js$/, (route) => route.abort());
   await page.goto("/local-audio");
-  await page.getByLabel("Audio file", { exact: true }).setInputFiles({
-    name: "original-demo.wav", mimeType: "audio/wav", buffer: Buffer.from(await demoAudio(50).arrayBuffer()),
-  });
+  await attachWave(page, "original-demo.wav");
   await page.getByLabel("Recording title", { exact: true }).fill("Manual recording");
   await page.getByRole("button", { name: "Open player" }).click();
-  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
-  const sources = page.getByRole("dialog", { name: "Lyrics source" });
-  const importer = page.getByRole("dialog", { name: "Import lyrics" });
-  await sources.getByRole("button", { name: "Import lyrics", exact: true }).click();
+  const { importer, sources } = await openImporter(page);
   const lyricsFile = importer.getByLabel("Import lyrics for this recording");
   await expect(lyricsFile).toBeEnabled();
-  await lyricsFile.setInputFiles({
-    name: "original-lyrics.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:00.00]Read the local verse"),
-  });
+  await lyricsFile.setInputFiles(lyricUpload("original-lyrics.lrc", "[00:00.00]Read the local verse"));
   await expect(importer.getByText("Imported and selected for this track.")).toBeVisible();
   await importer.getByRole("button", { name: "Back to sources" }).click();
   await expect(sources.getByRole("radio", { name: "Imported lyrics", exact: true })).toBeChecked();
@@ -1285,9 +1249,7 @@ test("a single click opens local audio even as metadata reading finishes", async
     };
   });
   await page.goto("/local-audio");
-  await page.getByLabel("Audio file", { exact: true }).setInputFiles({
-    name: "original.wav", mimeType: "audio/wav", buffer: Buffer.from(await demoAudio(50).arrayBuffer()),
-  });
+  await attachWave(page, "original.wav");
   const metadata = page.getByText("Reading recording details…", { exact: true });
   await expect(metadata).toBeVisible();
   await page.getByLabel("Recording title", { exact: true }).fill("Metadata fixture");
@@ -1315,15 +1277,11 @@ test("an embedded cover themes local audio and a separate cover takes priority",
     [embedded, undefined, "paper-sun"], [embedded, override, "afterimage"], [Buffer.from("Undecodable image"), undefined, "blue-hour"],
   ] as const) {
     await page.goto("/local-audio");
-    await page.getByLabel("Audio file", { exact: true }).setInputFiles({
-      name: "original-with-cover.wav", mimeType: "audio/wav",
-      buffer: tagWave(original, ["APIC", Buffer.concat([Buffer.from("\0image/png\0\x03\0", "latin1"), image])]),
-    });
+    await attachWave(page, "original-with-cover.wav",
+      tagWave(original, ["APIC", Buffer.concat([Buffer.from("\0image/png\0\x03\0", "latin1"), image])]));
     await page.getByLabel("Recording title", { exact: true }).fill("Embedded cover fixture");
     if (cover) {
-      await page.getByLabel("Album artwork (optional)", { exact: true }).setInputFiles({
-        name: "original-override.png", mimeType: "image/png", buffer: cover,
-      });
+      await attachCover(page, "original-override.png", cover);
     }
     await page.getByRole("button", { name: "Open player" }).click();
     await play.click();
@@ -1346,9 +1304,7 @@ test("local artwork changes the album theme and keeps the title readable", async
     await page.goto("/local-audio");
     await page.getByLabel("Audio file", { exact: true }).setInputFiles(file);
     await page.getByLabel("Recording title", { exact: true }).fill("Cover fixture");
-    await page.getByLabel("Album artwork (optional)", { exact: true }).setInputFiles({
-      name: "original-cover.png", mimeType: "image/png", buffer: await coverPng(page, color),
-    });
+    await attachCover(page, "original-cover.png", await coverPng(page, color));
     await page.getByRole("button", { name: "Open player" }).click();
     const sleeve = page.locator(".demo-sleeve");
     await expect(sleeve.locator(".demo-now-playing .demo-cover img")).toBeVisible();
@@ -1428,12 +1384,10 @@ for (const { face, lettering, height, baseline, album, background, catalog, ambi
       ink.fillText(lettering, canvas.width / 2, baseline);
       return canvas.toDataURL().slice("data:image/png;base64,".length);
     }, { face, lettering, height, baseline, background, catalog });
-    await page.getByLabel("Audio file", { exact: true }).setInputFiles({ name: "original-demo.wav", mimeType: "audio/wav", buffer: audio });
+    await attachWave(page, "original-demo.wav", audio);
     await page.getByLabel("Recording title", { exact: true }).fill("A different title");
     if (album) await page.getByLabel("Album", { exact: true }).fill(album);
-    await page.getByLabel("Album artwork (optional)", { exact: true }).setInputFiles({
-      name: "original-cover.png", mimeType: "image/png", buffer: Buffer.from(cover, "base64"),
-    });
+    await attachCover(page, "original-cover.png", Buffer.from(cover, "base64"));
     await page.getByRole("button", { name: "Open player" }).click();
     const stage = page.locator(".demo-sleeve");
     await expect(stage).toHaveAttribute("data-theme", "blue-hour");
@@ -1463,21 +1417,16 @@ for (const { face, lettering, height, baseline, album, background, catalog, ambi
 
 test("local cover and palette stay usable while cover lettering is unavailable", async ({ page }) => {
   const matcher = /\/assets\/cover-ocr-[^/]+\.js$/;
-  let release = () => {};
-  const held = new Promise<void>((resolve) => { release = resolve; });
+  const { promise: held, resolve: release } = deferred();
   await page.route(matcher, async (route) => {
     await held;
     await route.abort();
   });
 
   await page.goto("/local-audio");
-  await page.getByLabel("Audio file", { exact: true }).setInputFiles({
-    name: "original-demo.wav", mimeType: "audio/wav", buffer: Buffer.from(await demoAudio(50).arrayBuffer()),
-  });
+  await attachWave(page, "original-demo.wav");
   await page.getByLabel("Recording title", { exact: true }).fill("Cover fixture");
-  await page.getByLabel("Album artwork (optional)", { exact: true }).setInputFiles({
-    name: "original-cover.png", mimeType: "image/png", buffer: await coverPng(page, "#f5ddaf"),
-  });
+  await attachCover(page, "original-cover.png", await coverPng(page, "#f5ddaf"));
   try {
     const matching = page.waitForRequest(matcher);
     await page.getByRole("button", { name: "Open player" }).click();
@@ -1523,13 +1472,11 @@ test("album typography searches licensed specimens, previews drafts and saves a 
   const art = await coverPng(page, "#1b2b50");
 
   async function openEdition(bytes = audio) {
-    await page.getByLabel("Audio file", { exact: true }).setInputFiles({ name: "original-demo.wav", mimeType: "audio/wav", buffer: bytes });
+    await attachWave(page, "original-demo.wav", bytes);
     await page.getByLabel("Recording title", { exact: true }).fill("North Window");
     await page.getByLabel("Artist", { exact: true }).fill("Window Band");
     await page.getByLabel("Album", { exact: true }).fill("Night Glass");
-    await page.getByLabel("Album artwork (optional)", { exact: true }).setInputFiles({
-      name: "original-cover.png", mimeType: "image/png", buffer: art,
-    });
+    await attachCover(page, "original-cover.png", art);
     await page.getByRole("button", { name: "Open player" }).click();
     await page.getByRole("button", { name: "Album theme", exact: true }).click();
   }
@@ -1603,14 +1550,10 @@ test("album typography searches licensed specimens, previews drafts and saves a 
   await page.getByRole("button", { name: "Back to lyrics", exact: true }).filter({ visible: true }).click();
   await expect(artistHeading).toHaveAttribute("data-material", "glass");
 
-  await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
-  await page.getByRole("dialog", { name: "Lyrics source" }).getByRole("button", { name: "Import lyrics", exact: true }).click();
-  const importer = page.getByRole("dialog", { name: "Import lyrics" });
-  await importer.getByLabel("Import lyrics for this recording").setInputFiles({
-    name: "role-typography.ttml", mimeType: "application/ttml+xml",
-    buffer: Buffer.from(`<tt xmlns="http://www.w3.org/ns/ttml" xmlns:m="http://www.w3.org/ns/ttml#metadata">
-      <body><div><p begin="0s" end="4s">Quiet bay<span m:role="x-bg" dur="2s">Soft echo</span></p></div></body></tt>`),
-  });
+  const { importer } = await openImporter(page);
+  await importer.getByLabel("Import lyrics for this recording").setInputFiles(lyricUpload("role-typography.ttml",
+    `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:m="http://www.w3.org/ns/ttml#metadata">
+      <body><div><p begin="0s" end="4s">Quiet bay<span m:role="x-bg" dur="2s">Soft echo</span></p></div></body></tt>`));
   await expect(importer.getByText("Imported and selected for this track.")).toBeVisible();
   await importer.getByRole("button", { name: "Back to lyrics" }).click();
   await page.getByRole("button", { name: "Album theme", exact: true }).click();

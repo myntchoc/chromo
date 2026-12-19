@@ -585,6 +585,7 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
 
   const synced = timedStage && position !== undefined;
   const stageLyrics = synced ? timedStage : lyrics?.kind === "plain" ? lyrics : noLyrics;
+  const tier = useMemo(() => lyricsTier(stageLyrics), [stageLyrics]);
   const hasTrackTypography = Boolean(profile || openCover?.direction || shown.track.bundledFont || shown.track.font);
   const heading = hasTrackTypography ? <TypographyTitle text={title} direction={shown.track.direction}
     face={shown.track.font} bundledFont={shown.track.bundledFont} family={shown.trackFamily} axes={shown.track.axes} accessible={contrast} /> : title;
@@ -618,13 +619,13 @@ export function YouTubePlayer({ playback, profile: publishedProfile, artwork, op
           mascot={artworkPalette && <PlaybackMascot theme={recipe} palette={palette.mascot} bands={restingBands} />} />
         <div className="studio-youtube-video" ref={host} hidden={embeddingDenied} />
         {stage.view === "queue" && <StageQueue items={queueItems} current={positionKey} />}
-        <section className="demo-lyric-column" data-lyrics={lyricsTier(stageLyrics)} aria-label={synced ? "Synced lyrics" : "Lyrics"}>
+        <section className="demo-lyric-column" data-lyrics={tier} aria-label={synced ? "Synced lyrics" : "Lyrics"}>
           <header className="demo-stage-heading">
             <span dir="auto" style={reviewedTitle ? { fontFamily: titleFont.family } : undefined}>{album && (profile || shown.selected.bundledFont || shown.selected.font || openCover?.direction) ?
               <TypographyTitle text={album} direction={shown.selected.direction} face={shown.selected.font} bundledFont={shown.selected.bundledFont} family={shown.family}
                 accessible={contrast}
                 axes={shown.selected.axes} lettering={shown.selected.lettering} /> : album}</span>
-            {stageLyrics.kind !== "none" && <span className="demo-badge">{tierLabels[lyricsTier(stageLyrics)]}</span>}
+            {stageLyrics.kind !== "none" && <span className="demo-badge">{tierLabels[tier]}</span>}
           </header>
           <LyricStage lyrics={stageLyrics} positionMs={(position ?? 0) + offsetMs}
             title={title} recordingId={id} fullscreen={false} playing={playing} seekCount={seekCount}

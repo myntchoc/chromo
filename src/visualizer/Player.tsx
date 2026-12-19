@@ -138,7 +138,7 @@ export function PlaybackTimeline({ position, duration, status, seek }: {
   </div>;
 }
 
-export function Player({ track, options, changeOptions, preferences, stepTrack, nextLocal, localPositions, getToken, lyricAccess, sourceSettingsReady = true, cache, themeView, openSettings, recordingChoices, embeddedMediaReader, artworks, miniature, stageSettings, stageFullscreen, fullscreenControl }: {
+type PlaybackProps = {
   miniature?: boolean;
   stageSettings?: StageSettings;
   stageFullscreen: boolean; fullscreenControl: ReactNode;
@@ -147,17 +147,20 @@ export function Player({ track, options, changeOptions, preferences, stepTrack, 
   changeOptions: ChangeSourceOptions;
   preferences: Preferences;
   stepTrack?: (amount: number) => void;
-  nextLocal?: { id: string; open: () => void };
   localPositions: Map<string, number>;
   getToken?: () => Promise<string | null>;
   lyricAccess: LyricAccess;
-  sourceSettingsReady?: boolean;
   cache?: UnisonCache;
-  themeView?: { open: boolean; navigate: (open: boolean) => void };
   openSettings?: () => void;
   recordingChoices: RecordingChoices;
   embeddedMediaReader: EmbeddedMediaReader;
   artworks: ArtworkCache;
+};
+
+export function Player({ track, options, changeOptions, preferences, stepTrack, nextLocal, localPositions, getToken, lyricAccess, sourceSettingsReady = true, cache, themeView, openSettings, recordingChoices, embeddedMediaReader, artworks, miniature, stageSettings, stageFullscreen, fullscreenControl }: PlaybackProps & {
+  nextLocal?: { id: string; open: () => void };
+  sourceSettingsReady?: boolean;
+  themeView?: { open: boolean; navigate: (open: boolean) => void };
 }) {
   const [inspecting, setInspecting] = useState(false);
   const open = themeView?.open ?? inspecting;
@@ -191,30 +194,14 @@ export function Player({ track, options, changeOptions, preferences, stepTrack, 
   </ListeningPage>;
 }
 
-function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenControl, track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady, cache, inspecting, setInspecting, openSettings, recordingChoices, embeddedMediaReader, artworks, audioRef, meter, autoplay, onEnded, localPositions }: {
-  miniature?: boolean;
-  stageSettings?: StageSettings;
-  stageFullscreen: boolean; fullscreenControl: ReactNode;
-  track: PlaybackTrack;
-  options: SongOptions;
-  changeOptions: ChangeSourceOptions;
-  preferences: Preferences;
-  stepTrack?: (amount: number) => void;
-  getToken?: () => Promise<string | null>;
-  lyricAccess: LyricAccess;
+function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenControl, track, options, changeOptions, preferences, stepTrack, getToken, lyricAccess, sourceSettingsReady, cache, inspecting, setInspecting, openSettings, recordingChoices, embeddedMediaReader, artworks, audioRef, meter, autoplay, onEnded, localPositions }: PlaybackProps & {
   sourceSettingsReady: boolean;
-  cache?: UnisonCache;
   inspecting: boolean;
   setInspecting: (open: boolean) => void;
-  openSettings?: () => void;
-  recordingChoices: RecordingChoices;
-  embeddedMediaReader: EmbeddedMediaReader;
-  artworks: ArtworkCache;
   audioRef: RefObject<HTMLAudioElement | null>;
   meter: RefObject<ReturnType<typeof audioMeter> | null>;
   autoplay: boolean;
   onEnded?: () => void;
-  localPositions: Map<string, number>;
 }) {
   const [autoStart] = useState(autoplay);
   const playerRef = useRef<HTMLElement>(null);
@@ -296,7 +283,7 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
   const readingStyle = useReadingFonts(lyrics, track.title);
   const scriptFallback = useMemo(() => needsReadingFont(lyrics, track.title), [lyrics, track.title]);
   const readingFont = preferences.preferReadingFont || scriptFallback;
-  const tier = lyricsTier(lyrics);
+  const tier = useMemo(() => lyricsTier(lyrics), [lyrics]);
   const album = track.kind === "local" ? track.album || "Local recording" : albumLabels[track.theme];
   const artist = track.kind === "local" ? track.artist || "Local audio" : "Original demo instrumental";
   const instrumental = remote.lookups.find(({ feedback }) => feedback === "instrumental");
@@ -503,16 +490,11 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
       setReady(false);
       setError(true);
     };
-    audio.addEventListener("play", starting);
-    audio.addEventListener("playing", start);
-    audio.addEventListener("pause", stop);
-    audio.addEventListener("ended", ended);
-    audio.addEventListener("waiting", waiting);
-    audio.addEventListener("timeupdate", update);
-    audio.addEventListener("seeking", seeking);
-    audio.addEventListener("seeked", update);
-    audio.addEventListener("loadedmetadata", loaded);
-    audio.addEventListener("error", fail);
+    const listeners = {
+      play: starting, playing: start, pause: stop, ended, waiting, timeupdate: update,
+      seeking, seeked: update, loadedmetadata: loaded, error: fail,
+    } satisfies Partial<Record<keyof HTMLMediaElementEventMap, EventListener>>;
+    for (const [event, handler] of Object.entries(listeners)) audio.addEventListener(event, handler);
     document.addEventListener("visibilitychange", restoreClock);
     pausedAt.current = undefined;
     audio.playbackRate = 1;
@@ -529,16 +511,7 @@ function TrackPlayer({ miniature, stageSettings, stageFullscreen, fullscreenCont
       }
       stopClock();
       deviceMotion.removeEventListener("change", applyDeviceMotion);
-      audio.removeEventListener("play", starting);
-      audio.removeEventListener("playing", start);
-      audio.removeEventListener("pause", stop);
-      audio.removeEventListener("ended", ended);
-      audio.removeEventListener("waiting", waiting);
-      audio.removeEventListener("timeupdate", update);
-      audio.removeEventListener("seeking", seeking);
-      audio.removeEventListener("seeked", update);
-      audio.removeEventListener("loadedmetadata", loaded);
-      audio.removeEventListener("error", fail);
+      for (const [event, handler] of Object.entries(listeners)) audio.removeEventListener(event, handler);
       document.removeEventListener("visibilitychange", restoreClock);
       audio.pause();
       audio.removeAttribute("src");

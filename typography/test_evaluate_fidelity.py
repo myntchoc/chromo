@@ -37,7 +37,5 @@ class FidelityTest(unittest.TestCase):
 
     def test_rejects_duplicate_and_nonfinite_ratings(self):
         row = rating("old", 70)
-        with self.assertRaisesRegex(ValueError, "Duplicate rating"):
-            summarize([row, row], "old", "new")
-        with self.assertRaisesRegex(ValueError, "between 0 and 100"):
-            summarize([dict(row, material="nan")], "old", "new")
+        self.assertRaisesRegex(ValueError, "Duplicate rating", summarize, [row, row], "old", "new")
+        self.assertRaisesRegex(ValueError, "between 0 and 100", summarize, [dict(row, material="nan")], "old", "new")

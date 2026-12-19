@@ -199,14 +199,8 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
     }
   }, [activeWord, isReading, index]);
 
-  if (lyrics.kind === "none" && !fullscreen && empty?.heading) {
-    return <div className="lyric-stage" data-lyric-status data-lyric-font={readingFont ? "reading" : undefined}>
-      <h2>{empty.heading}</h2>
-      {empty.message && <p className="lyric-unavailable-help" role="status">{empty.message}</p>}
-    </div>;
-  }
-
-  if (lyrics.kind === "plain") {
+  const plain = useMemo(() => {
+    if (lyrics.kind !== "plain") return null;
     return (
       // biome-ignore lint/a11y/noNoninteractiveTabindex: This named, scrollable region must be reachable by keyboard.
       <section className="lyric-stage lyric-plain" aria-label="Untimed lyrics" tabIndex={0}
@@ -217,7 +211,16 @@ export function LyricStage({ lyrics, positionMs, title, recordingId, fullscreen,
         </p>)}
       </section>
     );
+  }, [lyrics, readingFont, reducedMotion]);
+
+  if (lyrics.kind === "none" && !fullscreen && empty?.heading) {
+    return <div className="lyric-stage" data-lyric-status data-lyric-font={readingFont ? "reading" : undefined}>
+      <h2>{empty.heading}</h2>
+      {empty.message && <p className="lyric-unavailable-help" role="status">{empty.message}</p>}
+    </div>;
   }
+
+  if (plain) return plain;
 
   if (flowing) {
     return <div className="lyric-stage lyric-flow" data-lyric-font={readingFont ? "reading" : undefined}

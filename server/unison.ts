@@ -6,7 +6,7 @@ import {
 import { maxLyricFileBytes, parseLocalLyrics } from "../shared/lrc";
 import { parseTtml } from "../shared/ttml";
 import { readBoundedJson } from "./read-json";
-import { retryAfterSeconds } from "./retry-after";
+import { lookupGate, retryAfterSeconds } from "./retry-after";
 
 const record = z.object({
   success: z.literal(true),
@@ -29,12 +29,10 @@ function comparable(value: string) {
 }
 
 export function createUnisonLookup(fetcher = fetch, now = Date.now) {
-  let retryAt = 0;
-  let active = false;
+  const gate = lookupGate(now, 250);
   return async function lookup(input: UnisonLookupRequest, signal: AbortSignal): Promise<UnisonLookupResult> {
-    if (retryAt > now()) return { kind: "rate_limited", retryAfterSeconds: Math.ceil((retryAt - now()) / 1000) };
-    if (active) return { kind: "rate_limited", retryAfterSeconds: 1 };
-    active = true;
+    const blocked = gate.start();
+    if (blocked) return blocked;
     try {
       const url = new URL("https://unison.betterlyrics.org/lyrics");
       url.searchParams.set("isrc", input.isrc);
@@ -55,19 +53,14 @@ export function createUnisonLookup(fetcher = fetch, now = Date.now) {
         return requested && agrees && !noStore ? { kind: "unchanged" } : { kind: "unavailable" };
       }
 
-      if (response.status === 429) {
-        const seconds = retryAfterSeconds(response.headers.get("retry-after"), now()) ?? 60;
-        retryAt = now() + seconds * 1000;
-        return { kind: "rate_limited", retryAfterSeconds: seconds };
-      }
+      if (response.status === 429) return gate.defer(retryAfterSeconds(response.headers.get("retry-after"), now()) ?? 60);
       if (response.status === 404 || response.status === 410) return { kind: "no_match" };
       if (!response.headers.get("content-type")?.toLowerCase().includes("application/json")) return { kind: "unavailable" };
       const body = await readBoundedJson(response, 1024 * 1024);
       signal.throwIfAborted();
       if (response.status === 503 && z.object({ code: z.literal("LOOKUP_PENDING") }).safeParse(body).success) {
         const seconds = retryAfterSeconds(response.headers.get("retry-after"), now()) ?? 5;
-        retryAt = now() + seconds * 1000;
-        return { kind: "pending", retryAfterSeconds: seconds };
+        return { ...gate.defer(seconds), kind: "pending" };
       }
       if (!response.ok) return { kind: "unavailable" };
 
@@ -94,8 +87,7 @@ export function createUnisonLookup(fetcher = fetch, now = Date.now) {
       const cause = signal.aborted ? signal.reason : error;
       return { kind: cause instanceof DOMException && cause.name === "TimeoutError" ? "timeout" : "unavailable" };
     } finally {
-      active = false;
-      retryAt = Math.max(retryAt, now() + 250);
+      gate.finish();
     }
   };
 }

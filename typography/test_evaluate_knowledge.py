@@ -76,26 +76,28 @@ def test_empty_and_mismatched_inputs_do_not_establish_precision():
         evaluate([label("duplicate", {}), label("duplicate", {})], [])
 
 
+def perfect_sample(pairs):
+    return ([label(key, {"album-title": "font.original"}, edition) for key, edition in pairs],
+            [profile(key, {"album-title": verified("font.original")}, edition) for key, edition in pairs])
+
+
 def test_repeated_edition_does_not_inflate_gate_and_cannot_cross_splits():
-    ids = [str(index) for index in range(250)]
-    expected = [label(key, {"album-title": "font.original"}) for key in ids]
-    observed = [profile(key, {"album-title": verified("font.original")}) for key in ids]
-    scored = evaluate(expected, observed)["splits"]["held-out"]
-    assert scored["verifiedAttributionPrecision"]["hits"] == 250
-    assert scored["verifiedAttributionGate"]["byEdition"]["total"] == 1
-    assert scored["verifiedAttributionGate"]["status"] == "inconclusive"
-    with pytest.raises(ValueError, match="multiple splits"):
-        evaluate([*expected, label("leak", {}, split="development")], observed)
+    for count in (1, 188, 189, 250):
+        expected, observed = perfect_sample([(str(i), "album.original") for i in range(count)])
+        scored = evaluate(expected, observed)["splits"]["held-out"]
+        assert scored["verifiedAttributionPrecision"]["hits"] == count
+        assert scored["verifiedAttributionGate"]["byEdition"]["total"] == 1
+        assert scored["verifiedAttributionGate"]["status"] == "inconclusive"
+        with pytest.raises(ValueError, match="multiple splits"):
+            evaluate([*expected, label("leak", {}, split="development")], observed)
 
 
 @pytest.mark.parametrize(("count", "rounded_lower_bound", "status"), [(188, 0.98, "inconclusive"), (189, 0.9801, "passed")])
 def test_gate_uses_unrounded_wilson_lower_bound(count, rounded_lower_bound, status):
-    editions = [f"edition.{index}" for index in range(count)]
-    expected = [label(edition, {"album-title": "font.original"}, edition) for edition in editions]
-    observed = [profile(edition, {"album-title": verified("font.original")}, edition) for edition in editions]
-
-    gate = evaluate(expected, observed)["splits"]["held-out"]["verifiedAttributionGate"]
-
-    assert gate["byEdition"]["wilson95"][0] == rounded_lower_bound
-    assert (gate["wilson95Lower"] >= gate["target"]) == (status == "passed")
-    assert gate["status"] == status
+    pairs = [(f"edition.{i}", f"edition.{i}") for i in range(count)]
+    for sample in (pairs, pairs + [(f"copy.{key}", edition) for key, edition in reversed(pairs)]):
+        gate = evaluate(*perfect_sample(sample))["splits"]["held-out"]["verifiedAttributionGate"]
+        assert gate["byEdition"]["total"] == count
+        assert gate["byEdition"]["wilson95"][0] == rounded_lower_bound
+        assert (gate["wilson95Lower"] >= gate["target"]) == (status == "passed")
+        assert gate["status"] == status

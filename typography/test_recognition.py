@@ -19,6 +19,12 @@ from recognize import (
 )
 
 
+def ocr_tsv(words):
+    header = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"
+    rows = ["\t".join(map(str, (5, 1, 1, 1, 1, i, *word))) for i, word in enumerate(words, 1)]
+    return "\n".join([header, *rows])
+
+
 class RecognitionTest(unittest.TestCase):
     def analysis_fixture(self, image):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -30,9 +36,9 @@ class RecognitionTest(unittest.TestCase):
 
         return run
 
-    def credit_lines(self, image, rows):
+    def credit_lines(self, image, rows, title="Title", artist="Artist"):
         with patch("recognize.tesseract", return_value=rows), patch("recognize.estimated_rotation", return_value=0):
-            return detect_lines(image, "eng", "Title", "Artist")
+            return detect_lines(image, "eng", title, artist)
 
     def test_shared_roles_survive_translation_order_and_region_pressure(self):
         # 77ceb052 and ebd6797b. Two distinct roles must survive as a pair.
@@ -205,17 +211,10 @@ class RecognitionTest(unittest.TestCase):
         self.assertEqual(line.association, "stripe-recovery")
 
     def test_shared_credit_line_recovers_title_and_artist_word_bounds(self):
-        header = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"
-        rows = [
-            "5\t1\t1\t1\t1\t1\t20\t90\t70\t30\t98\tFIXTURE",
-            "5\t1\t1\t1\t1\t2\t99\t90\t64\t30\t97\tARTIST",
-            "5\t1\t1\t1\t1\t3\t165\t90\t60\t30\t96\tFIELD",
-            "5\t1\t1\t1\t1\t4\t233\t90\t55\t30\t95\tNOTES",
-        ]
         image = Image.new("RGB", (320, 200), "white")
-        reading = parse_ocr_lines("\n".join([header, *rows]), image.size)
-        with patch("recognize.tesseract", return_value=reading), patch("recognize.estimated_rotation", return_value=0):
-            lines = detect_lines(image, "eng", "Field Notes", "Fixture Artist")
+        text = ocr_tsv([(20, 90, 70, 30, 98, "FIXTURE"), (99, 90, 64, 30, 97, "ARTIST"),
+                        (165, 90, 60, 30, 96, "FIELD"), (233, 90, 55, 30, 95, "NOTES")])
+        lines = self.credit_lines(image, parse_ocr_lines(text, image.size), "Field Notes", "Fixture Artist")
         self.assertEqual([(line.text, line.rect, line.association) for line in lines], [
             ("FIXTURE ARTIST", [20, 90, 163, 120], "shared-ocr-line"),
             ("FIELD NOTES", [165, 90, 288, 120], "shared-ocr-line"),
@@ -486,37 +485,35 @@ class RecognitionTest(unittest.TestCase):
                 read.assert_not_called()
 
     def test_requires_the_exact_granted_artwork(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            asset = root / "cover.png"
-            Image.new("RGB", (16, 16), "navy").save(asset)
-            grant = {"source": "owned", "analyze": True, "file": asset.name, "evidence": "Original fixture"}
-            self.assertRaises(PermissionError, approved_artwork, dict(grant, sha256="0" * 64), root)
-            image = approved_artwork(dict(grant, sha256=digest(asset.read_bytes())), root)
-            self.assertEqual(image.size, (16, 16))
-            youtube = dict(grant, source="youtube-music", evidence="https://music.youtube.com/browse/MPREfixture",
-                           publishEvidence=False, remote={"license": None, "source": "https://music.youtube.com/browse/MPREfixture"},
-                           sha256=digest(asset.read_bytes()))
-            self.assertEqual(approved_artwork(youtube, root).size, (16, 16))
-            self.assertRaises(PermissionError, approved_artwork, dict(youtube, publishEvidence=True), root)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        asset = root / "cover.png"
+        Image.new("RGB", (16, 16), "navy").save(asset)
+        grant = {"source": "owned", "analyze": True, "file": asset.name, "evidence": "Original fixture"}
+        self.assertRaises(PermissionError, approved_artwork, dict(grant, sha256="0" * 64), root)
+        image = approved_artwork(dict(grant, sha256=digest(asset.read_bytes())), root)
+        self.assertEqual(image.size, (16, 16))
+        youtube = dict(grant, source="youtube-music", evidence="https://music.youtube.com/browse/MPREfixture",
+                       publishEvidence=False, remote={"license": None, "source": "https://music.youtube.com/browse/MPREfixture"},
+                       sha256=digest(asset.read_bytes()))
+        self.assertEqual(approved_artwork(youtube, root).size, (16, 16))
+        self.assertRaises(PermissionError, approved_artwork, dict(youtube, publishEvidence=True), root)
 
     def test_static_outline_and_transparent_raster_boundary(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            asset = root / "mark.svg"
-            target = root / "approved"
-            prefix = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 20">'
-            valid = prefix + b'<path fill="#fff" d="M0 0 L50 20 L60 0 Z"/></svg>'
-            asset.write_bytes(valid)
-            self.assertEqual(normalize(asset, digest(valid), target)["contentType"], "image/svg+xml")
-            invalid = prefix + b'<image href="https://example.org/external.png"/></svg>'
-            asset.write_bytes(invalid)
-            self.assertRaises(ValueError, normalize, asset, digest(invalid), target)
-            rgba = Image.new("RGBA", (30, 20))
-            rgba.putpixel((5, 5), (10, 20, 30, 255))
-            asset = root / "mark.png"
-            rgba.save(asset)
-            self.assertEqual(normalize(asset, digest(asset.read_bytes()), target)["contentType"], "image/png")
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        asset = root / "mark.svg"
+        target = root / "approved"
+        prefix = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 20">'
+        valid = prefix + b'<path fill="#fff" d="M0 0 L50 20 L60 0 Z"/></svg>'
+        asset.write_bytes(valid)
+        self.assertEqual(normalize(asset, digest(valid), target)["contentType"], "image/svg+xml")
+        invalid = prefix + b'<image href="https://example.org/external.png"/></svg>'
+        asset.write_bytes(invalid)
+        self.assertRaises(ValueError, normalize, asset, digest(invalid), target)
+        rgba = Image.new("RGBA", (30, 20))
+        rgba.putpixel((5, 5), (10, 20, 30, 255))
+        asset = root / "mark.png"
+        rgba.save(asset)
+        self.assertEqual(normalize(asset, digest(asset.read_bytes()), target)["contentType"], "image/png")
 
 
 class GeometryTest(unittest.TestCase):
@@ -562,16 +559,10 @@ class GeometryTest(unittest.TestCase):
         self.assertFalse(any(role_of(line.text, "West Wind", "Signal Room") == "album-title" for line in lines))
 
     def test_ocr_excludes_border_rules_but_retains_title_punctuation(self):
-        header = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"
-        rows = [
-            "5\t1\t1\t1\t1\t1\t2\t0\t3\t80\t95\t|",
-            "5\t1\t1\t1\t1\t2\t30\t16\t235\t48\t96\tMORNING",
-            "5\t1\t1\t1\t1\t3\t270\t13\t4\t52\t93\t|",
-            "5\t1\t1\t1\t1\t4\t280\t16\t165\t48\t96\tLIGHT",
-            "5\t1\t1\t1\t1\t5\t470\t0\t3\t80\t95\t|",
-        ]
         for rule in "|│┃｜":
-            [line] = parse_ocr_lines("\n".join([header, *rows]).replace("|", rule), (500, 81))
+            text = ocr_tsv([(2, 0, 3, 80, 95, rule), (30, 16, 235, 48, 96, "MORNING"), (270, 13, 4, 52, 93, rule),
+                            (280, 16, 165, 48, 96, "LIGHT"), (470, 0, 3, 80, 95, rule)])
+            [line] = parse_ocr_lines(text, (500, 81))
             self.assertEqual(line["text"], f"MORNING {rule} LIGHT")
             self.assertEqual(line["rect"], [30, 13, 445, 65])
 

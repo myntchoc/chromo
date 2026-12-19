@@ -67,23 +67,26 @@ export function lyricLaneKey(line: LyricMetadata) {
 }
 
 export function separateOverlaps(lines: LyricLine[], endOf = (line: LyricLine) => line.endMs ?? 0): LyricLine[] | undefined {
-  const groups = new Map<string, { earliest: number; next: number; slots: { start: number; end: number }[] }>();
+  const groups = new Map<string, { start: number; slot: number; earliest: number; ends: number[] }>();
   const separated: LyricLine[] = [];
   for (const line of lines.sort((first, second) => first.startMs - second.startMs)) {
     const key = lyricLaneKey(line);
-    const group = groups.get(key) ?? { earliest: Infinity, next: 0, slots: [] };
-    const { slots, earliest, next } = group;
-    // At the same start, the prefix through the last assignment is still occupied.
-    let slot = line.startMs < earliest ? slots.length : next && slots[next - 1]?.start === line.startMs ? next : 0;
-    for (let cue = slots[slot]; cue; cue = slots[++slot]) {
-      if (cue.start < line.startMs && cue.end <= line.startMs) break;
+    const group = groups.get(key) ?? { start: -Infinity, slot: 0, earliest: Infinity, ends: [] };
+    const { ends, start, slot: last } = group;
+    // The prefix before the last slot stays occupied until its earliest end, or throughout a tie.
+    const tied = line.startMs === start;
+    let slot = tied || line.startMs < group.earliest ? last : 0;
+    let earliest = slot ? group.earliest : Infinity;
+    for (let end = ends[slot]; end !== undefined; end = ends[++slot]) {
+      if (end <= line.startMs && !(tied && slot === last)) break;
+      earliest = Math.min(earliest, end);
     }
     if (slot && line.lane?.kind === "vocal") return undefined;
-    const end = endOf(line);
-    slots[slot] = { start: line.startMs, end };
-    group.earliest = Math.min(earliest, end);
-    group.next = slot + 1;
-    if (!next) groups.set(key, group);
+    if (!ends.length) groups.set(key, group);
+    ends[slot] = endOf(line);
+    group.earliest = earliest;
+    group.start = line.startMs;
+    group.slot = slot;
     separated.push(slot === 0 ? line : {
       ...line,
       lane: { kind: line.lane?.kind ?? "vocal", id: `parallel:${key}:${slot}` },

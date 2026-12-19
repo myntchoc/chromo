@@ -36,7 +36,7 @@ Each column gives the range of two warm medians in microseconds, using the same 
 | Font selection, 1,600 lines | 1,510 | 0.4 | 5,200 | Below resolution |
 | Demo WAV creation on replay | 5,380–5,520 | 10.8–12.6 | 6,000–11,200 | 30 |
 
-Demo WAV measurements cycled through all five pitches for 17 batches of five original or 500 cached calls. They exclude decoding, playback and URL creation. All bytes and media types agreed on both passes through the five pitches and on two calls with an uncached pitch. First play still synthesizes the waveform. Keeping all five costs up to 2,560,220 bytes of retained waveform data, excluding browser overhead. The build entry grew from 188.52 to 188.64 kB gzipped.
+Demo WAV measurements cycled through all five pitches for 17 batches of five original or 500 cached calls. They exclude decoding, playback and URL creation. All bytes and media types agreed on both passes through the five pitches and on two calls with an uncached pitch. First play still synthesizes the waveform. Keeping all five costs up to 2,560,220 bytes of retained waveform data, excluding browser overhead. The build entry grew from 188.52 to 188.76 kB gzipped.
 
 ### Assigning overlapping lyrics
 
@@ -44,12 +44,16 @@ In Node 24, two runs of [separateOverlaps](../../shared/lyric-timeline.ts) alter
 
 | Cues | Before | After |
 | --- | ---: | ---: |
-| 100 consecutive | 3.24–3.28 | 2.83–2.93 |
-| 1,600 consecutive | 48.94–49.00 | 42.55–43.12 |
-| 1,600 overlapping with distinct starts | 1,988–1,996 | 86.09–86.67 |
-| 1,600 starting together | 1,575–1,583 | 78.05–81.69 |
+| 100 consecutive | 3.15–3.20 | 2.43–2.45 |
+| 1,600 consecutive | 48.25–54.38 | 37.35–41.59 |
+| 1,600 overlapping with distinct starts | 2,009–2,076 | 69.26–73.99 |
+| 1,600 starting together | 1,581–1,755 | 69.57–79.33 |
+| 1,600 with just the first cue ending early | 2,221–2,319 | 74.90–79.39 |
+| 800 long cues followed by 800 short cues | 1,326–1,348 | 72.03–72.25 |
 
-At 10,000 simultaneous starts the speedup was 116×. This exceeds the 1,600-line input limit of the measured lyric providers. The largest gain in the table is 23×. A stale lower bound can still leave quadratic work on other inputs.
+The last two cases use starts 0 through 1,599 ms. Long cues last 1,600 ms and short cues last one millisecond. At `bb0a920e` the search kept the earliest historical end even after that slot had been reassigned. The first short cue could therefore force repeated scans of hundreds of occupied slots. Tracking the earliest end **before the last assigned slot** cut these two cases by 39–45× and 21–22× respectively compared with that intermediate implementation.
+
+The largest gain over the original baseline in this table is 29.6×. At 10,000 simultaneous starts the speedup was 148–175×, beyond the 1,600-line input limit of the measured lyric providers. The worst case remains quadratic. For example, repeatedly freeing slots in descending order can force new scans from the beginning.
 
 ### Cover recognition
 
@@ -83,17 +87,17 @@ An earlier version checked the entire array up front. Ten characters at the star
 
 ### All handwritten code
 
-The goal is at most 18,249 lines. The baseline is 36,499. The working tree has 36,429, down 70 lines. The app group fell from 16,258 to 16,221. Tests fell from 12,300 to 12,274. Tools, workers and remaining configuration fell from 7,941 to 7,934.
+The goal is at most 18,249 lines. The baseline is 36,499. The working tree has 36,432, down 67 lines. The app group fell from 16,258 to 16,224. Tests fell from 12,300 to 12,274. Tools, workers and remaining configuration fell from 7,941 to 7,934.
 
 Count nonblank physical lines in tracked files plus new nonignored files, once per path. Include TS, TSX, CSS, Python, MJS, shell, YAML, HTML, JSONC, Dockerfiles, package and Python dependency manifests, TypeScript and CI policy configuration, public headers and routes, and the handwritten [feedback function](../../drizzle/0011_typography_feedback_quota.sql). Exclude generated Drizzle output, lockfiles, data, licenses, assets, documentation and ignored run artifacts. Strip CSS block comments and skip lines starting with a language comment marker after trimming. This is an estimate because multiline strings and mixed comments can resemble code. The app group includes src, server, functions, shared, the SQL function and index.html. The tests group includes tests and Python test modules.
 
-Consolidation and the subsequent changes removed 453 net lines from the earlier 36,882-line candidate. The remaining gap is 18,180 lines. Repeated runs of at least six trimmed lines account for 52 surplus lines, down from 107 at baseline. Even keeping just one copy of each distinct trimmed baseline line would leave 27,555 lines, 9,306 above target. Such deletion would break the code. Reaching the goal requires changes beyond exact deduplication. No equivalence proof currently supports retiring the tested workflows or removing their assertions.
+Consolidation and the subsequent changes removed 450 net lines from the earlier 36,882-line candidate. The remaining gap is 18,183 lines. Repeated runs of at least six trimmed lines account for 52 surplus lines, down from 107 at baseline. Even keeping just one copy of each distinct trimmed baseline line would leave 27,555 lines, 9,306 above target. Such deletion would break the code. Reaching the goal requires changes beyond exact deduplication. No equivalence proof currently supports retiring the tested workflows or removing their assertions.
 
 ## Verification boundary
 
 Local verification passed type checking, lint, migration checks, build, 400 Vitest cases, 91 typography tests with 50 subtests on both Python 3.11 and 3.12, ten archived runner tests and both Pages smoke modes. The eight Chromium and WebKit profiles each ran 109 browser cases. Of the 872 distinct combinations, 850 passed, 16 private mascot cases lacked local SVGs, and six non-desktop profiles skipped the desktop-only audio visualization. There were no browser failures. All 218 Chromium desktop and WebKit mobile combinations retained traces. Two complete runs matched by project, file, title and outcome. The subsequent server retry change was checked by unit, differential and Pages tests. The guest browser fixtures simulate provider requests.
 
-The latest local matrix combined the two traced profiles with three additional Chromium profiles and three WebKit profiles using a local silent output after the audio analyser. The desktop frequency test passed. The WebKit run was interrupted with three compact cases outstanding. Rerunning those three against the same guest build completed the inventory. The [Linux browser matrix](https://app.circleci.com/pipeline/4e5379d8-483f-4743-af22-4d5bcb7c4b37) at `e7f572b4` used the unmodified browser harness. All four jobs passed with 850 passes and 22 skips in total. The subsequent OCR lockfile and integration test changes did not touch browser sources, fixtures, dependencies or configuration.
+The local full matrix combined the two traced profiles with three additional Chromium profiles and three WebKit profiles using a local silent output after the audio analyser. The desktop frequency test passed. The WebKit run was interrupted with three compact cases outstanding. Rerunning those three against the same guest build completed the inventory. The [Linux browser matrix](https://app.circleci.com/pipeline/4e5379d8-483f-4743-af22-4d5bcb7c4b37) at `e7f572b4` used the unmodified browser harness. All four jobs passed with 850 passes and 22 skips in total. The subsequent OCR lockfile and integration test changes did not touch browser sources, fixtures, dependencies or configuration. After changing the lane search, seven lyric and provider scenarios passed in all eight profiles with local output silenced and tracing enabled. Both Pages smoke modes passed again.
 
 Live provider behavior, deployment rehearsal and the private 100-cover comparison remain unverified. The classifier changes have local differential coverage. The approved 4,201-face archive and its pinned digest were unavailable, so the managed 100-cover gate still applies before release. New timing checks do not cover every workflow. The existing build still warns about a JavaScript chunk over 500 kB.
 
@@ -262,9 +266,13 @@ For [demoAudio](../../src/visualizer/demo.ts), fix the platform's numeric functi
 
 ## Lyric lane assignment
 
-Assume dense arrays of records with finite timestamps and a deterministic end callback that leaves those records and their order intact. Both [implementations](../../shared/lyric-timeline.ts) perform the same stable in-place sort. Induct on the number of lines processed. For every key, the new slots have the old starts and ends in order. The new `earliest` is the minimum of **all** ends assigned so far for that key, including overwritten ends. This is a lower bound on every current end. The new `next` is one past the last slot written for that key. Empty groups satisfy these claims with an infinite bound and zero cursor.
+Assume dense arrays of plain records with finite timestamps and a deterministic numeric end callback that leaves those records and their order intact. The [implementation](../../shared/lyric-timeline.ts) and baseline perform the same stable in-place sort. Prove the following by induction on the number of accepted lines for each key. The array `ends` stores the baseline slot ends in order. The fields `start` and `slot` identify the last assignment, and `earliest` is the minimum end strictly before that slot. All slots beyond the last assignment started strictly earlier than that assignment. Initially the array is empty, the minimum is infinity and the sentinel start is less than any input.
 
-For start t below the bound, no slot ends at or before t. Appending is mandatory. Otherwise, if the last write had start t, every earlier slot failed the eligibility predicate at t and has been unchanged since that write. The written slot fails the strict start comparison. Scanning from the cursor therefore skips only failures. All other cases scan from zero. Since the array has no holes and the predicate is unchanged, all three paths choose the original first eligible index or the same append position. A nonzero explicit vocal assignment returns before invoking the callback in either implementation. Every accepted line makes one identical callback, updates the same slot, takes the new minimum and records the successor index. This preserves the induction claims and the original choice of object reuse or parallel lane. The [availability test](../../tests/lyric-properties.test.ts) exercises all 64 masks of six prior slots.
+Let t be the next start. If t equals the previous start, every slot before the last assignment was ineligible at that same time and has not changed. The last slot fails the strict start test, even if its duration is zero. Every slot after it started before t by induction. If t is later, every prior slot meets the strict start test. When t is below the prefix minimum, no slot before the last assignment can have ended. Otherwise the implementation restarts at zero. These cases justify both the starting index and the single tie exclusion in the loop.
+
+The local minimum starts at infinity for an empty prefix and at the saved minimum for a skipped prefix. Each unsuccessful comparison adds exactly that end to the minimum. The first eligible slot or append position therefore matches the baseline. A nonzero explicit vocal assignment returns before invoking the callback in either implementation. On success only the selected slot changes, so the accumulated minimum is exactly the minimum before it. On a tie the selected index strictly increases. On a later start every unchanged slot started earlier. This restores all induction hypotheses. The callback order, object reuse and generated parallel lanes follow from choosing the same index on every step.
+
+The [availability test](../../tests/lyric-properties.test.ts) checks all 64 masks of six prior slots with simultaneous and staggered starts. An additional comparison against the baseline enumerated 513,916 traces of zero through six lines. It reversed all nondecreasing start lists over {0, 1, 2} with independently chosen ends from {absent, 0, 1, 2, 3}. Sorted inputs, callback order, returned values and reuse of the input records matched.
 
 For each prefix, `groupLanes` stores exactly the subsequence of accepted records per key, in first occurrence order, by appending once per accepted record. The vocal path keeps the original filter, sort and cache. Voice-scoped ends include all records. Source-scoped ends always fall back to the original array, as they did with an empty map. This assumes plain data fields with no observable getters.
 

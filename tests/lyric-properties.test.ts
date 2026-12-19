@@ -20,11 +20,11 @@ test("f7a1243d: timed backing vocals retain their own range inside an implicit p
 });
 
 test("simultaneous cues reuse free lanes in order before opening new lanes", () => {
-  for (let mask = 0; mask < 64; mask++) {
+  for (const step of [0, 1]) for (let mask = 0; mask < 64; mask++) {
     const first = Array.from({ length: 6 }, (_, i): LyricLine => ({
-      id: String(i), kind: "line", text: "first", startMs: 0, endMs: mask & (1 << i) ? 10 : 11,
+      id: String(i), kind: "line", text: "first", startMs: 0, endMs: mask & (1 << i) ? 10 : 11 + 5 * step,
     }));
-    const second = first.map(line => ({ ...line, id: `next${line.id}`, startMs: 10, endMs: 20 }));
+    const second = first.map((line, i) => ({ ...line, id: `next${line.id}`, startMs: 10 + i * step, endMs: 20 }));
     const free = first.flatMap((line, i) => line.endMs === 10 ? [i] : []);
     const slots = second.map((_, i) => free[i] ?? first.length + i - free.length);
     expect(separateOverlaps([...second, ...first])?.slice(first.length).map(line => line.lane?.id))

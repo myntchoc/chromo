@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { defaultPreferences, type Preferences } from "../../shared/contracts";
 import { maxLivePlaylistEntries, maxPlaylistExportBytes, type PlaylistCapabilities, type PlaylistContinuation, type PlaylistImportResult, type PlaylistLink, parsePlaylistExport, parsePlaylistLink, playlistCapabilities, playlistEntryUrl, playlistImportResult, playlistLimitHeader, playlistOriginUrl, playlistPublisherAlbumHeader, playlistStatusHeader, type SpotifyGrant } from "../../shared/playlists";
 import { youtubePlaybackFor } from "./YouTubePlayer";
@@ -202,13 +202,15 @@ async function playlistPost(
   }
 }
 
-async function importPlaylistUrl(
+export async function importPlaylistUrl(
   url: string, getToken: ReadToken, signal: AbortSignal, link: PlaylistLink,
   access?: { spotifyGrant?: SpotifyGrant; musicUserToken?: string; youtubeCode?: string },
   onProgress?: (entries: number) => void,
 ): Promise<ImportedLibrary> {
   const origin = playlistOriginUrl(link);
   const seen = new Set<string | number>();
+  // Only counts escape before return. Keep one private prefix across batches.
+  const entries: PlaylistImportResult["playlist"]["entries"] = [];
   let previous: ImportedLibrary | undefined;
   let continuation: PlaylistContinuation | undefined;
   const path = link.provider === "apple" ? "/api/playlists/import?include=apple-artwork" : "/api/playlists/import";
@@ -234,14 +236,18 @@ async function importPlaylistUrl(
         seen.add(position);
       }
       if (continuation && !playlist.entries.length) throw new Error("The service returned an empty continuation page.");
-      const entries = [...(previous?.playlist.entries ?? []), ...playlist.entries];
-      if (completion === "complete" && entries.length <= maxLivePlaylistEntries) {
+      const count = entries.length + playlist.entries.length;
+      for (const entry of playlist.entries) {
+        if (entries.length === maxLivePlaylistEntries) break;
+        entries.push(entry);
+      }
+      if (completion === "complete" && count <= maxLivePlaylistEntries) {
         return { playlist: { ...playlist, entries }, completion, via: "service" };
       }
-      const atEntryLimit = entries.length >= maxLivePlaylistEntries;
+      const atEntryLimit = count >= maxLivePlaylistEntries;
       const atBatchLimit = seen.size >= maxPlaylistImportBatches;
       previous = {
-        playlist: { ...playlist, entries: entries.slice(0, maxLivePlaylistEntries) },
+        playlist: { ...playlist, entries },
         completion: "partial",
         via: "service",
         warning: issue ? importError({ error: { code: issue } }, link) : undefined,
@@ -299,7 +305,7 @@ const consentMessages = {
   "authorizing-youtube": "Waiting for YouTube authorization…",
 };
 
-function checkRefreshedPlaylist(result: ImportedLibrary, previous: PlaylistImportResult) {
+export function checkRefreshedPlaylist(result: ImportedLibrary, previous: PlaylistImportResult) {
   if (result.completion === "complete") return;
   const wouldLoseCompleteEntries = previous.completion === "complete" && result.playlist.entries.length < previous.playlist.entries.length;
   if (result.reachedImportLimit && !wouldLoseCompleteEntries) return;
@@ -796,15 +802,20 @@ export function PlaylistLibrary({
   const pageSize = 20;
   const from = paginate ? trackPage * pageSize : 0;
   const filter = search.trim().toLocaleLowerCase();
-  const ordered = playlist?.entries.map((item, row) => ({ item, row })).filter(({ item }) =>
-    [item.title, item.artist, item.album].some((name) => name?.toLocaleLowerCase().includes(filter)));
-  if (sort === "title") ordered?.sort((a, b) => a.item.title.localeCompare(b.item.title));
-  if (sort === "artist") ordered?.sort((a, b) => (a.item.artist ?? "").localeCompare(b.item.artist ?? ""));
+  const ordered = useMemo(() => {
+    if (!playlist) return;
+    const rows = playlist.entries.map((item, row) => ({ item, row }));
+    const matches = filter ? rows.filter(({ item }) =>
+      [item.title, item.artist, item.album].some((name) => name?.toLocaleLowerCase().includes(filter))) : rows;
+    if (sort === "title") matches.sort((a, b) => a.item.title.localeCompare(b.item.title));
+    if (sort === "artist") matches.sort((a, b) => (a.item.artist ?? "").localeCompare(b.item.artist ?? ""));
+    return matches;
+  }, [playlist, filter, sort]);
   const displayed = paginate ? ordered?.slice(from, from + pageSize) : ordered;
-  const unavailable = playlist
+  const unavailable = useMemo(() => playlist
     ? playlist.entries.filter((item) => item.availability === "unavailable").length
-    : demoPlaylist.filter((item) => item.kind === "unavailable").length;
-  const unsupported = playlist?.entries.filter((item) => item.availability === "unsupported").length ?? 0;
+    : demoPlaylist.filter((item) => item.kind === "unavailable").length, [playlist]);
+  const unsupported = useMemo(() => playlist?.entries.filter((item) => item.availability === "unsupported").length ?? 0, [playlist]);
   const total = playlist?.entries.length ?? demoPlaylist.length;
   const firstLocal = Object.values(localPlayback ?? {})[0];
 

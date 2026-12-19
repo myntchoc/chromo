@@ -1,3 +1,5 @@
+import { providerSdk } from "./provider-sdk";
+
 export type MusicKitInstance = {
   authorize: () => Promise<string | undefined>;
 };
@@ -6,44 +8,11 @@ type MusicKit = {
   configure: (config: { developerToken: string; app: { name: string } }) => Promise<MusicKitInstance>;
 };
 
-const sdkUrl = "https://js-cdn.music.apple.com/musickit/v3/musickit.js";
-const sdk = () => (window as Window & { MusicKit?: MusicKit }).MusicKit;
-let loading: Promise<MusicKit> | undefined;
-
-function loadMusicKit() {
-  const musicKit = sdk();
-  if (musicKit) return Promise.resolve(musicKit);
-  if (loading) return loading;
-
-  const script = document.createElement("script");
-  script.src = sdkUrl;
-  script.async = true;
-  loading = new Promise<MusicKit>((resolve, reject) => {
-    const listeners = new AbortController();
-    const timeout = window.setTimeout(fail, 15_000);
-
-    function finish() {
-      window.clearTimeout(timeout);
-      listeners.abort();
-    }
-
-    function fail() {
-      finish();
-      script.remove();
-      reject(new Error("Apple Music could not load. Try again."));
-    }
-
-    document.addEventListener("musickitloaded", () => {
-      const loaded = sdk();
-      if (!loaded) return fail();
-      finish();
-      resolve(loaded);
-    }, { signal: listeners.signal });
-    script.addEventListener("error", fail, { signal: listeners.signal });
-    document.head.appendChild(script);
-  }).finally(() => { loading = undefined; });
-  return loading;
-}
+const loadMusicKit = providerSdk(
+  "https://js-cdn.music.apple.com/musickit/v3/musickit.js",
+  () => (window as Window & { MusicKit?: MusicKit }).MusicKit,
+  "musickitloaded", "Apple Music could not load. Try again.",
+);
 
 export async function prepareAppleMusic(developerToken: string, signal: AbortSignal) {
   try {

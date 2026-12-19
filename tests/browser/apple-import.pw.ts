@@ -1,7 +1,8 @@
+import { deferred } from "./fixtures/deferred";
 import { expect, test } from "@playwright/test";
+import { origin, playlistFixture } from "./fixtures/playlist";
 
 test("a failed continuation keeps imported rows in their original positions", { tag: "@ci-smoke" }, async ({ page }) => {
-  const origin = "http://127.0.0.1:4188";
   const playlistUrl = "https://music.apple.com/us/playlist/pl.fixture";
   const playlist = { title: "Partial fixture playlist", origin: { provider: "apple", id: "pl.fixture", storefront: "us" } };
   const listed = { source: "apple", id: "123", title: "First recording", availability: "listed",
@@ -14,8 +15,7 @@ test("a failed continuation keeps imported rows in their original positions", { 
     return route.abort();
   });
   const continuations: unknown[] = [];
-  let finishReading: (() => void) | undefined;
-  const pageRead = new Promise<void>((resolve) => { finishReading = resolve; });
+  const { promise: pageRead, resolve: finishReading } = deferred();
   await page.route(`${origin}/api/playlists/import?include=apple-artwork`, async (route) => {
     const request = route.request();
     expect(await request.headerValue("x-chromo-playlist-status")).toBe("extended");
@@ -31,7 +31,7 @@ test("a failed continuation keeps imported rows in their original positions", { 
     } });
   });
 
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.goto(playlistFixture);
   await page.getByLabel("Playlist URL").pressSequentially(playlistUrl);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   try {
@@ -42,7 +42,7 @@ test("a failed continuation keeps imported rows in their original positions", { 
     await expect(progress).not.toHaveAttribute("value");
     await expect(page.getByRole("button", { name: "Use export file" })).toBeDisabled();
   } finally {
-    finishReading?.();
+    finishReading();
   }
   await expect(page.getByRole("heading", { name: "Partial import" })).toBeFocused();
   await expect(page.getByText("3 entries from Apple Music")).toBeVisible();
@@ -61,7 +61,6 @@ test("a failed continuation keeps imported rows in their original positions", { 
 });
 
 test("refresh replaces a capped playlist and preserves it when a later refresh fails", { tag: "@ci-single-viewport" }, async ({ page }) => {
-  const origin = "http://127.0.0.1:4188";
   const playlistUrl = "https://music.apple.com/us/playlist/pl.capped";
   const playlist = { title: "Capped fixture playlist", origin: { provider: "apple", id: "pl.capped", storefront: "us" } };
   const originalTitle = "Original recording";
@@ -79,7 +78,7 @@ test("refresh replaces a capped playlist and preserves it when a later refresh f
     } });
   });
 
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.goto(playlistFixture);
   await page.getByLabel("Playlist URL").pressSequentially(playlistUrl);
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Partial import" })).toBeVisible();
@@ -107,12 +106,10 @@ test("refresh replaces a capped playlist and preserves it when a later refresh f
 });
 
 test("a stalled playlist request stays retryable and preserves rows from completed batches", { tag: "@ci-single-viewport" }, async ({ page }) => {
-  const origin = "http://127.0.0.1:4188";
   const importPath = `${origin}/api/playlists/import?include=apple-artwork`;
   const playlistUrl = "https://music.apple.com/us/playlist/pl.slow";
   const title = "Slow fixture playlist";
-  let finishStalledRequests: (() => void) | undefined;
-  const stalled = new Promise<void>((resolve) => { finishStalledRequests = resolve; });
+  const { promise: stalled, resolve: finishStalledRequests } = deferred();
   let requests = 0;
   await page.addInitScript(() => {
     const timeout = AbortSignal.timeout;
@@ -136,7 +133,7 @@ test("a stalled playlist request stays retryable and preserves rows from complet
     await route.abort().catch(() => undefined);
   });
   const expireRequest = () => page.evaluate(() => window.dispatchEvent(new Event("expire-playlist-request")));
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.goto(playlistFixture);
   const input = page.getByLabel("Playlist URL");
   await input.pressSequentially(playlistUrl);
   const submit = page.getByRole("button", { name: "Import playlist", exact: true });
@@ -160,12 +157,11 @@ test("a stalled playlist request stays retryable and preserves rows from complet
     await expect(page.getByText(`Partial import. 1 entry retrieved. ${warning}`)).toBeVisible();
     expect(requests).toBe(3);
   } finally {
-    finishStalledRequests?.();
+    finishStalledRequests();
   }
 });
 
 test("personal Apple Music import and refresh require consent and preserve prior metadata on denial", async ({ page, context, browserName }) => {
-  const origin = "http://127.0.0.1:4188";
   const sdkUrl = "https://js-cdn.music.apple.com/musickit/v3/musickit.js";
   const playlistUrl = "https://music.apple.com/us/playlist/p.fixture";
   const userToken = "fixture-apple-user-token";
@@ -227,7 +223,7 @@ test("personal Apple Music import and refresh require consent and preserve prior
     return route.continue();
   });
 
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.goto(playlistFixture);
   const urlInput = page.getByLabel("Playlist URL");
   await urlInput.pressSequentially(playlistUrl);
   await expect(urlInput).toHaveValue(playlistUrl);

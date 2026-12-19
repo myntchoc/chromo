@@ -5,7 +5,7 @@ import { type LrclibLookupResult, type LyricLookupRequest, type LyricSourceForma
 import { isSinglePhraseCue, lineText, type LyricLine, lyricDisplayEnd, type Lyrics, lyricTierRank, lyricsTier, separateOverlaps, type WordCue } from "../shared/lyric-timeline";
 import { maxLyricFileBytes, parseLocalLyrics } from "../shared/lrc";
 import { readBoundedJson } from "./read-json";
-import { retryAfterSeconds } from "./retry-after";
+import { lookupGate, retryAfterSeconds } from "./retry-after";
 
 const providerText = z.string().max(maxLyricFileBytes).nullish();
 const record = z.object({
@@ -142,12 +142,10 @@ function selectedLyrics(value: z.infer<typeof record>, durationMs: number) {
 }
 
 export function createLrclibLookup(fetcher = fetch, now = Date.now) {
-  let retryAt = 0;
-  let active = false;
+  const gate = lookupGate(now, 250);
   return async function lookup(input: LyricLookupRequest, signal: AbortSignal): Promise<LrclibLookupResult> {
-    if (retryAt > now()) return { kind: "rate_limited", retryAfterSeconds: Math.ceil((retryAt - now()) / 1000) };
-    if (active) return { kind: "rate_limited", retryAfterSeconds: 1 };
-    active = true;
+    const blocked = gate.start();
+    if (blocked) return blocked;
     const target = new URL("https://lrclib.net/api/get");
     target.search = new URLSearchParams({
       track_name: input.title, artist_name: input.artist, album_name: input.album,
@@ -163,11 +161,7 @@ export function createLrclibLookup(fetcher = fetch, now = Date.now) {
       if (response.status === 504) return { kind: "timeout" };
       if (response.status === 429 || response.status === 503) {
         const delay = retryAfterSeconds(response.headers.get("retry-after"), now());
-        if (response.status === 429 || delay !== undefined) {
-          const seconds = delay ?? 60;
-          retryAt = now() + seconds * 1000;
-          return { kind: "rate_limited", retryAfterSeconds: seconds };
-        }
+        if (response.status === 429 || delay !== undefined) return gate.defer(delay ?? 60);
       }
       if (response.status === 404) return { kind: "no_match" };
       if (!response.ok || !response.headers.get("content-type")?.toLowerCase().includes("application/json")) {
@@ -189,8 +183,7 @@ export function createLrclibLookup(fetcher = fetch, now = Date.now) {
       const cause = signal.aborted ? signal.reason : error;
       return { kind: cause instanceof DOMException && cause.name === "TimeoutError" ? "timeout" : "unavailable" };
     } finally {
-      active = false;
-      retryAt = Math.max(retryAt, now() + 250);
+      gate.finish();
     }
   };
 }

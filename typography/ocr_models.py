@@ -3,7 +3,6 @@
 import argparse
 import json
 import re
-from functools import lru_cache
 from http.client import IncompleteRead
 from pathlib import Path
 from time import sleep
@@ -27,7 +26,6 @@ def language_names(languages):
     return names
 
 
-@lru_cache(maxsize=8)
 def read_lock(path):
     return json.loads(path.read_bytes())
 

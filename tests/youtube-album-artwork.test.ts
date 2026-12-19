@@ -49,10 +49,9 @@ function setup({ channel = artistId, member = catalogId, unlisted = false, ambig
 describe("YouTube Music recording artwork", () => {
   it("resolves a recording beyond the first page of an unrelated mixed playlist", async () => {
     const fetcher = setup();
-    const cover = await resolveYoutubeAlbumArtwork(
+    expect(await resolveYoutubeAlbumArtwork(
       { playlistId: "PLunrelatedPlaylist12", videoId: playingId }, AbortSignal.timeout(2000), fetcher,
-    );
-    expect(cover).toMatchObject({ artwork: { title: "Release", url: coverUrl }, videoIds: [playingId] });
+    )).toMatchObject({ artwork: { title: "Release", url: coverUrl }, videoIds: [playingId] });
   });
 
   it("accepts a separate publisher channel only when the original video belongs to the album", async () => {

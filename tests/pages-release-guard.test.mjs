@@ -91,6 +91,20 @@ async function configureRelease(branchTip, issuer, candidateHost = "clerk.chromo
 }
 
 describe("CircleCI production deploy guards", () => {
+  // b3921177. The fixture fails the first smoke intentionally.
+  const hosts = ["clerk.chromo.example", "clerk.other.example"];
+  for (const issuer of hosts) for (const candidate of hosts) for (const current of [false, true]) {
+    it(`checks encrypted issuer ${issuer} against ${candidate} with current main=${current}`, async () => {
+      const tip = current ? undefined : `${"0".repeat(40)}\trefs/heads/main\n`;
+      const operations = await configureRelease(tip, `https://${issuer}`, candidate);
+      const run = import("../scripts/deploy-production.mjs");
+      if (issuer !== candidate) await expect(run).rejects.toThrow("Candidate Clerk key differs from the production Clerk instance");
+      else if (current) await expect(run).rejects.toThrow("Failed production smoke fixture");
+      else await run;
+      expect(operations).toEqual(current && issuer === candidate ? ["upload", "smoke", "rollback", "smoke"] : []);
+    });
+  }
+
   it("does not upload a candidate superseded on main", async () => {
     const operations = await configureRelease(`${"0".repeat(40)}\trefs/heads/main\n`);
     await import("../scripts/deploy-production.mjs");
@@ -100,18 +114,6 @@ describe("CircleCI production deploy guards", () => {
   it("rejects an unexpected remote ref before uploading", async () => {
     const operations = await configureRelease(`${"0".repeat(40)}\trefs/heads/dev\n`);
     await expect(import("../scripts/deploy-production.mjs")).rejects.toThrow("Expected the requested remote branch ref");
-    expect(operations).toEqual([]);
-  });
-
-  it("accepts an encrypted public key binding for the matching Clerk issuer", async () => {
-    const operations = await configureRelease(`${"0".repeat(40)}\trefs/heads/main\n`, "https://clerk.chromo.example");
-    await import("../scripts/deploy-production.mjs");
-    expect(operations).toEqual([]);
-  });
-
-  it("rejects a candidate for a different Clerk instance before uploading", async () => {
-    const operations = await configureRelease(undefined, "https://clerk.chromo.example", "clerk.other.example");
-    await expect(import("../scripts/deploy-production.mjs")).rejects.toThrow("Candidate Clerk key differs from the production Clerk instance");
     expect(operations).toEqual([]);
   });
 

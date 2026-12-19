@@ -13,14 +13,14 @@ import { type LyricCandidate, playbackLyrics, selectLyrics } from "../src/visual
 import { changeSourceOffset, sourceOffset } from "../src/visualizer/source-options";
 import { readStoredSongOptions, saveStoredSongOptions, songOptionsPrefix } from "../src/studio/song-options";
 import { activeLineIndex, activeWordIndex, lineStart, lineText, lyricsTier, type LyricLine, type Lyrics, soundingLineIndex, vocalLinesByLane } from "../shared/lyric-timeline";
+import { testStorage } from "./mock-storage";
 
 describe("embedded lyric timing", () => {
   it("preserves authored word timestamps and attributes the source to the selected playback asset", () => {
-    const candidate = embeddedLyricCandidate([
+    expect(embeddedLyricCandidate([
       { kind: "text", text: "Early daylight" },
       { kind: "text", text: "[00:01.00]<00:01.00>Early <00:01.70>daylight<00:02.90>" },
-    ], 5000, "local-recording");
-    expect(candidate).toMatchObject({
+    ], 5000, "local-recording")).toMatchObject({
       evidence: "embedded-file", playbackAssetId: "local-recording", format: "lrc",
       lyrics: { kind: "timed", lines: [{ kind: "words", words: [
         { text: "Early ", startMs: 1000, endMs: 1700 }, { text: "daylight", startMs: 1700, endMs: 2900 },
@@ -108,8 +108,8 @@ describe("demo cue playback", () => {
     }
   });
 
-  it("generates audible PCM with a self-consistent WAV header", async () => {
-    const audio = demoAudio(demoTracks[0].midiRoot);
+  it.each(demoTracks)("generates independent, repeatable PCM with a self-consistent WAV header for $id", async ({ midiRoot }) => {
+    const audio = demoAudio(midiRoot);
     const buffer = await audio.arrayBuffer();
     const wav = new DataView(buffer);
     expect(audio.type).toBe("audio/wav");
@@ -117,6 +117,10 @@ describe("demo cue playback", () => {
     expect(wav.getUint32(40, true)).toBe(buffer.byteLength - 44);
     expect(wav.getUint32(40, true) / wav.getUint32(28, true)).toBe(demoDuration);
     expect(wav.getInt16(44 + 1024 * 2, true)).not.toBe(0);
+    const replay = demoAudio(midiRoot);
+    expect(replay).not.toBe(audio);
+    expect(replay.type).toBe(audio.type);
+    expect(Buffer.from(await replay.arrayBuffer()).equals(Buffer.from(buffer))).toBe(true);
   });
 });
 
@@ -346,16 +350,7 @@ describe("normalized JSON lyric import", () => {
 });
 
 describe("song timing preferences in browser storage", () => {
-  function testStorage() {
-    const entries = new Map<string, string>();
-    return {
-      entries,
-      getItem: (key: string) => entries.get(key) ?? null,
-      setItem: (key: string, value: string) => { entries.set(key, value); },
-      removeItem: (key: string) => { entries.delete(key); },
-    };
-  }
-
+  const scope = songOptionsPrefix();
   const [track] = demoTracks;
   const [word, line] = demoSources(track);
   if (!word || !line) throw new Error("Expected both bundled lyric editions");
@@ -380,19 +375,17 @@ describe("song timing preferences in browser storage", () => {
 
   it("isolates recordings, browser guests, and signed-in accounts", () => {
     const storage = testStorage();
-    const guest = songOptionsPrefix();
     const account = songOptionsPrefix("user_fixture");
-    saveStoredSongOptions(storage, guest, track.id, {}, { pin: line.id, offsets: { [line.id]: 0 } });
+    saveStoredSongOptions(storage, scope, track.id, {}, { pin: line.id, offsets: { [line.id]: 0 } });
     saveStoredSongOptions(storage, account, track.id, {}, { offsets: { [word.id]: 140 } });
-    expect(readStoredSongOptions(storage, guest, track.id)).toEqual({ pin: line.id, offsets: { [line.id]: 0 } });
+    expect(readStoredSongOptions(storage, scope, track.id)).toEqual({ pin: line.id, offsets: { [line.id]: 0 } });
     expect(readStoredSongOptions(storage, account, track.id)).toEqual({ pin: undefined, offsets: { [word.id]: 140 } });
-    expect(readStoredSongOptions(storage, guest, "window-open").pin).toBeUndefined();
+    expect(readStoredSongOptions(storage, scope, "window-open").pin).toBeUndefined();
     expect(storage.entries.size).toBe(3);
   });
 
   it("merges independent edits from stale tabs and clears the intended result only", () => {
     const storage = testStorage();
-    const scope = songOptionsPrefix();
     saveStoredSongOptions(storage, scope, track.id, {}, { pin: line.id, offsets: { [line.id]: 100 } });
     saveStoredSongOptions(storage, scope, track.id, {}, { offsets: { [word.id]: -300 } });
     const saved = readStoredSongOptions(storage, scope, track.id);
@@ -404,7 +397,6 @@ describe("song timing preferences in browser storage", () => {
 
   it("persists a theme independently from timing and restores automatic without deleting a source pin", () => {
     const storage = testStorage();
-    const scope = songOptionsPrefix();
     saveStoredSongOptions(storage, scope, track.id, {}, { theme: "afterimage" });
     saveStoredSongOptions(storage, scope, track.id, {}, { pin: line.id, offsets: { [line.id]: 120 } });
     const saved = readStoredSongOptions(storage, scope, track.id);
@@ -416,7 +408,6 @@ describe("song timing preferences in browser storage", () => {
 
   it("keeps imported and embedded lyrics out of persistent overrides", () => {
     const storage = testStorage();
-    const scope = songOptionsPrefix();
     const importedLyricId = "local-file-fixture";
     saveStoredSongOptions(storage, scope, track.id, {}, {
       pin: importedLyricId, offsets: { [importedLyricId]: 90 },
@@ -432,7 +423,6 @@ describe("song timing preferences in browser storage", () => {
 
   it("ignores invalid browser state and clamps timing adjustments", () => {
     const storage = testStorage();
-    const scope = songOptionsPrefix();
     const key = scope + track.id;
     storage.setItem(`${key}:pin`, "__proto__");
     storage.setItem(`${key}:offset:${word.id}`, "30001");
@@ -446,9 +436,12 @@ describe("song timing preferences in browser storage", () => {
 
 describe("lyric typography and clock-driven motion", () => {
   it("keeps character-level timing for standalone Chinese graphemes", () => {
-    expect(renderedCueKind({ id: "han", kind: "words", startMs: 0, language: "zh-Hans",
-      words: [{ text: "清", startMs: 0 }, { text: "晨", startMs: 300 }],
-    })).toBe("words");
+    // d82caf09: a dictionary word may span multiple independently timed characters.
+    for (const text of ["清晨", "音乐", "城市", "中国", "天空"]) for (const delay of [1, 300, 1000]) {
+      expect(renderedCueKind({ id: "han", kind: "words", startMs: 0, language: "zh-Hans",
+        words: [{ text: text.slice(0, 1), startMs: 0 }, { text: text.slice(1), startMs: delay }],
+      })).toBe("words");
+    }
   });
   it("counts displayed graphemes instead of code units", () => {
     expect(lyricDensity("👩‍👩‍👧‍👦".repeat(16))).toBe("display");

@@ -6,12 +6,15 @@ import io
 import json
 import math
 import os
+import re
 import subprocess
 import time
 import unicodedata as ud
+from bisect import bisect_left
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from itertools import accumulate, combinations, pairwise
+from itertools import accumulate, chain, combinations, pairwise
+from operator import itemgetter, sub
 from pathlib import Path
 from statistics import median
 
@@ -114,32 +117,30 @@ def parse_ocr_lines(tsv, size):
     return sorted(lines, key=lambda line: -line["ocrConfidence"])[:MAX_REGIONS]
 
 
+def runs(values):
+    """Half-open intervals of consecutive nonzero bytes."""
+    return (match.span() for match in re.finditer(rb"[^\0]+", bytes(values)))
+
+
 def flat_lettering_regions(image):
     """Find flat-background bands for a second, tighter OCR pass."""
     gray = ImageOps.grayscale(image)
-    edge = gray.crop((0, 0, image.width, 3))
-    background = median(edge.get_flattened_data())
-    border_variation = median(abs(value - background) for value in edge.get_flattened_data())
-    if border_variation > 12:
+    edge = gray.crop((0, 0, image.width, 3)).tobytes()
+    background = median(edge)
+    if median(abs(value - background) for value in edge) > 12:
         return []
     mask = gray.point(lambda value: 255 if abs(value - background) > 45 else 0)
-    row_counts = [sum(mask.crop((0, y, image.width, y + 1)).histogram()[128:]) for y in range(image.height)]
+    data = mask.tobytes()
+    row_counts = [data.count(255, i, i + image.width) for i in range(0, len(data), image.width)]
+    minimum = max(6, image.width // 25)
     bands = []
-    start = None
-    for y, count in enumerate([*row_counts, 0]):
-        if count >= max(6, image.width // 25):
-            start = y if start is None else start
-            continue
-        if start is None:
-            continue
+    for start, y in runs(count >= minimum for count in row_counts):
         if 8 <= y - start <= image.height * .23:
             region = mask.crop((0, start, image.width, y))
-            columns = [region.crop((x, 0, x + 1, region.height)).getbbox() is not None for x in range(image.width)]
-            islands = sum(value and (index == 0 or not columns[index - 1]) for index, value in enumerate(columns))
+            islands = sum(1 for _ in runs(region.getprojection()[0]))
             bounds = region.getbbox()
             if bounds and islands >= 4 and bounds[2] - bounds[0] >= 2 * region.height:
                 bands.append((sum(row_counts[start:y]), (bounds[0], start, bounds[2], y)))
-        start = None
     return [rect for _, rect in sorted(bands, reverse=True)[:2]]
 
 
@@ -271,24 +272,28 @@ def observed_mask(image, rect, tight_horizontal=False, contrast_fraction=.44):
     crop = ImageOps.grayscale(image.crop((max(0, left - side), max(0, top - padding),
                                          min(image.width, right + side), min(image.height, bottom + padding))))
     width, height = crop.size
-    edges = [crop.getpixel((x, y)) for x, y in
-             [(x, y) for x in range(width) for y in (0, height - 1)] +
-             [(x, y) for y in range(1, height - 1) for x in (0, width - 1)]]
+    pixels = crop.tobytes()
+    inner = memoryview(pixels)[width:-width]
+    edges = pixels[:width] + pixels[-width:] + bytes(inner[::width]) + bytes(inner[width - 1::width])
     background = median(edges)
     if median(abs(pixel - background) for pixel in edges) > 16:
         return None
-    pixels = tuple(crop.get_flattened_data())
     polarity = 1 if background < 128 else -1
-    distances = [(pixel - background) * polarity for pixel in pixels]
-    contrast = sorted(distances)[int(.95 * (len(pixels) - 1))]
+    # Traverse the histogram in increasing contrast order, including duplicate values.
+    rank = int(.95 * (len(pixels) - 1))
+    histogram = crop.histogram()
+    distances = [(value - background) * polarity for value in range(256)]
+    counts = accumulate(histogram[::polarity])
+    contrast = next(d for d, count in zip(distances[::polarity], counts) if count > rank)
     if contrast < 38:
         return None
-    mask = Image.new("L", crop.size)
-    mask.putdata([255 if value >= max(30, contrast * contrast_fraction) else 0 for value in distances])
-    bounds = mask.getbbox()
-    if bounds is None or sum(mask.histogram()[128:]) / (width * height) > .65:
+    threshold = max(30, contrast * contrast_fraction)
+    table = [255 if d >= threshold else 0 for d in distances]
+    area = sum(count for count, ink in zip(histogram, table) if ink)
+    if not area or area / len(pixels) > .65:
         return None
-    return mask.crop(bounds)
+    mask = crop.point(table)
+    return mask.crop(mask.getbbox())
 
 
 @dataclass
@@ -527,19 +532,19 @@ def detect_lines(image, languages, title, artist, roles=("album-title", "artist-
         retained.extend(paired[:slots - slots % 2])
         return [*retained, *(line for line in standalone if not is_title(line))][:MAX_REGIONS]
 
+    def focus(candidates):
+        if title_requested or artist_requested:
+            return next(filter(is_title if title_requested else is_artist, candidates), None)
+
     lines = reading(tesseract(image, languages), image)
-    first = next((line for line in lines if is_title(line)), None) if title_requested else None
-    if first is None and not title_requested and artist_requested:
-        first = next((line for line in lines if is_artist(line)), None)
+    first = focus(lines)
     if first is None:
         retries = reading(retry_lines(image, languages, budget), image)
         distinct = {(line.text, tuple(line.rect)): line for line in [*lines, *retries]}
         lines = sorted(distinct.values(), key=lambda line: (
             line.association != "shared-ocr-line", 0 if line.association else -line.confidence,
         ))[:MAX_REGIONS]
-        first = next((line for line in lines if is_title(line)), None) if title_requested else None
-        if first is None and not title_requested and artist_requested:
-            first = next((line for line in lines if is_artist(line)), None)
+        first = focus(lines)
 
     if first is not None:
         ink = observed_mask(image, first.rect, tight_horizontal=first.association == "shared-ocr-line")
@@ -571,9 +576,7 @@ def detect_lines(image, languages, title, artist, roles=("album-title", "artist-
             break
         normalized = image.rotate(angle, expand=True, resample=Image.Resampling.BICUBIC, fillcolor=fill)
         candidates = reading(bounded_ocr(normalized, languages, rotation_budget), normalized, angle)
-        found = next((line for line in candidates if is_title(line)), None) if title_requested else None
-        if found is None and not title_requested and artist_requested:
-            found = next((line for line in candidates if is_artist(line)), None)
+        found = focus(candidates)
         if found is not None:
             distinct = {text_key(found.text): found}
             for candidate in sorted([*lines, *candidates], key=lambda line: (
@@ -585,8 +588,7 @@ def detect_lines(image, languages, title, artist, roles=("album-title", "artist-
             fragments = title_fragments(candidates, title, artist)
             recovered_fragments = [candidate for index, candidate in enumerate(candidates) if index in fragments]
         if artist_requested and not upright_artist and not recovered_artist:
-            recovered_artist = [line for line in candidates if line.confidence >= .80 and
-                                role_of(line.text, title, artist) == "artist-name"][:1]
+            recovered_artist = [line for line in candidates if is_artist(line)][:1]
     if title_requested and first is None and not upright_fragments and not recovered_fragments:
         if enhanced is not None:
             recovered = recover_enhanced_title(enhanced, image, languages, budget, title, artist, "contrast-recovery")
@@ -611,23 +613,26 @@ def detect_lines(image, languages, title, artist, roles=("album-title", "artist-
 def longest_joined_run(mask):
     """Measure the widest connected ink component relative to the original ink height."""
     width, height = min(mask.width, 240), min(mask.height, 48)
-    pixels = bytearray(mask.resize((width, height), Image.Resampling.BOX).get_flattened_data())
+    # A zero border lets all eight neighbors use the same offsets, even on an edge.
+    pixels = bytearray(ImageOps.expand(mask.resize((width, height), Image.Resampling.BOX), 1).tobytes())
+    stride = width + 2
+    offsets = (-stride - 1, -stride, -stride + 1, -1, 1, stride - 1, stride, stride + 1)
     longest = 0
     for index, value in enumerate(pixels):
         if value < 96:
             continue
         pending = [index]
         pixels[index] = 0
-        left = right = index % width
+        left = right = index % stride
         while pending:
-            row, col = divmod(pending.pop(), width)
+            current = pending.pop()
+            col = current % stride
             left, right = min(left, col), max(right, col)
-            for y in range(max(0, row - 1), min(height, row + 2)):
-                for x in range(max(0, col - 1), min(width, col + 2)):
-                    location = y * width + x
-                    if pixels[location] >= 96:
-                        pixels[location] = 0
-                        pending.append(location)
+            for offset in offsets:
+                location = current + offset
+                if pixels[location] >= 96:
+                    pixels[location] = 0
+                    pending.append(location)
         longest = max(longest, right - left + 1)
     return longest * mask.width / (width * mask.height)
 
@@ -635,16 +640,12 @@ def longest_joined_run(mask):
 def glyph_bands(mask):
     """Estimate cap and baseline envelopes from horizontally separated glyphs."""
     pixels = mask.point(lambda value: 255 if value >= 128 else 0)
-    projection = pixels.resize((pixels.width, 1), Image.Resampling.BOX).get_flattened_data()
-    start = None
-    for x, value in enumerate((*projection, 0)):
-        if value:
-            start = x if start is None else start
-        elif start is not None:
+    projection = pixels.resize((pixels.width, 1), Image.Resampling.BOX)
+    for start, x in runs(projection.tobytes()):
+        if x - start >= 2:
             bounds = pixels.crop((start, 0, x, pixels.height)).getbbox()
-            if bounds and x - start >= 2:
+            if bounds:
                 yield ((start + x) / (2 * mask.width), bounds[1], bounds[3])
-            start = None
 
 
 def edge_line(samples, edge):
@@ -702,21 +703,32 @@ def normalize_perspective(mask):
                                         "supportingGlyphs": supporting}
 
 
-def silhouette(mask, size):
-    return tuple(value / 255 for value in mask.resize(size, Image.Resampling.BOX).get_flattened_data())
+INTENSITY = tuple(value / 255 for value in range(256))
+
+
+def ink_sum(image):
+    # Keep the original row-major floating point summation order.
+    return sum(map(INTENSITY.__getitem__, image.tobytes()))
 
 
 def stats(mask):
-    data = silhouette(mask, (48, 24))
-    width = 48
-    rows = 24
+    width, rows = 48, 24
+    sample = mask.resize((width, rows), Image.Resampling.BOX)
+    data = tuple(map(INTENSITY.__getitem__, sample.get_flattened_data()))
     horizontal = [data[i:i + width] for i in range(0, width * rows, width)]
-    vertical = list(zip(*horizontal))
     density = sum(data) / len(data)
-    stroke = sum(abs(a - b) for row in horizontal for a, b in zip(row, row[1:])) / len(data)
+    differences = (map(sub, row, row[1:]) for row in horizontal)
+    stroke = sum(map(abs, chain.from_iterable(differences))) / len(data)
     bars = tuple(sum(sum(row) for row in horizontal[i:i + 6]) / (6 * width) for i in range(0, rows, 6))
-    spaces = sum(max(col) < .25 for col in vertical) / width
+    spaces = sum(max(col) < .25 for col in zip(*horizontal)) / width
     return (density, stroke, spaces, *bars)
+
+
+def indexed_source(root, font):
+    data = read_local(root / "private", font["analysis"]["file"], 20 * 1024 * 1024)
+    if digest(data) != font["sourceHash"]:
+        raise ValueError("Indexed source no longer matches the approved font")
+    return data
 
 
 def index_catalog(root, registry):
@@ -746,9 +758,7 @@ def index_catalog(root, registry):
                 vector = {"general": list(stats(sample))}
             text = analysis["text"].upper()
             if covers(font, text):
-                data = read_local(root / "private", analysis["file"], 20 * 1024 * 1024)
-                if digest(data) != font["sourceHash"]:
-                    raise ValueError("Indexed source no longer matches the approved font")
+                data = indexed_source(root, font)
                 try:
                     vector["uppercase"] = list(stats(specimen_mask(data, text)))
                     if covers(font, "ABCDEFGHIJKLMNOPQRSTUVWXYZ "):
@@ -765,8 +775,24 @@ def index_catalog(root, registry):
 
 
 def covers(font, text):
-    return all(ud.category(char) in ("Cf", "Cc") or any(start <= ord(char) <= end for start, end in font["coverage"])
-               for char in text)
+    low, high = 0, -1
+    for char in text:
+        point = ord(char)
+        if low <= point <= high or ud.category(char) in ("Cf", "Cc"):
+            continue
+        ranges = font["coverage"]
+        # Probe the ordered catalog, then scan on a miss for overlapping or unordered ranges.
+        if len(ranges) > 16 and point > ranges[3][1]:
+            index = bisect_left(ranges, point, key=itemgetter(1))
+            if index < len(ranges) and ranges[index][0] <= point <= ranges[index][1]:
+                low, high = ranges[index]
+                continue
+        for low, high in ranges:
+            if low <= point <= high:
+                break
+        else:
+            return False
+    return True
 
 
 def compatible_fonts(fonts, index, text):
@@ -815,12 +841,10 @@ def rank_candidates(root, fonts, index, text, observed):
         (retrieval_distance(vector), identifier, font)
         for identifier, font, vector in compatible_fonts(fonts, index, text)
     )
-    target = silhouette(observed, (144, 32))
+    target = observed.resize((144, 32), Image.Resampling.BOX)
     ranking = []
     for rank, (retrieval_distance, identifier, font) in enumerate(retrieved, 1):
-        data = read_local(root / "private", font["analysis"]["file"], 20 * 1024 * 1024)
-        if digest(data) != font["sourceHash"]:
-            raise ValueError("Indexed source no longer matches the approved font")
+        data = indexed_source(root, font)
         default = [axis["default"] for axis in font["axes"]]
         options = [default]
         for i, axis in enumerate(font["axes"]):
@@ -837,9 +861,9 @@ def rank_candidates(root, fonts, index, text, observed):
                 mask = specimen_mask(data, text, coordinates or None)
             except UnusableSpecimen:
                 continue
-            candidate = silhouette(mask, (144, 32))
-            intersection = sum(min(a, b) for a, b in zip(target, candidate))
-            union = sum(max(a, b) for a, b in zip(target, candidate))
+            candidate = mask.resize(target.size, Image.Resampling.BOX)
+            intersection = ink_sum(ImageChops.darker(target, candidate))
+            union = ink_sum(ImageChops.lighter(target, candidate))
             if not union:
                 continue
             shape = intersection / union

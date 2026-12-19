@@ -339,14 +339,40 @@ export const feedbackRequest = z.object({
 }).strict();
 export type TypographyFeedback = z.infer<typeof feedbackRequest>;
 
-export function fontCovers(font: Pick<RenderingFont, "coverage">, text: string) {
-  return Array.from(new Set(text)).every((char) => {
+// Search the ordered prefix already visited by this batch. A miss must still
+// inspect the unseen suffix because imported ranges can be out of order.
+export function glyphTest(coverage: RenderingFont["coverage"], count: number) {
+  const small = count <= 16 || coverage.length <= 32;
+  let scanned = 0, previous = -1;
+  return (char: string) => {
     if (/^\p{Default_Ignorable_Code_Point}$/u.test(char)) return true;
     const code = char.codePointAt(0) ?? 0;
-    return font.coverage.some(([start, end]) => start <= code && code <= end);
-  });
+    if (small) return coverage.some(([start, end]) => start <= code && code <= end);
+    let low = 0, high = code <= previous ? scanned : 0;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      const range = coverage[mid];
+      if (!range || code < range[0]) high = mid;
+      else if (code > range[1]) low = mid + 1;
+      else return true;
+    }
+    while (scanned < coverage.length) {
+      const range = coverage[scanned];
+      if (!range || range[0] <= previous || range[0] > range[1]) {
+        return coverage.some(([start, end]) => start <= code && code <= end);
+      }
+      previous = range[1];
+      scanned++;
+      if (range[0] <= code && code <= previous) return true;
+    }
+    return false;
+  };
 }
 
+export function fontCovers(font: Pick<RenderingFont, "coverage">, text: string) {
+  const chars = Array.from(new Set(text));
+  return chars.every(glyphTest(font.coverage, chars.length));
+}
 
 export function preferredFontHash(font: RenderingFont, text: string) {
   // Keep the full face when the text requests a Unicode variation sequence.

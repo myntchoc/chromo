@@ -34,18 +34,19 @@ def fixture_font(path, *, blank=False, family="Fixture Display"):
     font.save(path)
 
 
+def licensed_fixture(root, notice, **metadata):
+    fixture_font(root / "fixture.ttf")
+    (root / "OFL.txt").write_text(notice, encoding="utf-8")
+    return dict(id="fixture.regular", family_id="fixture", file="fixture.ttf",
+                sha256=hashlib.sha256((root / "fixture.ttf").read_bytes()).hexdigest(),
+                adapter="independent", source="https://example.org/font", license="OFL-1.1",
+                notice="OFL.txt", analyze=True, web=True, convert=True, specimen="AB", **metadata)
+
+
 class CatalogTest(unittest.TestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
-        fixture_font(self.root / "fixture.ttf")
-        (self.root / "OFL.txt").write_text("Synthetic test fixture notice", encoding="utf-8")
-        self.source = dict(id="fixture.regular", family_id="fixture", file="fixture.ttf",
-                           sha256=hashlib.sha256((self.root / "fixture.ttf").read_bytes()).hexdigest(),
-                           adapter="independent", source="https://example.org/font",
-                           license="OFL-1.1", notice="OFL.txt", analyze=True, web=True,
-                           convert=True, specimen="AB", classification="display")
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.source = licensed_fixture(self.root, "Synthetic test fixture notice", classification="display")
 
     def test_discovery_quarantines_a_bad_checksum_and_keeps_the_next_font(self):
         checkout = self.root / "checkout"

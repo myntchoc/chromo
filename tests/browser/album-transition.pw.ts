@@ -1,9 +1,11 @@
+import { deferred } from "./fixtures/deferred";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import { neutralDirection } from "../../shared/typography";
 import { demoAudio } from "../../src/visualizer/demo";
 import { ratio, type Rgb, type ThemeRecipe } from "../../src/visualizer/palette";
+import { attachWave, lyricUpload } from "./fixtures/media";
 
 const recordings = [
   { title: "Night Recording", album: "Night", color: "#142d60", recipe: "blue-hour" },
@@ -279,7 +281,7 @@ test("late artwork keeps the current lyric steady and activates at the next time
   await holdArtwork(page, "delayed.png");
   await page.goto("/local-audio");
   const audio = Buffer.from(await demoAudio(50).arrayBuffer());
-  await page.getByLabel("Audio file", { exact: true }).setInputFiles({ name: "fixture.wav", mimeType: "audio/wav", buffer: audio });
+  await attachWave(page, "fixture.wav", audio);
   await page.getByLabel("Recording title", { exact: true }).fill("Delayed cover");
   const png = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
@@ -299,9 +301,8 @@ test("late artwork keeps the current lyric steady and activates at the next time
   await expect(page.getByRole("button", { name: "Play", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Import lyrics", exact: true }).click();
-  await page.getByLabel("Import lyrics for this recording").setInputFiles({
-    name: "lyrics.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:00.00] First phrase stays steady\n[00:10.00] Next phrase enters\n[00:14.00] A final phrase"),
-  });
+  await page.getByLabel("Import lyrics for this recording").setInputFiles(lyricUpload("lyrics.lrc",
+    "[00:00.00] First phrase stays steady\n[00:10.00] Next phrase enters\n[00:14.00] A final phrase"));
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(.2);
@@ -372,8 +373,7 @@ test("a catalog typography upgrade after the worker budget waits for the next ly
     classification: "sans", weight: 400, italic: false, axes: [{ tag: "wght", min: 100, default: 400, max: 1000 }], scripts: ["Latn"], languages: ["en"],
     coverage: [[32, 126]],
   };
-  let releaseProfile: (() => void) | undefined;
-  const profileReady = new Promise<void>((resolve) => { releaseProfile = resolve; });
+  const { promise: profileReady, resolve: releaseProfile } = deferred();
   let requests = 0;
   await page.route("**/api/typography/profile?*", async (route) => {
     const { searchParams } = new URL(route.request().url());
@@ -413,9 +413,7 @@ test("a catalog typography upgrade after the worker budget waits for the next ly
     route.fulfill({ body: bytes, contentType: "font/woff2" }));
   await page.route(`**/api/typography/asset?hash=${wordmarkHash}`, (route) =>
     route.fulfill({ body: wordmark, contentType: "image/png" }));
-  await page.getByLabel("Audio file", { exact: true }).setInputFiles({
-    name: "fixture.wav", mimeType: "audio/wav", buffer: Buffer.from(await demoAudio(50).arrayBuffer()),
-  });
+  await attachWave(page, "fixture.wav");
   await page.getByLabel("Recording title", { exact: true }).fill("Catalog fixture");
   await page.getByLabel("Album", { exact: true }).fill("Fixture album");
   const png = await page.evaluate(() => {
@@ -474,7 +472,7 @@ test("a catalog typography upgrade after the worker budget waits for the next ly
   await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
   await expect(line).toHaveText("First phrase");
   const before = await audio.evaluate((element: HTMLAudioElement) => element.currentTime);
-  releaseProfile?.();
+  releaseProfile();
   await expect.poll(() => requests).toBe(8);
   await expect.poll(() => page.evaluate((name) =>
     Array.from(document.fonts).some((face) => face.family === name && face.status === "loaded"), family)).toBe(true);

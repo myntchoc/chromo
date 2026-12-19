@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { createUnisonLookup } from "../server/unison";
+import { createLrcRedLookup } from "../server/lrc-red";
+import { mockFetch } from "./mock-fetch";
 import { createLrclibLookup, normalizeLyricsfile } from "../server/lrclib";
 import { activeWordIndex, lineText, lyricsTier, soundingLineIndex, vocalLinesByLane } from "../shared/lyric-timeline";
 import { atLyricBoundary, playbackLyrics } from "../src/visualizer/sources";
@@ -25,6 +28,11 @@ const record = {
   duration: 16, instrumental: false, lyricsfile: wordLyrics, syncedLyrics: "[00:01]Fallback lyric",
 };
 
+function lookupRecord(changes: object, signal = new AbortController().signal) {
+  const transport = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ...record, ...changes }));
+  return createLrclibLookup(transport)(request, signal);
+}
+
 describe("LRCLIB recording and transcript normalization", () => {
   it("normalizes full word text and line-only phrases without inventing missing starts", async () => {
     const transport = vi.fn<typeof fetch>().mockResolvedValue(Response.json(record));
@@ -45,8 +53,7 @@ describe("LRCLIB recording and transcript normalization", () => {
 
   it("rejects otherwise plausible matches with a different album, title variant, or duration", async () => {
     for (const wrong of [{ albumName: "Concert Recording" }, { trackName: "Paper Moon (Live)" }, { duration: 19 }]) {
-      const transport = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ...record, ...wrong }));
-      await expect(createLrclibLookup(transport)(request, AbortSignal.timeout(2000))).resolves.toEqual({ kind: "no_match" });
+      await expect(lookupRecord(wrong, AbortSignal.timeout(2000))).resolves.toEqual({ kind: "no_match" });
     }
   });
 
@@ -69,8 +76,7 @@ lines:
       - text: One timestamp for several words
         start_ms: 1000
 `;
-    const transport = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ...record, lyricsfile, syncedLyrics: null }));
-    const result = await createLrclibLookup(transport)(request, AbortSignal.timeout(2000));
+    const result = await lookupRecord({ lyricsfile, syncedLyrics: null }, AbortSignal.timeout(2000));
     expect(result).toMatchObject({ kind: "match", id: record.id, format: "lyricsfile", evidence: "metadata-duration", lyrics: {
       kind: "timed", lines: [{ kind: "line", text: "One timestamp for several words", startMs: 1000, endMs: 3000 }],
     } });
@@ -78,8 +84,7 @@ lines:
 
   it("keeps simultaneous Lyricsfile lines and their supplied timing", async () => {
     const lyricsfile = wordLyrics.replace("start_ms: 3200", "start_ms: 1000");
-    const transport = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ...record, lyricsfile }));
-    const result = await createLrclibLookup(transport)(request, AbortSignal.timeout(2000));
+    const result = await lookupRecord({ lyricsfile }, AbortSignal.timeout(2000));
     if (result.kind !== "match" || result.lyrics.kind !== "timed") throw new Error("Expected timed overlapping lyrics");
     const lanes = vocalLinesByLane(result.lyrics.lines);
     expect(lyricsTier(result.lyrics)).toBe("mixed");
@@ -106,18 +111,13 @@ lines:
   });
 
   it("uses line LRC when malformed Lyricsfile cannot be normalized", async () => {
-    const transport = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
-      ...record, lyricsfile: "version: [unclosed",
-    }));
-    const result = await createLrclibLookup(transport)(request, new AbortController().signal);
+    const result = await lookupRecord({ lyricsfile: "version: [unclosed" });
     expect(result).toMatchObject({ kind: "match", lyrics: { kind: "timed", lines: [{ kind: "line", text: "Fallback lyric" }] } });
   });
 
   it("keeps the fuller synchronized lyrics when the structured result omits intervening lines", async () => {
     const syncedLyrics = "[00:01]First made-up line\n[00:02]A bridge that continues with another distinctly longer passage\n[00:03.20]Another test phrase";
-    const transport = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ...record, syncedLyrics }));
-    const result = await createLrclibLookup(transport)(request, new AbortController().signal);
-    expect(result).toMatchObject({
+    expect(await lookupRecord({ syncedLyrics })).toMatchObject({
       kind: "match", format: "lrc", evidence: "metadata-duration",
       lyrics: { kind: "timed", lines: [
         { kind: "line", text: "First made-up line", startMs: 1000 },
@@ -130,8 +130,7 @@ lines:
   it("keeps partial timing and the whole transcript without extending a cue through a missing verse", async () => {
     const plainLyrics = "First made-up line\nA missing verse that still belongs in the full transcript.\nAnother test phrase";
     const syncedLyrics = "[00:01]First made-up line\n[00:11]Another test phrase";
-    const transport = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ...record, lyricsfile: null, syncedLyrics, plainLyrics }));
-    const result = await createLrclibLookup(transport)(request, new AbortController().signal);
+    const result = await lookupRecord({ lyricsfile: null, syncedLyrics, plainLyrics });
     expect(result).toMatchObject({ kind: "match", format: "lrc", lyrics: {
       kind: "timed", untimedTranscript: plainLyrics.split("\n").map((text) => ({ text })),
     } });
@@ -180,33 +179,50 @@ lines:
     { status: 429, retryAfter: "9" },
     { status: 503, retryAfter: new Date(10_000).toUTCString() },
   ])("honors Retry-After across requests after HTTP $status, then permits explicit retry", async ({ status, retryAfter }) => {
-    let now = 1000;
-    const transport = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(new Response(null, { status, headers: { "retry-after": retryAfter } }))
-      .mockResolvedValueOnce(new Response(null, { status: 404 }));
-    const lookup = createLrclibLookup(transport, () => now);
+    let time = 1000;
     const signal = new AbortController().signal;
-    await expect(lookup(request, signal)).resolves.toEqual({ kind: "rate_limited", retryAfterSeconds: 9 });
-    now += 4000;
-    await expect(lookup(request, signal)).resolves.toEqual({ kind: "rate_limited", retryAfterSeconds: 5 });
+    const transport = mockFetch(new Response(null, { status, headers: { "retry-after": retryAfter } }), new Response(null, { status: 404 }));
+    const lookup = createLrclibLookup(transport, () => time);
+    expect(await lookup(request, signal)).toEqual({ kind: "rate_limited", retryAfterSeconds: 9 });
+    time += 4000;
+    expect(await lookup(request, signal)).toEqual({ kind: "rate_limited", retryAfterSeconds: 5 });
     expect(transport).toHaveBeenCalledTimes(1);
-    now += 5000;
-    await expect(lookup(request, signal)).resolves.toEqual({ kind: "no_match" });
+    time += 5000;
+    expect(await lookup(request, signal)).toEqual({ kind: "no_match" });
     expect(transport).toHaveBeenCalledTimes(2);
   });
 
-  it("waits until the timed phrase changes before switching the automatic source", () => {
+  it("98b22d83: switch on a rewind or in the first 150 ms of a new phrase", () => {
     const lyrics = normalizeLyricsfile(wordLyrics, 16_000);
     if (!lyrics) throw new Error("Expected lyrics");
     expect(atLyricBoundary(lyrics, 1100, 2200)).toBe(false);
     expect(atLyricBoundary(lyrics, 3050, 3300)).toBe(true);
     expect(atLyricBoundary(lyrics, 4600, 1250)).toBe(true);
+    for (const start of [1000, 3200]) for (const delay of [0, 20, 149, 150, 151, 400]) {
+      expect(atLyricBoundary(lyrics, start - 10, start + delay)).toBe(delay <= 150);
+      expect(atLyricBoundary(lyrics, start, start + delay)).toBe(false);
+      expect(atLyricBoundary(lyrics, start + delay + 1, start + delay)).toBe(true);
+    }
   });
+});
 
-  it("accepts the start of a new phrase but blocks a clock sample well into its first word", () => {
-    const lyrics = normalizeLyricsfile(wordLyrics, 16_000);
-    if (!lyrics) throw new Error("Expected lyrics");
-    expect(atLyricBoundary(lyrics, 990, 1020)).toBe(true);
-    expect(atLyricBoundary(lyrics, 990, 1400)).toBe(false);
-  });
+it("reports a positive delay even when the clock crosses the retry deadline during lookup", async () => {
+  let time = 0;
+  // Freeze time while scheduling, then advance a millisecond per read.
+  const now = () => time === 0 ? 0 : time++;
+  const signal = new AbortController().signal;
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 429 }));
+  const lrclib = createLrclibLookup(fetcher, now);
+  const unison = createUnisonLookup(fetcher, now);
+  const red = createLrcRedLookup(fetcher, now);
+  for (const lookup of [() => lrclib(request, signal), () => unison({ ...request, isrc: "USABC2412345" }, signal),
+    () => red(request, "lyrics@example.test", signal)]) {
+    time = 0;
+    expect(await lookup()).toEqual({ kind: "rate_limited", retryAfterSeconds: 60 });
+    for (const remaining of [1001, 1000, 999, 1]) {
+      time = 60_000 - remaining;
+      expect(await lookup()).toEqual({ kind: "rate_limited", retryAfterSeconds: Math.ceil(remaining / 1000) });
+    }
+  }
+  expect(fetcher).toHaveBeenCalledTimes(3);
 });

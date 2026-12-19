@@ -13,11 +13,10 @@ const timed = `${open}<p begin="2s" end="4s"><span begin="0s" end="1s">Quiet</sp
 
 describe("TTML lyric normalization", () => {
   it("uses authored word times when a paragraph has no explicit start", () => {
-    const lyrics = parseTtml(`<tt xmlns="http://www.w3.org/ns/ttml" xmlns:m="http://www.w3.org/ns/ttml#metadata">
+    expect(parseTtml(`<tt xmlns="http://www.w3.org/ns/ttml" xmlns:m="http://www.w3.org/ns/ttml#metadata">
       <body><div begin="2s"><p><span begin="1s" end="2s">Quiet</span> <span begin="2s" end="3s">bay</span>
       <span m:role="x-bg"><span begin="500ms" end="1500ms">Hush</span></span>
-      <span m:role="x-translation" xml:lang="es">Bahía tranquila</span></p></div></body></tt>`, 12_000);
-    expect(lyrics).toMatchObject({ kind: "timed", lines: [
+      <span m:role="x-translation" xml:lang="es">Bahía tranquila</span></p></div></body></tt>`, 12_000)).toMatchObject({ kind: "timed", lines: [
       { kind: "words", startMs: 2500, endMs: 3500, lane: { kind: "background" } },
       { kind: "words", startMs: 3000, endMs: 5000, words: [{ startMs: 3000, endMs: 4000 }, { startMs: 4000, endMs: 5000 }] },
       { kind: "line", startMs: 3000, endMs: 5000, language: "es", lane: { kind: "translation" } },
@@ -25,19 +24,17 @@ describe("TTML lyric normalization", () => {
     expect(parseTtml(`${open}<p>Unmarked <span begin="1s">word</span></p>${close}`, 12_000)).toMatchObject({
       kind: "plain", lines: [{ text: "Unmarked word" }],
     });
-    const sharedBounds = parseTtml(`<tt xmlns="http://www.w3.org/ns/ttml"><body end="12s"><div>
-      <p><span begin="1s">First</span></p><p end="6s"><span begin="4s">Second</span></p></div></body></tt>`, 12_000);
-    expect(sharedBounds).toMatchObject({ kind: "timed", lines: [
+    expect(parseTtml(`<tt xmlns="http://www.w3.org/ns/ttml"><body end="12s"><div>
+      <p><span begin="1s">First</span></p><p end="6s"><span begin="4s">Second</span></p></div></body></tt>`, 12_000)).toMatchObject({ kind: "timed", lines: [
       { startMs: 1000, endMs: undefined, lane: undefined }, { startMs: 4000, endMs: 6000, lane: undefined },
     ] });
   });
 
   it("uses the inherited start for line cues with an explicit duration or end", () => {
-    const lyrics = parseTtml(`<tt xmlns="http://www.w3.org/ns/ttml"><body begin="1s">
+    expect(parseTtml(`<tt xmlns="http://www.w3.org/ns/ttml"><body begin="1s">
       <div begin="1s"><p dur="1s">Quiet bay</p></div>
       <div begin="4s"><p end="2s">A distant light</p></div>
-      </body></tt>`, 12_000);
-    expect(lyrics).toMatchObject({ kind: "timed", lines: [
+      </body></tt>`, 12_000)).toMatchObject({ kind: "timed", lines: [
       { kind: "line", startMs: 2000, endMs: 3000, text: "Quiet bay" },
       { kind: "line", startMs: 5000, endMs: 7000, text: "A distant light" },
     ] });
@@ -138,6 +135,12 @@ describe("Unison recording lookup", () => {
     submitter: { displayName: "Fixture Curator", keyId: "test-curator" },
   };
 
+  function lookupResult(changes: object) {
+    const data = { ...result, ...changes };
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ success: true, data }));
+    return createUnisonLookup(fetcher)(query, new AbortController().signal);
+  }
+
   it("sends only the ISRC and returns attributed normalized lyrics", async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ success: true, data: result }));
     const lookup = createUnisonLookup(fetcher);
@@ -151,9 +154,7 @@ describe("Unison recording lookup", () => {
 
   it("retains Unison credit when one TTML span times a whole phrase", async () => {
     const lyrics = `${open}<p><span begin="2s" end="3s">Light through the window</span></p>${close}`;
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ success: true, data: { ...result, lyrics } }));
-    const reply = await createUnisonLookup(fetcher)(query, new AbortController().signal);
-    expect(reply).toMatchObject({ kind: "match", format: "ttml", credit: { ...result.submitter, videoId: result.videoId }, lyrics: {
+    expect(await lookupResult({ lyrics })).toMatchObject({ kind: "match", format: "ttml", credit: { ...result.submitter, videoId: result.videoId }, lyrics: {
       kind: "timed", lines: [{ kind: "line", text: "Light through the window", startMs: 2000, endMs: 3000 }],
     } });
   });
@@ -164,9 +165,7 @@ describe("Unison recording lookup", () => {
       <p m:role="x-translation" xml:lang="en">Quiet bay</p>
       <p m:role="x-roman" xml:lang="ja-Latn">Shizuka na wan</p>
       </body></tt>`;
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ success: true, data: { ...result, lyrics } }));
-    const reply = await createUnisonLookup(fetcher)(query, new AbortController().signal);
-    expect(reply).toMatchObject({ kind: "match", lyrics: { kind: "timed",
+    expect(await lookupResult({ lyrics })).toMatchObject({ kind: "match", lyrics: { kind: "timed",
       lines: [{ kind: "words", startMs: 1000, endMs: 3000 }],
       untimedAnnotations: [
         { text: "Quiet bay", language: "en", lane: { kind: "translation" } },
@@ -176,15 +175,13 @@ describe("Unison recording lookup", () => {
   });
 
   it("reports ISRC evidence without implying a duration check when Unison omits it", async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ success: true, data: { ...result, duration: null } }));
-    await expect(createUnisonLookup(fetcher)(query, new AbortController().signal))
+    await expect(lookupResult({ duration: null }))
       .resolves.toMatchObject({ kind: "match", evidence: "isrc" });
   });
 
   it.each([{ matchedBy: "linked_video" }, { isrc: "USABC2412346" }, { artist: "Other Artist" }, { duration: 26 }])
   ("rejects recording mismatches in %o", async (patch) => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ success: true, data: { ...result, ...patch } }));
-    await expect(createUnisonLookup(fetcher)(query, new AbortController().signal)).resolves.toEqual({ kind: "no_match" });
+    await expect(lookupResult(patch)).resolves.toEqual({ kind: "no_match" });
   });
 
   it("honors pending and rate-limit responses independently with no implicit retries", async () => {
@@ -202,17 +199,12 @@ describe("Unison recording lookup", () => {
   });
 
   it("requires complete attribution before returning a result", async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
-      success: true, data: { ...result, submitter: { keyId: "../unsafe", displayName: "Fixture Curator" } },
-    }));
-    await expect(createUnisonLookup(fetcher)(query, new AbortController().signal)).resolves.toEqual({ kind: "unavailable" });
+    await expect(lookupResult({ submitter: { keyId: "../unsafe", displayName: "Fixture Curator" } }))
+      .resolves.toEqual({ kind: "unavailable" });
   });
 
   it("does not return an empty transcript as a plain lyric match", async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
-      success: true, data: { ...result, format: "plain", lyrics: "\n  \n" },
-    }));
-    await expect(createUnisonLookup(fetcher)(query, new AbortController().signal)).resolves.toEqual({ kind: "unavailable" });
+    await expect(lookupResult({ format: "plain", lyrics: "\n  \n" })).resolves.toEqual({ kind: "unavailable" });
   });
 
   it("negotiates live revalidation only when the requesting client opts in", async () => {

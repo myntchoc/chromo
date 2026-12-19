@@ -1,9 +1,31 @@
-import { expect, type Page, test } from "@playwright/test";
+import { deferred } from "./fixtures/deferred";
+import { expect, type Page, type Route, test } from "@playwright/test";
 import { createLrclibLookup } from "../../server/lrclib";
 import { defaultPreferences } from "../../shared/contracts";
 import { lyricLookupRequest, unisonLookupRequest } from "../../shared/lyric-lookup";
 import { demoAudio } from "../../src/visualizer/demo";
-import { tagWave } from "./fixtures/tagged-wave";
+import { seekAudio, tagWave } from "./fixtures/tagged-wave";
+import { origin, playlistFixture } from "./fixtures/playlist";
+import { attachWave, lyricUpload } from "./fixtures/media";
+
+function mockLyrics(page: Page, handlers: {
+  lookup?: (route: Route) => Promise<void>;
+  unison?: (route: Route) => Promise<void>;
+  offset?: number;
+}) {
+  return page.route(`${origin}/api/**`, (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === "/api/preferences") return route.fulfill({ json: {
+      ...defaultPreferences, manualLyricOffsetMs: handlers.offset ?? defaultPreferences.manualLyricOffsetMs,
+      preferencesVersion: 0, updatedAt: null,
+    } });
+    if (pathname === "/api/song-overrides") return route.fulfill({ json: { initialized: true, overrides: {} } });
+    if (pathname === "/api/lyrics/capabilities") return route.fulfill({ json: { lrclib: !!handlers.lookup, unison: !!handlers.unison } });
+    if (pathname === "/api/lyrics/lookup" && handlers.lookup) return handlers.lookup(route);
+    if (pathname === "/api/lyrics/unison" && handlers.unison) return handlers.unison(route);
+    return route.fulfill({ status: 404 });
+  });
+}
 
 const overlappingLyrics = `version: '1.0'
 lines:
@@ -28,9 +50,7 @@ lines:
 `;
 
 async function selectFixtureRecording(page: Page) {
-  await page.getByLabel("Audio file", { exact: true }).setInputFiles({
-    name: "fixture.wav", mimeType: "audio/wav", buffer: Buffer.from(await demoAudio(50).arrayBuffer()),
-  });
+  await attachWave(page, "fixture.wav");
   await page.getByLabel("Recording title").fill("Fixture title");
   await page.getByLabel("Artist", { exact: true }).fill("Fixture artist");
   await page.getByLabel("Album", { exact: true }).fill("Fixture album");
@@ -44,21 +64,13 @@ async function openFixtureRecording(page: Page) {
 }
 
 test("uses a reviewed embedded ISRC for an explicit Unison lookup", { tag: "@ci-single-viewport" }, async ({ page }) => {
-  const origin = "http://127.0.0.1:4188";
   const lookups: string[] = [];
-  await page.route(`${origin}/api/**`, (route) => {
+  await mockLyrics(page, { unison: (route) => {
     const request = route.request();
-    const { pathname } = new URL(request.url());
-    if (pathname === "/api/preferences") return route.fulfill({ json: { ...defaultPreferences, preferencesVersion: 0, updatedAt: null } });
-    if (pathname === "/api/song-overrides") return route.fulfill({ json: { initialized: true, overrides: {} } });
-    if (pathname === "/api/lyrics/capabilities") return route.fulfill({ json: { lrclib: false, unison: true } });
-    if (pathname === "/api/lyrics/unison") {
-      lookups.push(unisonLookupRequest.parse(request.postDataJSON()).isrc);
-      return route.fulfill({ json: { kind: "no_match" } });
-    }
-    return route.fulfill({ status: 404 });
-  });
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+    lookups.push(unisonLookupRequest.parse(request.postDataJSON()).isrc);
+    return route.fulfill({ json: { kind: "no_match" } });
+  } });
+  await page.goto(playlistFixture);
   await page.getByRole("link", { name: "Play local audio" }).click();
   const input = page.getByLabel("Audio file", { exact: true });
   const isrc = page.getByLabel("ISRC (optional)", { exact: true });
@@ -86,39 +98,30 @@ test("uses a reviewed embedded ISRC for an explicit Unison lookup", { tag: "@ci-
 });
 
 test("Unison revalidates a cache hit and stops sending its validator after Clear cache", { tag: "@ci-single-viewport" }, async ({ page }) => {
-  const origin = "http://127.0.0.1:4188";
   const etag = '"original-fixture"';
   const validators: (string | undefined)[] = [];
-  let releaseLookup: (() => void) | undefined;
-  const pendingLookup = new Promise<void>((resolve) => { releaseLookup = resolve; });
-  await page.route(`${origin}/api/**`, async (route) => {
+  const { promise: pendingLookup, resolve: releaseLookup } = deferred();
+  await mockLyrics(page, { unison: async (route) => {
     const request = route.request();
-    const { pathname } = new URL(request.url());
-    if (pathname === "/api/preferences") return route.fulfill({ json: { ...defaultPreferences, preferencesVersion: 0, updatedAt: null } });
-    if (pathname === "/api/song-overrides") return route.fulfill({ json: { initialized: true, overrides: {} } });
-    if (pathname === "/api/lyrics/capabilities") return route.fulfill({ json: { lrclib: false, unison: true } });
-    if (pathname === "/api/lyrics/unison") {
-      expect(new URL(request.url()).searchParams.get("include")).toBe("untimed-annotations");
-      validators.push(unisonLookupRequest.parse(request.postDataJSON()).cache?.etag);
-      if (validators.length === 2) return route.fulfill({ json: { kind: "unchanged" } });
-      const match = { kind: "match", id: 17, etag, format: "ttml", evidence: "isrc",
-        lyrics: {
-          kind: "timed", lines: [{ kind: "line", id: "first", text: "A new light across the bay", startMs: 1000, endMs: 3000 }],
-          untimedAnnotations: [{ id: "note", text: "Une lumière sur la baie", language: "fr",
-            lane: { id: "fr", kind: "translation" } }],
-        },
-        credit: { videoId: "abcdefghijk", displayName: "Fixture contributor", keyId: "fixture" },
-      };
-      if (validators.length === 3) {
-        await pendingLookup;
-        await route.fulfill({ json: match }).catch(() => undefined);
-        return;
-      }
-      return route.fulfill({ json: match });
+    expect(new URL(request.url()).searchParams.get("include")).toBe("untimed-annotations");
+    validators.push(unisonLookupRequest.parse(request.postDataJSON()).cache?.etag);
+    if (validators.length === 2) return route.fulfill({ json: { kind: "unchanged" } });
+    const match = { kind: "match", id: 17, etag, format: "ttml", evidence: "isrc",
+      lyrics: {
+        kind: "timed", lines: [{ kind: "line", id: "first", text: "A new light across the bay", startMs: 1000, endMs: 3000 }],
+        untimedAnnotations: [{ id: "note", text: "Une lumière sur la baie", language: "fr",
+          lane: { id: "fr", kind: "translation" } }],
+      },
+      credit: { videoId: "abcdefghijk", displayName: "Fixture contributor", keyId: "fixture" },
+    };
+    if (validators.length === 3) {
+      await pendingLookup;
+      await route.fulfill({ json: match }).catch(() => undefined);
+      return;
     }
-    return route.fulfill({ status: 404 });
-  });
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+    return route.fulfill({ json: match });
+  } });
+  await page.goto(playlistFixture);
   await openFixtureRecording(page);
   const sources = page.getByRole("button", { name: "Lyrics source", exact: true });
   const lookup = page.getByRole("button", { name: "Look up lyrics on Unison" });
@@ -137,7 +140,7 @@ test("Unison revalidates a cache hit and stops sending its validator after Clear
     await page.getByRole("button", { name: "Clear cache", exact: true }).click();
     await expect(page.getByText("Lyric cache cleared.")).toBeVisible();
   } finally {
-    releaseLookup?.();
+    releaseLookup();
   }
 
   await page.getByRole("link", { name: "Library", exact: true }).click();
@@ -162,10 +165,8 @@ test("Settings waits for session restoration before accepting edits", { tag: "@c
 });
 
 test("Settings keeps keyboard focus while a save fails and after retry succeeds", async ({ page }) => {
-  const origin = "http://127.0.0.1:4188";
   const changes: unknown[] = [];
-  let failSave = () => {};
-  const pendingFailure = new Promise<void>((resolve) => { failSave = resolve; });
+  const { promise: pendingFailure, resolve: failSave } = deferred();
   await page.route(`${origin}/api/**`, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -180,7 +181,7 @@ test("Settings keeps keyboard focus while a save fails and after retry succeeds"
     }
     return route.fulfill({ json: { ...defaultPreferences, highContrast: true, preferencesVersion: 1, updatedAt: null } });
   });
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.goto(playlistFixture);
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   const contrast = page.getByRole("checkbox", { name: /High contrast/ });
   await contrast.check();
@@ -208,7 +209,6 @@ test("Settings keeps keyboard focus while a save fails and after retry succeeds"
 });
 
 test("Settings can retry after its session token times out", { tag: "@ci-single-viewport" }, async ({ page }) => {
-  const origin = "http://127.0.0.1:4188";
   let reads = 0;
   await page.route(`${origin}/api/**`, (route) => {
     if (new URL(route.request().url()).pathname === "/api/preferences") {
@@ -248,7 +248,6 @@ test("local audio waits for session restoration before accepting a file", { tag:
 });
 
 test("sign-in restores the canonical playlist link once and waits for an explicit import", async ({ page }) => {
-  const origin = "http://127.0.0.1:4188";
   const fixture = `${origin}/tests/browser/fixtures/playlist-import.html`;
   const canonical = "https://music.apple.com/us/playlist/pl.fixture";
   const requestPaths: string[] = [];
@@ -286,7 +285,6 @@ test("sign-in restores the canonical playlist link once and waits for an explici
 });
 
 test("the export stays available when a signed-in account cannot import a service playlist", { tag: "@ci-single-viewport" }, async ({ page }) => {
-  const origin = "http://127.0.0.1:4188";
   const playlistCalls: string[] = [];
   await page.route(`${origin}/api/playlists/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -295,7 +293,7 @@ test("the export stays available when a signed-in account cannot import a servic
       ? route.fulfill({ json: { spotify: false, youtubePublic: false, youtubePrivate: false, appleCatalog: true, appleLibrary: false } })
       : route.fulfill({ status: 403 });
   });
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.goto(playlistFixture);
   const url = page.getByRole("textbox", { name: "Playlist URL" });
   const submit = page.getByRole("button", { name: "Import playlist", exact: true });
   await url.fill("https://music.apple.com/us/playlist/pl.fixture");
@@ -310,7 +308,6 @@ test("the export stays available when a signed-in account cannot import a servic
 });
 
 test("a signed-in session sees unavailable lyrics providers before sending recording details", { tag: "@ci-single-viewport" }, async ({ page }) => {
-  const origin = "http://127.0.0.1:4188";
   const lookupPaths: string[] = [];
   await page.route(`${origin}/api/**`, (route) => {
     const { pathname, search } = new URL(route.request().url());
@@ -325,7 +322,7 @@ test("a signed-in session sees unavailable lyrics providers before sending recor
     if (pathname.startsWith("/api/lyrics/")) lookupPaths.push(pathname);
     return route.fulfill({ status: 404 });
   });
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.goto(playlistFixture);
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("checkbox", { name: "LRCLIB" })).toHaveAccessibleDescription("Lookup available for your account.");
   const preference = page.getByRole("checkbox", { name: "Unison", exact: true });
@@ -340,15 +337,13 @@ test("a signed-in session sees unavailable lyrics providers before sending recor
   await expect(unison).toHaveAccessibleDescription("Unison lookup is unavailable for this session.");
   await expect(page.getByRole("button", { name: "Look up both sources" })).toHaveCount(0);
   await page.getByRole("dialog").getByRole("button", { name: "Import lyrics", exact: true }).click();
-  await page.getByLabel("Import lyrics for this recording").setInputFiles({
-    name: "offline.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:00.00]Lyrics from this device"),
-  });
+  await page.getByLabel("Import lyrics for this recording").setInputFiles(lyricUpload("offline.lrc",
+    "[00:00.00]Lyrics from this device"));
   await expect(page.getByText("Imported and selected for this track.")).toBeVisible();
   expect(lookupPaths).toEqual([]);
 });
 
 test("protected preview loads settings and plays overlapping LRCLIB lyrics", async ({ page, context, browserName }) => {
-  const origin = "http://127.0.0.1:4188";
   let lrclibCalls = 0;
   let unisonCalls = 0;
   let lookupTime = 0;
@@ -382,7 +377,7 @@ test("protected preview loads settings and plays overlapping LRCLIB lyrics", asy
   });
   const syncedOverrides = page.waitForResponse((response) => response.url() === `${origin}/api/song-overrides` && response.ok());
   await page.clock.install();
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.goto(playlistFixture);
   await syncedOverrides;
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("checkbox", { name: /High contrast/ })).toBeChecked();
@@ -420,10 +415,7 @@ test("protected preview loads settings and plays overlapping LRCLIB lyrics", asy
   await expect(page.getByRole("radio", { name: "LRCLIB", exact: true })).toHaveAccessibleDescription(/Mixed timing/);
   await page.getByRole("button", { name: "Back to lyrics" }).click();
 
-  const seek = (seconds: number) => page.locator("audio").evaluate((audio, time) => {
-    if (!(audio instanceof HTMLAudioElement)) throw new Error("The audio player is missing");
-    audio.currentTime = time;
-  }, seconds);
+  const seek = seekAudio(page);
   await seek(3.1);
   await expect(page.locator('.lyric-active [data-active="true"]')).toHaveText("phrase");
   await expect(page.locator('.lyric-parallel [data-active="true"]')).toHaveText("melody");
@@ -454,23 +446,15 @@ test("protected preview loads settings and plays overlapping LRCLIB lyrics", asy
 });
 
 test("lyric lookup keeps keyboard focus while pending and at the end of a request", async ({ page }) => {
-  const origin = "http://127.0.0.1:4188";
   const calls: string[] = [];
-  let releaseLookup: (() => void) | undefined;
-  const pendingLookup = new Promise<void>((resolve) => { releaseLookup = resolve; });
-  await page.route(`${origin}/api/**`, async (route) => {
-    const { pathname } = new URL(route.request().url());
-    if (pathname === "/api/preferences") return route.fulfill({ json: { ...defaultPreferences, preferencesVersion: 0, updatedAt: null } });
-    if (pathname === "/api/song-overrides") return route.fulfill({ json: { initialized: true, overrides: {} } });
-    if (pathname === "/api/lyrics/capabilities") return route.fulfill({ json: { lrclib: true, unison: true } });
-    if (pathname === "/api/lyrics/lookup" || pathname === "/api/lyrics/unison") {
-      calls.push(pathname);
-      await pendingLookup;
-      return route.fulfill({ json: { kind: "no_match" } });
-    }
-    return route.fulfill({ status: 404 });
-  });
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  const { promise: pendingLookup, resolve: releaseLookup } = deferred();
+  const hold = async (route: Route) => {
+    calls.push(new URL(route.request().url()).pathname);
+    await pendingLookup;
+    return route.fulfill({ json: { kind: "no_match" } });
+  };
+  await mockLyrics(page, { lookup: hold, unison: hold });
+  await page.goto(playlistFixture);
   await openFixtureRecording(page);
   await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
 
@@ -484,7 +468,7 @@ test("lyric lookup keeps keyboard focus while pending and at the end of a reques
     await expect(lookup).toBeFocused();
     await page.keyboard.press("Enter");
   } finally {
-    releaseLookup?.();
+    releaseLookup();
   }
   await expect(page.getByText("LRCLIB returned no match for this recording.")).toBeVisible();
   await expect(lookup).toBeFocused();
@@ -499,19 +483,13 @@ test("lyric lookup keeps keyboard focus while pending and at the end of a reques
 });
 
 test("the player reports no match only after all available lyric lookups miss", { tag: "@ci-single-viewport" }, async ({ page }) => {
-  const origin = "http://127.0.0.1:4188";
   let unisonTimesOut = true;
-  await page.route(`${origin}/api/**`, (route) => {
-    const { pathname } = new URL(route.request().url());
-    if (pathname === "/api/preferences") return route.fulfill({ json: { ...defaultPreferences, preferencesVersion: 0, updatedAt: null } });
-    if (pathname === "/api/song-overrides") return route.fulfill({ json: { initialized: true, overrides: {} } });
-    if (pathname === "/api/lyrics/capabilities") return route.fulfill({ json: { lrclib: true, unison: true } });
-    if (pathname === "/api/lyrics/lookup") return route.fulfill({ json: { kind: "no_match" } });
-    if (pathname === "/api/lyrics/unison") return unisonTimesOut
-      ? route.fulfill({ status: 504, json: { kind: "timeout" } }) : route.fulfill({ json: { kind: "no_match" } });
-    return route.fulfill({ status: 404 });
+  await mockLyrics(page, {
+    lookup: (route) => route.fulfill({ json: { kind: "no_match" } }),
+    unison: (route) => unisonTimesOut
+      ? route.fulfill({ status: 504, json: { kind: "timeout" } }) : route.fulfill({ json: { kind: "no_match" } }),
   });
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+  await page.goto(playlistFixture);
   await openFixtureRecording(page);
 
   const sources = page.getByRole("button", { name: "Lyrics source", exact: true });
@@ -540,21 +518,15 @@ test("the player reports no match only after all available lyric lookups miss", 
 
 for (const action of ["boundary", "pause", "seek"] as const) {
   test(`a better lyric source honors both offsets and upgrades at ${action}`, { tag: "@ci-single-viewport" }, async ({ page }) => {
-    const origin = "http://127.0.0.1:4188";
-    await page.route(`${origin}/api/**`, (route) => {
-      const { pathname } = new URL(route.request().url());
-      if (pathname === "/api/preferences") return route.fulfill({ json: {
-        ...defaultPreferences, manualLyricOffsetMs: -200, preferencesVersion: 0, updatedAt: null,
-      } });
-      if (pathname === "/api/song-overrides") return route.fulfill({ json: { initialized: true, overrides: {} } });
-      if (pathname === "/api/lyrics/capabilities") return route.fulfill({ json: { lrclib: true, unison: true } });
-      if (pathname === "/api/lyrics/lookup") return route.fulfill({ json: { kind: "match", id: 21, format: "lrc", lyrics: {
+    await mockLyrics(page, {
+      offset: -200,
+      lookup: (route) => route.fulfill({ json: { kind: "match", id: 21, format: "lrc", lyrics: {
         kind: "timed", lines: [
           { kind: "line", id: "begin", text: "Leave the light on", startMs: 1000, endMs: 4000 },
           { kind: "line", id: "finish", text: "Morning returns", startMs: 4000, endMs: 5600 },
         ],
-      } } });
-      if (pathname === "/api/lyrics/unison") return route.fulfill({ json: {
+      } } }),
+      unison: (route) => route.fulfill({ json: {
         kind: "match", id: 22, format: "ttml", credit: { videoId: "abcdefghijk", displayName: "Fixture contributor", keyId: "fixture" },
         lyrics: { kind: "timed", lines: [{ kind: "words", id: "begin", startMs: 2000, endMs: 5000, words: [
           { text: "Leave ", startMs: 2000 }, { text: "the ", startMs: 2500 },
@@ -562,10 +534,9 @@ for (const action of ["boundary", "pause", "seek"] as const) {
         ] }, { kind: "words", id: "finish", startMs: 5100, endMs: 9000, words: [
           { text: "Morning ", startMs: 5100 }, { text: "returns", startMs: 6000 },
         ] }] },
-      } });
-      return route.fulfill({ status: 404 });
+      } }),
     });
-    await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+    await page.goto(playlistFixture);
     await openFixtureRecording(page);
     const sources = page.getByRole("button", { name: "Lyrics source", exact: true });
     await sources.click();
@@ -628,7 +599,6 @@ for (const action of ["boundary", "pause", "seek"] as const) {
 }
 
 test("partial LRCLIB timing plays the supplied cues and keeps the complete transcript readable", async ({ page }) => {
-  const origin = "http://127.0.0.1:4188";
   const verse = "A missing verse that still belongs in the full transcript.";
   const lookup = createLrclibLookup(async () => Response.json({
     id: 101, trackName: "Fixture title", artistName: "Fixture artist", albumName: "Fixture album",
@@ -636,19 +606,12 @@ test("partial LRCLIB timing plays the supplied cues and keeps the complete trans
     syncedLyrics: "[00:01]First phrase\n[00:11]Closing phrase",
     plainLyrics: `First phrase\n${verse}\nClosing phrase`,
   }));
-  await page.route(`${origin}/api/**`, async (route) => {
+  await mockLyrics(page, { lookup: async (route) => {
     const request = route.request();
-    const { pathname } = new URL(request.url());
-    if (pathname === "/api/preferences") return route.fulfill({ json: { ...defaultPreferences, preferencesVersion: 0, updatedAt: null } });
-    if (pathname === "/api/song-overrides") return route.fulfill({ json: { initialized: true, overrides: {} } });
-    if (pathname === "/api/lyrics/capabilities") return route.fulfill({ json: { lrclib: true, unison: false } });
-    if (pathname === "/api/lyrics/lookup") {
-      const recording = lyricLookupRequest.parse(request.postDataJSON());
-      return route.fulfill({ json: await lookup(recording, AbortSignal.timeout(2000)) });
-    }
-    return route.fulfill({ status: 404 });
-  });
-  await page.goto(`${origin}/tests/browser/fixtures/playlist-import.html`);
+    const recording = lyricLookupRequest.parse(request.postDataJSON());
+    return route.fulfill({ json: await lookup(recording, AbortSignal.timeout(2000)) });
+  } });
+  await page.goto(playlistFixture);
   await openFixtureRecording(page);
   await page.getByRole("button", { name: "Lyrics source", exact: true }).click();
   await page.getByRole("button", { name: "Look up lyrics on LRCLIB" }).click();

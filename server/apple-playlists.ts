@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { appleMusicTrackUrl, applePlaylistAlbumReference, applePlaylistArtwork, type ExportedPlaylist, type PlaylistLink } from "../shared/playlists";
-import { maxPlaylistPagesPerRequest, playlistBatchBudgetMs, type PlaylistImport, type PlaylistImportError } from "./playlist-import";
+import { maxPlaylistPagesPerRequest, playlistBatchBudgetMs, playlistRequest, type PlaylistImport, type PlaylistImportError } from "./playlist-import";
 
 const appleOrigin = "https://api.music.apple.com";
 const pageSize = 250;
@@ -28,30 +28,7 @@ const tracksPage = z.object({
   })).max(pageSize),
   next: z.string().min(1).max(2048).optional(),
 });
-type AppleResponse = { kind: "ok"; payload: unknown } | { kind: "error"; code: PlaylistImportError };
 type AppleLink = Extract<PlaylistLink, { provider: "apple" }>;
-
-async function appleRequest(target: URL, token: string, fetcher: typeof fetch, signal: AbortSignal, musicUserToken?: string): Promise<AppleResponse> {
-  try {
-    const response = await fetcher(target, {
-      headers: {
-        accept: "application/json",
-        authorization: `Bearer ${token}`,
-        ...(musicUserToken ? { "music-user-token": musicUserToken } : {}),
-      },
-      redirect: "error",
-      signal,
-    });
-    if (response.ok) return { kind: "ok", payload: await response.json() };
-    if (response.status === 401) return { kind: "error", code: "provider_credentials_rejected" };
-    if (response.status === 403) return { kind: "error", code: "playlist_forbidden" };
-    if (response.status === 404) return { kind: "error", code: "playlist_not_found" };
-    if (response.status === 429) return { kind: "error", code: "provider_rate_limited" };
-  } catch {
-    return { kind: "error", code: "provider_unavailable" };
-  }
-  return { kind: "error", code: "provider_unavailable" };
-}
 
 function nextOffset(next: string, tracksPath: string, offset: number) {
   if (!next.startsWith(`${tracksPath}?`)) return null;
@@ -74,7 +51,11 @@ export async function importApplePlaylist(
   const rootPath = library ? `/v1/me/library/playlists/${id}` : `/v1/catalog/${encodeURIComponent(link.storefront)}/playlists/${id}`;
   const trackTypes = library ? ["library-songs", "library-music-videos"] : ["songs", "music-videos"];
   const root = new URL(rootPath, appleOrigin);
-  const result = await appleRequest(root, token, fetcher, signal, musicUserToken);
+  const request = (target: URL) => playlistRequest(target, {
+    headers: { accept: "application/json", authorization: `Bearer ${token}`, ...(musicUserToken && { "music-user-token": musicUserToken }) },
+    signal,
+  }, fetcher, { unauthorized: "provider_credentials_rejected" });
+  const result = await request(root);
   if (result.kind === "error") return result;
   const metadata = playlistMetadata.safeParse(result.payload);
   if (!metadata.success) return { kind: "error", code: "provider_unavailable" };
@@ -97,7 +78,7 @@ export async function importApplePlaylist(
     const target = new URL(tracksPath, appleOrigin);
     target.searchParams.set("limit", String(library ? 100 : pageSize));
     if (offset) target.searchParams.set("offset", String(offset));
-    const response = await appleRequest(target, token, fetcher, signal, musicUserToken);
+    const response = await request(target);
     if (response.kind === "error") return partialOrError(response.code);
     const parsed = tracksPage.safeParse(response.payload);
     if (!parsed.success) return partialOrError("provider_unavailable");

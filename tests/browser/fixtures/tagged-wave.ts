@@ -1,3 +1,12 @@
+import type { Page } from "@playwright/test";
+
+export function seekAudio(page: Page) {
+  return (seconds: number) => page.locator("audio").evaluate((audio, time) => {
+    if (!(audio instanceof HTMLAudioElement)) throw new Error("The audio player is missing");
+    audio.currentTime = time;
+  }, seconds);
+}
+
 export function tagWave(audio: Buffer, ...tags: [string, Buffer][]) {
   const data = Buffer.concat(tags.flatMap(([frameId, bytes]) => {
     const frame = Buffer.alloc(10);

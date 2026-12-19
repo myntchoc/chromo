@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { publisherAlbumUrl } from "../shared/open-album-artwork";
 import type { ExportedPlaylist, PlaylistEntry } from "../shared/playlists";
-import { maxPlaylistPagesPerRequest, playlistBatchBudgetMs, type PlaylistImport, type PlaylistImportError } from "./playlist-import";
+import { maxPlaylistPagesPerRequest, playlistBatchBudgetMs, playlistRequest, type PlaylistImport, type PlaylistImportError } from "./playlist-import";
 
 const youtubeEndpoint = "https://www.googleapis.com/youtube/v3/";
 const entryFields = z.object({
@@ -35,45 +35,32 @@ const videoDetails = z.object({
 const videosPage = z.object({ items: z.array(videoDetails).max(50) });
 const youtubeError = z.object({ error: z.object({ errors: z.array(z.object({ reason: z.string() })) }) });
 
-type YoutubeResponse = { kind: "ok"; payload: unknown } | { kind: "error"; code: PlaylistImportError };
 type VideoDetails = z.infer<typeof videoDetails>;
 type YoutubeCredential = string | { accessToken: string };
 type PlaylistRow = { entry: PlaylistEntry; ownerChannelId?: string };
 
-async function youtubeRequest(
+function youtubeRequest(
   resource: "playlists" | "playlistItems" | "videos", params: Record<string, string>,
   credential: YoutubeCredential, fetcher: typeof fetch, signal: AbortSignal,
-): Promise<YoutubeResponse> {
+) {
   const target = new URL(resource, youtubeEndpoint);
   target.search = new URLSearchParams(params).toString();
   const auth: Record<string, string> = { accept: "application/json" };
   if (typeof credential === "string") auth["x-goog-api-key"] = credential;
   else auth.authorization = `Bearer ${credential.accessToken}`;
-  try {
-    const response = await fetcher(target, {
-      headers: auth,
-      redirect: "error",
-      signal,
-    });
-    if (response.ok) return { kind: "ok", payload: await response.json() };
-    if (response.status === 401 && typeof credential !== "string") return { kind: "error", code: "youtube_reauthorize" };
-    if (response.status === 429) return { kind: "error", code: "provider_rate_limited" };
-    if (response.status === 404) return { kind: "error", code: "playlist_not_found" };
-    if (response.status === 403) {
-      const detail = youtubeError.safeParse(await response.json().catch(() => undefined));
-      const reasons = detail.success ? detail.data.error.errors.map(({ reason }) => reason) : [];
-      if (reasons.some((reason) => ["quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded"].includes(reason))) {
-        return { kind: "error", code: "provider_rate_limited" };
-      }
-      if (reasons.some((reason) => ["accessNotConfigured", "keyInvalid", "ipRefererBlocked"].includes(reason))) {
-        return { kind: "error", code: "provider_unavailable" };
-      }
-      return { kind: "error", code: "playlist_forbidden" };
-    }
-  } catch {
-    return { kind: "error", code: "provider_unavailable" };
+  return playlistRequest(target, { headers: auth, signal }, fetcher, {
+    unauthorized: typeof credential === "string" ? "provider_unavailable" : "youtube_reauthorize", forbidden: youtubeForbidden,
+  });
+}
+
+async function youtubeForbidden(response: Response): Promise<PlaylistImportError> {
+  const detail = youtubeError.safeParse(await response.json().catch(() => undefined));
+  const reasons = detail.success ? detail.data.error.errors.map(({ reason }) => reason) : [];
+  if (reasons.some((reason) => ["quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded"].includes(reason))) {
+    return "provider_rate_limited";
   }
-  return { kind: "error", code: "provider_unavailable" };
+  return reasons.some((reason) => ["accessNotConfigured", "keyInvalid", "ipRefererBlocked"].includes(reason))
+    ? "provider_unavailable" : "playlist_forbidden";
 }
 
 function durationMs(value: string | undefined) {

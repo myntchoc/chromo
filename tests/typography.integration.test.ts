@@ -154,6 +154,22 @@ it("lists only active, deliverable display faces approved for cover analysis", a
   expect(result.fonts[0]?.hash).toBe(asset);
 });
 
+it("uses only active local faces for provider-independent procedural titles", async () => {
+  const key = "procedural.serif";
+  const { reference, scopedRelease } = await fixtureEdition("direction.ink", "Ink", "5", "Authored ink direction");
+  const release = { ...scopedRelease, direction: { ...neutralDirection, material: "ink" as const } };
+  await db.update(typographyEditions).set({ release }).where(eq(typographyEditions.key, release.key));
+  const open = await fixtureFont();
+  cleanupFonts([key]);
+  await db.insert(typographyCatalog).values({ ...open, key, entry: { ...open.entry, classification: "serif", remoteHash: withheld } });
+  for (const active of [true, false]) for (const renderHash of [asset, null]) {
+    await updateFont(key, { active, renderHash });
+    const title = (await repo.profile(reference))?.roles["album-title"];
+    expect(title?.method).toBe("procedural");
+    expect(title?.font?.id).toBe(active && renderHash ? key : undefined);
+  }
+});
+
 it("searches and fetches pinned licensed fonts on demand without storing their binaries", async () => {
   const bytes = Uint8Array.of(0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
   const hash = createHash("sha256").update(bytes).digest("hex");

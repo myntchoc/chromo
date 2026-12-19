@@ -432,17 +432,22 @@ describe("playlist import availability", () => {
       YOUTUBE_DATA_API_KEY: undefined, APPLE_MUSIC_WEB_DEVELOPER_TOKEN: configured.APPLE_MUSIC_DEVELOPER_TOKEN })).json())
       .toEqual({ ...disabled, spotify: true, youtubePrivate: true, appleCatalog: true });
     const production = { ...productionEnv(configured, canonical), ALLOWED_ORIGINS: configured.ALLOWED_ORIGINS };
-    expect(await (await call("user_alice", canonical, production)).json()).toEqual(disabled);
-    const optedInSpotify: Env = { ...production, ENABLE_SPOTIFY_PLAYLIST_IMPORT: "true" };
-    expect(await (await call("user_alice", canonical, optedInSpotify)).json()).toEqual({ ...disabled, spotify: true });
-    expect(await (await call("user_bob", canonical, optedInSpotify)).json()).toEqual(disabled);
-    expect(await (await call("user_alice", alternate, optedInSpotify)).json()).toEqual(disabled);
-    expect(await (await call("user_alice", canonical, { ...optedInSpotify, SPOTIFY_CLIENT_ID: undefined })).json()).toEqual(disabled);
-    const publicYouTube: Env = { ...production, ENABLE_PUBLIC_YOUTUBE_IMPORT: "true" };
-    expect(await (await call("user_alice", canonical, publicYouTube)).json()).toEqual({ ...disabled, youtubePublic: true });
-    expect(await (await call("user_bob", canonical, publicYouTube)).json()).toEqual({ ...disabled, youtubePublic: true });
-    expect(await (await call("user_alice", canonical, { ...publicYouTube, YOUTUBE_DATA_API_KEY: undefined })).json())
-      .toEqual(disabled);
+    const spotify = { ...production, ENABLE_SPOTIFY_PLAYLIST_IMPORT: "true" };
+    const youtube = { ...production, ENABLE_PUBLIC_YOUTUBE_IMPORT: "true" };
+    for (const [bindings, ownerSpotify, youtubePublic] of [
+      [production, false, false], [spotify, true, false], [youtube, false, true],
+      [{ ...spotify, ENABLE_PUBLIC_YOUTUBE_IMPORT: "true" }, true, true],
+      [{ ...spotify, SPOTIFY_CLIENT_ID: undefined }, false, false],
+      [{ ...youtube, YOUTUBE_DATA_API_KEY: undefined }, false, false],
+    ] as const) {
+      for (const user of ["user_alice", "user_bob"]) for (const at of [canonical, alternate]) {
+        const response = await call(user, at, bindings);
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          ...disabled, youtubePublic, spotify: ownerSpotify && user === "user_alice" && at === canonical,
+        });
+      }
+    }
     expect(external).not.toHaveBeenCalled();
     expect(database).not.toHaveBeenCalled();
   });
@@ -1061,24 +1066,30 @@ describe("Account demo song overrides", () => {
 
 describe("Studio preference client on the existing account API", () => {
   it("releases both account settings requests at the deadline before a delayed token arrives", async () => {
-    let deliver: ((token: string) => void) | undefined;
-    const tokenResult = new Promise<string>((resolve) => { deliver = resolve; });
-    const controller = new AbortController();
-    const deadline = new DOMException("Deadline reached", "TimeoutError");
-    const transport = vi.fn<typeof fetch>();
-    const errors: unknown[] = [];
-    const calls = [
-      accountPreferences(() => tokenResult, controller.signal, { reducedMotion: true }, transport),
-      accountSongOverrides(() => tokenResult, controller.signal, undefined, transport),
-    ].map((call) => call.catch((error: unknown) => { errors.push(error); }));
-    controller.abort(deadline);
-    try {
-      await vi.waitFor(() => expect([...errors]).toEqual([deadline, deadline]), { timeout: 200 });
-    } finally {
-      deliver?.("late-fixture-token");
-      await Promise.all(calls);
+    for (const timing of ["before", "during", "after a microtask"]) {
+      let deliver!: (token: string) => void;
+      const tokenResult = new Promise<string>((resolve) => { deliver = resolve; });
+      const getToken = vi.fn(() => tokenResult);
+      const controller = new AbortController();
+      const deadline = new DOMException("Deadline reached", "TimeoutError");
+      const transport = vi.fn<typeof fetch>();
+      if (timing === "before") controller.abort(deadline);
+      const errors: unknown[] = [];
+      const calls = [
+        accountPreferences(getToken, controller.signal, { reducedMotion: true }, transport),
+        accountSongOverrides(getToken, controller.signal, undefined, transport),
+      ].map((call) => call.catch((error: unknown) => { errors.push(error); }));
+      if (timing === "after a microtask") await Promise.resolve();
+      controller.abort(deadline);
+      try {
+        await vi.waitFor(() => expect([...errors]).toEqual([deadline, deadline]), { timeout: 200 });
+      } finally {
+        deliver("late-fixture-token");
+        await Promise.all(calls);
+      }
+      expect(getToken).toHaveBeenCalledTimes(timing === "before" ? 0 : 2);
+      expect(transport).not.toHaveBeenCalled();
     }
-    expect(transport).not.toHaveBeenCalled();
   });
 
   it("reads and saves the user's settings with a field-level PATCH and leaves unrelated fields alone", async () => {

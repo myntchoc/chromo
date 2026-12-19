@@ -9,6 +9,7 @@ import { applePlaylistAlbumReference, playlistImportResult, type PlaylistImportR
 import { readSessionToken } from "../src/session-token";
 import { matchesExportDuration } from "../src/studio/local-audio-duration";
 import { mockFetch } from "./mock-fetch";
+import { testStorage } from "./mock-storage";
 
 const id = "PL0123456789_abcdef";
 const youtube = `https://music.youtube.com/playlist?list=${id}`;
@@ -445,14 +446,6 @@ describe("Spotify authorization transaction", () => {
   const id = "37i9dQZF1DXcBWIGoYBM5M";
   const client = "abcdef0123456789abcdef0123456789";
   const origin = "http://127.0.0.1:8788";
-  function tabStorage() {
-    const values = new Map<string, string>();
-    return {
-      setItem: (key: string, value: string) => { values.set(key, value); },
-      getItem: (key: string) => values.get(key) ?? null,
-      removeItem: (key: string) => { values.delete(key); },
-    };
-  }
 
   it("uses exact redirect URIs and consumes a matching PKCE callback only once", async () => {
     const redirected = spotifyRedirect(origin);
@@ -465,7 +458,7 @@ describe("Spotify authorization transaction", () => {
     const authorized = trustedSpotifyAuthorization({ url }, transaction.state, challenge);
     expect(authorized.searchParams.get("redirect_uri")).toBe(redirected);
     expect(authorized.searchParams.get("scope")).toBe("playlist-read-private playlist-read-collaborative");
-    const browser = tabStorage();
+    const browser = testStorage();
     rememberSpotifyImport(transaction, browser);
     const callback = new URLSearchParams({ state: transaction.state, code: "fixture-code" });
     expect(consumeSpotifyImport(callback, "sess_fixture", browser)).toEqual({
@@ -482,7 +475,7 @@ describe("Spotify authorization transaction", () => {
     const { transaction, challenge } = await prepareSpotifyImport(album.id, "sess_fixture", undefined, "album");
     const url = spotifyAuthorization(client, `${origin}/import/spotify`, transaction.state, challenge, "album");
     expect(trustedSpotifyAuthorization({ url }, transaction.state, challenge).searchParams.has("scope")).toBe(false);
-    const browser = tabStorage();
+    const browser = testStorage();
     rememberSpotifyImport(transaction, browser);
     const callback = new URLSearchParams({ state: transaction.state, code: "fixture-code" });
     expect(consumeSpotifyImport(callback, "sess_fixture", browser).url).toBe(albumUrl);
@@ -490,7 +483,7 @@ describe("Spotify authorization transaction", () => {
 
   it("binds authorization to the started session, state, and expiry and rejects an unexpected destination", async () => {
     const { transaction, challenge } = await prepareSpotifyImport(id, "sess_fixture");
-    const browser = tabStorage();
+    const browser = testStorage();
     const callback = new URLSearchParams({ state: transaction.state, code: "fixture-code" });
     rememberSpotifyImport(transaction, browser);
     expect(() => consumeSpotifyImport(callback, "sess_other", browser)).toThrow(/does not match/);
@@ -511,7 +504,7 @@ describe("Spotify authorization transaction", () => {
       completion: "partial",
     } satisfies PlaylistImportResult;
     const { transaction } = await prepareSpotifyImport(id, "sess_fixture", previous);
-    const browser = tabStorage();
+    const browser = testStorage();
     const denied = new URLSearchParams({ state: transaction.state, error: "access_denied" });
     expect(() => rememberSpotifyImport({ ...transaction, playlistId: "0".repeat(22) }, browser)).toThrow();
     rememberSpotifyImport(transaction, browser);

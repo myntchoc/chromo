@@ -13,6 +13,7 @@ import { type LyricCandidate, playbackLyrics, selectLyrics } from "../src/visual
 import { changeSourceOffset, sourceOffset } from "../src/visualizer/source-options";
 import { readStoredSongOptions, saveStoredSongOptions, songOptionsPrefix } from "../src/studio/song-options";
 import { activeLineIndex, activeWordIndex, lineStart, lineText, lyricsTier, type LyricLine, type Lyrics, soundingLineIndex, vocalLinesByLane } from "../shared/lyric-timeline";
+import { testStorage } from "./mock-storage";
 
 describe("embedded lyric timing", () => {
   it("preserves authored word timestamps and attributes the source to the selected playback asset", () => {
@@ -349,16 +350,7 @@ describe("normalized JSON lyric import", () => {
 });
 
 describe("song timing preferences in browser storage", () => {
-  function testStorage() {
-    const entries = new Map<string, string>();
-    return {
-      entries,
-      getItem: (key: string) => entries.get(key) ?? null,
-      setItem: (key: string, value: string) => { entries.set(key, value); },
-      removeItem: (key: string) => { entries.delete(key); },
-    };
-  }
-
+  const scope = songOptionsPrefix();
   const [track] = demoTracks;
   const [word, line] = demoSources(track);
   if (!word || !line) throw new Error("Expected both bundled lyric editions");
@@ -383,19 +375,17 @@ describe("song timing preferences in browser storage", () => {
 
   it("isolates recordings, browser guests, and signed-in accounts", () => {
     const storage = testStorage();
-    const guest = songOptionsPrefix();
     const account = songOptionsPrefix("user_fixture");
-    saveStoredSongOptions(storage, guest, track.id, {}, { pin: line.id, offsets: { [line.id]: 0 } });
+    saveStoredSongOptions(storage, scope, track.id, {}, { pin: line.id, offsets: { [line.id]: 0 } });
     saveStoredSongOptions(storage, account, track.id, {}, { offsets: { [word.id]: 140 } });
-    expect(readStoredSongOptions(storage, guest, track.id)).toEqual({ pin: line.id, offsets: { [line.id]: 0 } });
+    expect(readStoredSongOptions(storage, scope, track.id)).toEqual({ pin: line.id, offsets: { [line.id]: 0 } });
     expect(readStoredSongOptions(storage, account, track.id)).toEqual({ pin: undefined, offsets: { [word.id]: 140 } });
-    expect(readStoredSongOptions(storage, guest, "window-open").pin).toBeUndefined();
+    expect(readStoredSongOptions(storage, scope, "window-open").pin).toBeUndefined();
     expect(storage.entries.size).toBe(3);
   });
 
   it("merges independent edits from stale tabs and clears the intended result only", () => {
     const storage = testStorage();
-    const scope = songOptionsPrefix();
     saveStoredSongOptions(storage, scope, track.id, {}, { pin: line.id, offsets: { [line.id]: 100 } });
     saveStoredSongOptions(storage, scope, track.id, {}, { offsets: { [word.id]: -300 } });
     const saved = readStoredSongOptions(storage, scope, track.id);
@@ -407,7 +397,6 @@ describe("song timing preferences in browser storage", () => {
 
   it("persists a theme independently from timing and restores automatic without deleting a source pin", () => {
     const storage = testStorage();
-    const scope = songOptionsPrefix();
     saveStoredSongOptions(storage, scope, track.id, {}, { theme: "afterimage" });
     saveStoredSongOptions(storage, scope, track.id, {}, { pin: line.id, offsets: { [line.id]: 120 } });
     const saved = readStoredSongOptions(storage, scope, track.id);
@@ -419,7 +408,6 @@ describe("song timing preferences in browser storage", () => {
 
   it("keeps imported and embedded lyrics out of persistent overrides", () => {
     const storage = testStorage();
-    const scope = songOptionsPrefix();
     const importedLyricId = "local-file-fixture";
     saveStoredSongOptions(storage, scope, track.id, {}, {
       pin: importedLyricId, offsets: { [importedLyricId]: 90 },
@@ -435,7 +423,6 @@ describe("song timing preferences in browser storage", () => {
 
   it("ignores invalid browser state and clamps timing adjustments", () => {
     const storage = testStorage();
-    const scope = songOptionsPrefix();
     const key = scope + track.id;
     storage.setItem(`${key}:pin`, "__proto__");
     storage.setItem(`${key}:offset:${word.id}`, "30001");

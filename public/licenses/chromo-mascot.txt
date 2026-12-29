@@ -1,0 +1,10 @@
+Chromo mascot artwork
+
+All rights reserved. The Chromo mascot design and artwork, including every
+size of the icon in /favicon.ico, are proprietary. The MIT License for
+Chromo's code and documentation excludes this artwork.
+
+Except where applicable law or separate terms permit, copying, modifying,
+redistributing or using the artwork requires prior written permission from
+the rights holder. Replace the icon with your own before distributing a
+build or publishing a site unless you have permission to use it.

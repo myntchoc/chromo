@@ -1,5 +1,11 @@
 version: 2
 updates:
+  - package-ecosystem: pip
+    directory: /typography
+    schedule:
+      interval: weekly
+    # Keep security updates enabled without routine version bumps to the pinned OCR stack.
+    open-pull-requests-limit: 0
   - package-ecosystem: npm
     directory: /
     schedule:

@@ -40,12 +40,31 @@ commands:
           name: Install locked npm dependencies
           command: npm ci --no-audit --no-fund
 
-  attach-guest:
+  build-guest-assets:
     steps:
-      - attach_workspace:
-          at: .
       - run:
-          name: Require the shared guest build
+          name: Build the credential-free guest assets
+          command: node --input-type=module -e 'import { buildPagesAssets } from "./scripts/pages-build-assets.mjs"; await buildPagesAssets("output/guest", "local", "");'
+
+  prepare-guest:
+    parameters:
+      suite:
+        type: enum
+        enum: [smoke, release]
+    steps:
+      - when:
+          condition:
+            equal: [smoke, << parameters.suite >>]
+          steps:
+            - build-guest-assets
+      - when:
+          condition:
+            equal: [release, << parameters.suite >>]
+          steps:
+            - attach_workspace:
+                at: .
+      - run:
+          name: Require the guest build
           command: test -s output/guest/index.html
 
 jobs:
@@ -54,14 +73,16 @@ jobs:
     steps:
       - checkout
       - install-node-dependencies
-      - run:
-          name: Build the credential-free guest assets
-          command: node --input-type=module -e 'import { buildPagesAssets } from "./scripts/pages-build-assets.mjs"; await buildPagesAssets("output/guest", "local", "");'
+      - build-guest-assets
       - persist_to_workspace:
           root: .
           paths: [output/guest]
 
   checks:
+    parameters:
+      suite:
+        type: enum
+        enum: [smoke, release]
     executor: node
     steps:
       - checkout
@@ -70,7 +91,8 @@ jobs:
       - run: npm run lint
       - run: npm run db:check
       - run: circleci testsuite run "JavaScript"
-      - attach-guest
+      - prepare-guest:
+          suite: << parameters.suite >>
       - run: CHROMO_GUEST_ASSETS=output/guest npm run test:pages
       - run: npm run test:pages -- --preview
 
@@ -103,6 +125,10 @@ jobs:
       suite:
         type: enum
         enum: [smoke, release]
+      nodes:
+        type: integer
+        default: 1
+    parallelism: << parameters.nodes >>
     executor: node
     environment:
       LP_NUM_THREADS: "1"
@@ -116,7 +142,8 @@ jobs:
     steps:
       - checkout
       - install-node-dependencies
-      - attach-guest
+      - prepare-guest:
+          suite: << parameters.suite >>
       - run:
           name: Install Playwright browser and Linux dependencies
           command: ./node_modules/.bin/playwright install --with-deps --only-shell "$BROWSER_ENGINE"
@@ -129,15 +156,28 @@ jobs:
               args+=(--project="$project")
             done
             suite="$BROWSER_SUITE"
+            workers=2
             if [[ "$suite" == smoke ]]; then
+              workers=1
               args+=(--grep=@ci-smoke)
             elif [[ "$BROWSER_FULL_MATRIX" == true ]]; then
               suite=full
             else
               export CHROMO_BROWSER_RELEASE_MATRIX=1
             fi
-            npm run test:browser -- --reporter=dot,json,junit --workers=1 "${args[@]}"
-            node scripts/check-circleci-browser.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE" "$suite" "${projects[@]}"
+            if [[ "$CIRCLE_NODE_TOTAL" == 2 ]]; then
+              if [[ "${CIRCLE_NODE_INDEX:-0}" == 0 ]]; then
+                args+=(--grep-invert='@ci-single-viewport\b')
+              else
+                args+=(--grep='@ci-single-viewport\b')
+              fi
+            fi
+            npm run test:browser -- --reporter=dot,json,junit --workers="$workers" "${args[@]}"
+            if [[ "${CIRCLE_NODE_INDEX:-0}" == 0 ]]; then
+              node scripts/check-circleci-browser.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE" "$suite" "${projects[@]}"
+            else
+              node -e 'require("node:assert")(require("./" + process.env.PLAYWRIGHT_JSON_OUTPUT_FILE).stats.expected > 0, "No tagged tests passed")'
+            fi
       - store_test_results:
           path: output/playwright-junit.xml
       - store_artifacts:
@@ -243,9 +283,8 @@ workflows:
   pr-verification:
     when: not pipeline.parameters.typography-benchmark and not pipeline.parameters.full-browser and not pipeline.parameters.release-browser and not (pipeline.event.name == "push" and (pipeline.git.branch == "main" or pipeline.git.branch == "dev"))
     jobs:
-      - build-guest
       - checks:
-          requires: [build-guest]
+          suite: smoke
       - typography
       - repo-security
       - browser:
@@ -253,13 +292,11 @@ workflows:
           engine: chromium
           projects: chromium-desktop
           suite: smoke
-          requires: [build-guest]
       - browser:
           name: smoke-webkit
           engine: webkit
           projects: webkit-mobile
           suite: smoke
-          requires: [build-guest]
       - verify:
           requires: [checks, typography, repo-security, smoke-chromium, smoke-webkit]
 
@@ -268,35 +305,73 @@ workflows:
     jobs:
       - build-guest
       - checks:
+          suite: release
           requires: [build-guest]
       - typography
       - repo-security
       - browser:
-          name: chromium-desktop-compact
-          engine: chromium
-          projects: chromium-desktop chromium-compact
-          suite: release
-          requires: [checks, typography, repo-security]
-      - browser:
-          name: chromium-tablet-mobile
-          engine: chromium
-          projects: chromium-tablet chromium-mobile
-          suite: release
-          requires: [checks, typography, repo-security]
-      - browser:
-          name: webkit-desktop-compact
+          name: webkit-mobile
+          nodes: 2
           engine: webkit
-          projects: webkit-desktop webkit-compact
+          projects: webkit-mobile
           suite: release
-          requires: [checks, typography, repo-security]
+          requires: [build-guest]
       - browser:
-          name: webkit-tablet-mobile
+          name: webkit-desktop
           engine: webkit
-          projects: webkit-tablet webkit-mobile
+          projects: webkit-desktop
           suite: release
-          requires: [checks, typography, repo-security]
+          requires: [build-guest]
+      - browser:
+          name: webkit-compact
+          engine: webkit
+          projects: webkit-compact
+          suite: release
+          requires: [build-guest]
+      - browser:
+          name: webkit-tablet
+          engine: webkit
+          projects: webkit-tablet
+          suite: release
+          requires: [build-guest]
+      - browser:
+          name: chromium-desktop
+          nodes: 2
+          engine: chromium
+          projects: chromium-desktop
+          suite: release
+          requires: [build-guest]
+      - browser:
+          name: chromium-compact
+          engine: chromium
+          projects: chromium-compact
+          suite: release
+          requires: [build-guest]
+      - browser:
+          name: chromium-tablet
+          engine: chromium
+          projects: chromium-tablet
+          suite: release
+          requires: [build-guest]
+      - browser:
+          name: chromium-mobile
+          engine: chromium
+          projects: chromium-mobile
+          suite: release
+          requires: [build-guest]
       - verify:
-          requires: [chromium-desktop-compact, chromium-tablet-mobile, webkit-desktop-compact, webkit-tablet-mobile]
+          requires:
+            - checks
+            - typography
+            - repo-security
+            - webkit-mobile
+            - webkit-desktop
+            - webkit-compact
+            - webkit-tablet
+            - chromium-desktop
+            - chromium-compact
+            - chromium-tablet
+            - chromium-mobile
       - build-candidate:
           name: build-preview-candidate
           target: preview

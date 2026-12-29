@@ -103,6 +103,10 @@ jobs:
       suite:
         type: enum
         enum: [smoke, release]
+      nodes:
+        type: integer
+        default: 1
+    parallelism: << parameters.nodes >>
     executor: node
     environment:
       LP_NUM_THREADS: "1"
@@ -138,8 +142,19 @@ jobs:
             else
               export CHROMO_BROWSER_RELEASE_MATRIX=1
             fi
+            if [[ "$CIRCLE_NODE_TOTAL" == 2 ]]; then
+              if [[ "${CIRCLE_NODE_INDEX:-0}" == 0 ]]; then
+                args+=(--grep-invert='@ci-single-viewport\b')
+              else
+                args+=(--grep='@ci-single-viewport\b')
+              fi
+            fi
             npm run test:browser -- --reporter=dot,json,junit --workers="$workers" "${args[@]}"
-            node scripts/check-circleci-browser.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE" "$suite" "${projects[@]}"
+            if [[ "${CIRCLE_NODE_INDEX:-0}" == 0 ]]; then
+              node scripts/check-circleci-browser.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE" "$suite" "${projects[@]}"
+            else
+              node -e 'require("node:assert")(require("./" + process.env.PLAYWRIGHT_JSON_OUTPUT_FILE).stats.expected > 0, "No tagged tests passed")'
+            fi
       - store_test_results:
           path: output/playwright-junit.xml
       - store_artifacts:
@@ -275,6 +290,7 @@ workflows:
       - repo-security
       - browser:
           name: webkit-mobile
+          nodes: 2
           engine: webkit
           projects: webkit-mobile
           suite: release
@@ -299,6 +315,7 @@ workflows:
           requires: [build-guest]
       - browser:
           name: chromium-desktop
+          nodes: 2
           engine: chromium
           projects: chromium-desktop
           suite: release

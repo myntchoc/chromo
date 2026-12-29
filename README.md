@@ -102,3 +102,5 @@ See the [architecture decisions](docs/adr) and [Figma frame references](docs/FIG
 ## Contributing and license
 
 External contributions are closed for now. Approved contributors use the [maintainer workflow](CONTRIBUTING.md). The checked-in code and docs are under the [MIT License](LICENSE). See the [security policy](SECURITY.md) and [asset policy](docs/ASSETS.md).
+
+The [Chromo mascot and favicon](public/licenses/chromo-mascot.txt) are proprietary. Replace `public/favicon.ico` with your own icon before publishing a site or distributing a build unless you have permission to use the artwork.

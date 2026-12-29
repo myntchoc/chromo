@@ -37,7 +37,9 @@ To check suite changes locally, install dependencies as in the CI job and instal
 
 The legacy Actions production trigger is retired. Each trusted `main` push builds a production candidate and deploys it automatically after the build and the release browser gate pass. The build only receives the target Clerk publishable key. It compiles Pages Functions using the pinned Wrangler version and the repository's compatibility date and flags. Local smoke exercises the compiled Worker, routes and entry asset hash, plus preview access where applicable. The job hands over the candidate and hash manifest through the workflow workspace. The deploy job checks the manifest, Cloudflare settings, and branch tip before passing the tested bundle to Wrangler with `--no-bundle`. The hosted smoke then checks the deployment SHA and bindings and verifies the served entry asset. Production retains rollback to the previous healthy deployment.
 
-Create four project-restricted contexts, one build and one deploy context for each target. Add only `VITE_CLERK_PUBLISHABLE_KEY` to each build context. Use the same key as the target Pages runtime.
+Use four project-restricted contexts, one build and one deploy context for each target. Add only `VITE_CLERK_PUBLISHABLE_KEY` to each build context. Use the same key as the target Pages runtime.
+
+The table describes the scripts on `main`. The guest preview on `dev` at `2d407236` checks the branch tip using the CircleCI checkout and `git ls-remote`. Its live deploy context contains only `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` and `VITE_CLERK_PUBLISHABLE_KEY`. Keep the protected-preview credentials out of that context while the guest workflow is active. Review [preview write access](../security/REPOSITORY_THREAT_MODEL.md#hosted-controls-checked-on-2026-12-29) before changing its scope.
 
 | Context | Branch | Variables |
 | --- | --- | --- |

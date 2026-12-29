@@ -1,6 +1,8 @@
 # Asset release scope
 
-The initial open-source release covers the checked-in source code and documentation under the [MIT License](../LICENSE). Keep the mascot, original artwork, Figma source and exports, audio, and external visual references in private storage.
+The [MIT License](../LICENSE) covers the checked-in source code and documentation, including the code that renders the mascot. The mascot design and artwork are proprietary. See the [artwork notice](../public/licenses/chromo-mascot.txt).
+
+[PR #8](https://github.com/myntchoc/chromo/pull/8) records approval to ship the 16, 32 and 64 pixel versions in [Chromo’s favicon](../public/favicon.ico) on the production site. This approval grants no general reuse rights. For an independent distribution, replace the icon or remove it and its link in [index.html](../index.html) unless you have permission. Keep all other mascot artwork, original design files, Figma exports, audio and external visual references in private storage.
 
 Before adding an asset for release, record its source, rights holder, and license or written permission. Include required attribution and third-party notices with the asset. Use a separate, clearly marked license for any approved asset whose terms differ from the project license.
 

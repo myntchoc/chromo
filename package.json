@@ -40,7 +40,7 @@
     "@fontsource/noto-sans": "5.3.1",
     "@fontsource/noto-sans-arabic": "5.3.1",
     "@fontsource/noto-sans-jp": "5.3.2",
-    "@fontsource/oxanium": "5.2.8",
+    "@fontsource/oxanium": "6.0.0",
     "@neondatabase/serverless": "^1.2.2",
     "@tesseract.js-data/eng": "1.0.0",
     "drizzle-orm": "^0.45.4",

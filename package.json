@@ -44,7 +44,7 @@
     "@neondatabase/serverless": "^1.2.2",
     "@tesseract.js-data/eng": "1.0.0",
     "drizzle-orm": "^0.45.4",
-    "music-metadata": "13.1.0",
+    "music-metadata": "13.8.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "saxes": "6.0.0",

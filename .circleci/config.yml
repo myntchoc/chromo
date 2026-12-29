@@ -40,12 +40,31 @@ commands:
           name: Install locked npm dependencies
           command: npm ci --no-audit --no-fund
 
-  attach-guest:
+  build-guest-assets:
     steps:
-      - attach_workspace:
-          at: .
       - run:
-          name: Require the shared guest build
+          name: Build the credential-free guest assets
+          command: node --input-type=module -e 'import { buildPagesAssets } from "./scripts/pages-build-assets.mjs"; await buildPagesAssets("output/guest", "local", "");'
+
+  prepare-guest:
+    parameters:
+      suite:
+        type: enum
+        enum: [smoke, release]
+    steps:
+      - when:
+          condition:
+            equal: [smoke, << parameters.suite >>]
+          steps:
+            - build-guest-assets
+      - when:
+          condition:
+            equal: [release, << parameters.suite >>]
+          steps:
+            - attach_workspace:
+                at: .
+      - run:
+          name: Require the guest build
           command: test -s output/guest/index.html
 
 jobs:
@@ -54,14 +73,16 @@ jobs:
     steps:
       - checkout
       - install-node-dependencies
-      - run:
-          name: Build the credential-free guest assets
-          command: node --input-type=module -e 'import { buildPagesAssets } from "./scripts/pages-build-assets.mjs"; await buildPagesAssets("output/guest", "local", "");'
+      - build-guest-assets
       - persist_to_workspace:
           root: .
           paths: [output/guest]
 
   checks:
+    parameters:
+      suite:
+        type: enum
+        enum: [smoke, release]
     executor: node
     steps:
       - checkout
@@ -70,7 +91,8 @@ jobs:
       - run: npm run lint
       - run: npm run db:check
       - run: circleci testsuite run "JavaScript"
-      - attach-guest
+      - prepare-guest:
+          suite: << parameters.suite >>
       - run: CHROMO_GUEST_ASSETS=output/guest npm run test:pages
       - run: npm run test:pages -- --preview
 
@@ -120,7 +142,8 @@ jobs:
     steps:
       - checkout
       - install-node-dependencies
-      - attach-guest
+      - prepare-guest:
+          suite: << parameters.suite >>
       - run:
           name: Install Playwright browser and Linux dependencies
           command: ./node_modules/.bin/playwright install --with-deps --only-shell "$BROWSER_ENGINE"
@@ -260,9 +283,8 @@ workflows:
   pr-verification:
     when: not pipeline.parameters.typography-benchmark and not pipeline.parameters.full-browser and not pipeline.parameters.release-browser and not (pipeline.event.name == "push" and (pipeline.git.branch == "main" or pipeline.git.branch == "dev"))
     jobs:
-      - build-guest
       - checks:
-          requires: [build-guest]
+          suite: smoke
       - typography
       - repo-security
       - browser:
@@ -270,13 +292,11 @@ workflows:
           engine: chromium
           projects: chromium-desktop
           suite: smoke
-          requires: [build-guest]
       - browser:
           name: smoke-webkit
           engine: webkit
           projects: webkit-mobile
           suite: smoke
-          requires: [build-guest]
       - verify:
           requires: [checks, typography, repo-security, smoke-chromium, smoke-webkit]
 
@@ -285,6 +305,7 @@ workflows:
     jobs:
       - build-guest
       - checks:
+          suite: release
           requires: [build-guest]
       - typography
       - repo-security

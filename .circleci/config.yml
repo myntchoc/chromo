@@ -297,27 +297,27 @@ workflows:
           engine: chromium
           projects: chromium-desktop chromium-compact
           suite: release
-          requires: [checks, typography, repo-security]
+          requires: [build-guest]
       - browser:
           name: chromium-tablet-mobile
           engine: chromium
           projects: chromium-tablet chromium-mobile
           suite: release
-          requires: [checks, typography, repo-security]
+          requires: [build-guest]
       - browser:
           name: webkit-desktop-compact
           engine: webkit
           projects: webkit-desktop webkit-compact
           suite: release
-          requires: [checks, typography, repo-security]
+          requires: [build-guest]
       - browser:
           name: webkit-tablet-mobile
           engine: webkit
           projects: webkit-tablet webkit-mobile
           suite: release
-          requires: [checks, typography, repo-security]
+          requires: [build-guest]
       - verify:
-          requires: [chromium-desktop-compact, chromium-tablet-mobile, webkit-desktop-compact, webkit-tablet-mobile]
+          requires: [checks, typography, repo-security, chromium-desktop-compact, chromium-tablet-mobile, webkit-desktop-compact, webkit-tablet-mobile]
       - build-candidate:
           name: build-preview-candidate
           target: preview

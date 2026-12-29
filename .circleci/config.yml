@@ -125,6 +125,10 @@ jobs:
       suite:
         type: enum
         enum: [smoke, release]
+      nodes:
+        type: integer
+        default: 1
+    parallelism: << parameters.nodes >>
     executor: node
     environment:
       LP_NUM_THREADS: "1"
@@ -152,15 +156,28 @@ jobs:
               args+=(--project="$project")
             done
             suite="$BROWSER_SUITE"
+            workers=2
             if [[ "$suite" == smoke ]]; then
+              workers=1
               args+=(--grep=@ci-smoke)
             elif [[ "$BROWSER_FULL_MATRIX" == true ]]; then
               suite=full
             else
               export CHROMO_BROWSER_RELEASE_MATRIX=1
             fi
-            npm run test:browser -- --reporter=dot,json,junit --workers=1 "${args[@]}"
-            node scripts/check-circleci-browser.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE" "$suite" "${projects[@]}"
+            if [[ "$CIRCLE_NODE_TOTAL" == 2 ]]; then
+              if [[ "${CIRCLE_NODE_INDEX:-0}" == 0 ]]; then
+                args+=(--grep-invert='@ci-single-viewport\b')
+              else
+                args+=(--grep='@ci-single-viewport\b')
+              fi
+            fi
+            npm run test:browser -- --reporter=dot,json,junit --workers="$workers" "${args[@]}"
+            if [[ "${CIRCLE_NODE_INDEX:-0}" == 0 ]]; then
+              node scripts/check-circleci-browser.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE" "$suite" "${projects[@]}"
+            else
+              node -e 'require("node:assert")(require("./" + process.env.PLAYWRIGHT_JSON_OUTPUT_FILE).stats.expected > 0, "No tagged tests passed")'
+            fi
       - store_test_results:
           path: output/playwright-junit.xml
       - store_artifacts:
@@ -293,31 +310,68 @@ workflows:
       - typography
       - repo-security
       - browser:
-          name: chromium-desktop-compact
-          engine: chromium
-          projects: chromium-desktop chromium-compact
-          suite: release
-          requires: [build-guest]
-      - browser:
-          name: chromium-tablet-mobile
-          engine: chromium
-          projects: chromium-tablet chromium-mobile
-          suite: release
-          requires: [build-guest]
-      - browser:
-          name: webkit-desktop-compact
+          name: webkit-mobile
+          nodes: 2
           engine: webkit
-          projects: webkit-desktop webkit-compact
+          projects: webkit-mobile
           suite: release
           requires: [build-guest]
       - browser:
-          name: webkit-tablet-mobile
+          name: webkit-desktop
           engine: webkit
-          projects: webkit-tablet webkit-mobile
+          projects: webkit-desktop
+          suite: release
+          requires: [build-guest]
+      - browser:
+          name: webkit-compact
+          engine: webkit
+          projects: webkit-compact
+          suite: release
+          requires: [build-guest]
+      - browser:
+          name: webkit-tablet
+          engine: webkit
+          projects: webkit-tablet
+          suite: release
+          requires: [build-guest]
+      - browser:
+          name: chromium-desktop
+          nodes: 2
+          engine: chromium
+          projects: chromium-desktop
+          suite: release
+          requires: [build-guest]
+      - browser:
+          name: chromium-compact
+          engine: chromium
+          projects: chromium-compact
+          suite: release
+          requires: [build-guest]
+      - browser:
+          name: chromium-tablet
+          engine: chromium
+          projects: chromium-tablet
+          suite: release
+          requires: [build-guest]
+      - browser:
+          name: chromium-mobile
+          engine: chromium
+          projects: chromium-mobile
           suite: release
           requires: [build-guest]
       - verify:
-          requires: [checks, typography, repo-security, chromium-desktop-compact, chromium-tablet-mobile, webkit-desktop-compact, webkit-tablet-mobile]
+          requires:
+            - checks
+            - typography
+            - repo-security
+            - webkit-mobile
+            - webkit-desktop
+            - webkit-compact
+            - webkit-tablet
+            - chromium-desktop
+            - chromium-compact
+            - chromium-tablet
+            - chromium-mobile
       - build-candidate:
           name: build-preview-candidate
           target: preview

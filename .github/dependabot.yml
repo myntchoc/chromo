@@ -10,6 +10,10 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    ignore:
+      # Raise this ceiling when Chromo's Node runtime moves past 24.
+      - dependency-name: "@types/node"
+        versions: [">=25.0.0-0"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
